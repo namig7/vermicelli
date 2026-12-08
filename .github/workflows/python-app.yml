@@ -19,10 +19,11 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    - name: Set up Python (the version in .python-version, 3.14)
+    # The minor version of .python-version: the runner image may not carry the exact patch release.
+    - name: Set up Python 3.14
       uses: actions/setup-python@v5
       with:
-        python-version-file: ".python-version"
+        python-version: "3.14"
     - uses: actions/cache@v4
       with:
         path: ~/.cache/pip
