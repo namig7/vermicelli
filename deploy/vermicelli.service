@@ -1,0 +1,22 @@
+# systemd unit for a Python install in /opt/vermicelli (see README, "Python and systemd").
+#   sudo cp deploy/vermicelli.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now vermicelli
+[Unit]
+Description=Vermicelli release tracking
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vermicelli
+Group=vermicelli
+WorkingDirectory=/opt/vermicelli
+EnvironmentFile=/opt/vermicelli/.env
+ExecStart=/opt/vermicelli/.venv/bin/gunicorn --workers 2 --bind 127.0.0.1:8000 main:app
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

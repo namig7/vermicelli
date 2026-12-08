@@ -1,71 +1,34 @@
 <!-- system_settings.html -->
 {% include '_resource_page_styles.html' %}
-<style>
-    .system-settings-page {
-        --resource-accent-soft: #fef3c7;
-        --resource-accent-text: #b45309;
-        --resource-border: #e5e7eb;
-        --resource-muted: #6b7280;
-        --resource-surface: #ffffff;
-    }
-
-    .system-settings-page .system-tab-panel.hidden {
-        display: none;
-    }
-
-    .system-settings-page .logs-box {
-        min-height: 24rem;
-        overflow: visible;
-    }
-
-    .system-settings-page .log-entry {
-        display: grid;
-        grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr) auto;
-        gap: 1rem;
-        align-items: start;
-    }
-
-    #importBackupButton {
-        background-color: #FF653F;
-        color: #ffffff;
-    }
-
-    #importBackupButton:hover {
-        background-color: #e95a38;
-        color: #ffffff;
-    }
-
-    html[data-theme="dark"] #importBackupButton,
-    html[data-theme="dark"] #importBackupButton:hover {
-        color: #111827;
-    }
-
-    @media (max-width: 640px) {
-        .system-settings-page .log-entry {
-            grid-template-columns: minmax(0, 1fr);
-        }
-    }
-</style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pages/system-settings.css') }}">
 
 <div class="system-settings-page resource-page">
+    <header class="vm-page-head vm-page-head-tabs">
+        <div class="vm-page-head-text">
+            <h1 class="vm-page-title">System settings</h1>
+            <p class="vm-page-sub">Settings for the whole instance: address, checks, git providers, statuses, backups and logs.</p>
+        </div>
+    </header>
     <header class="page-toolbar flex justify-between items-center mb-4">
-        <nav class="flex flex-wrap gap-3 text-gray-700" aria-label="System settings sections">
-            <a href="/applications" data-page="applications" onclick="if (window.loadPage) { window.loadPage('applications'); return false; }" class="tab-link primary-action btn btn-secondary group justify-start py-3 text-left">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
-                </svg>
-                Dashboard
+        <nav role="tablist" class="vm-tabs vm-page-tabs" aria-label="System settings sections">
+            <a href="/applications" data-page="applications" onclick="if (window.loadPage) { window.loadPage('applications'); return false; }" class="vm-tab tab-link">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="arrow-left" class="vm-icon" aria-hidden="true"><path d="M12.99 8.25 L3.69 8.25 M7.58 3.67 L4.18 7.07 C3.53 7.72 3.53 8.77 4.18 9.42 L7.58 12.82"/></svg>
+                Applications
             </a>
-            <button type="button" class="system-tab-button primary-action btn btn-primary group active justify-start py-3 text-left" data-system-tab="backupTab">
-                <svg class="h-5 w-5 flex-shrink-0 text-yellow-500 group-hover:text-yellow-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 19.5h15" />
-                </svg>
+            <button type="button" role="tab" class="vm-tab system-tab-button active" data-system-tab="generalTab">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="globe" class="vm-icon" aria-hidden="true"><path d="M1.6 8.25 A6.4 6.4 0 1 0 14.4 8.25 A6.4 6.4 0 1 0 1.6 8.25 Z"/><path d="M8 1.85 C5.26 4.36 5.26 12.13 8 14.65 C10.73 12.13 10.73 4.36 8 1.85"/><path d="M1.6 8.25 L14.4 8.25"/></svg>
+                General
+            </button>
+            <button type="button" role="tab" class="vm-tab system-tab-button" data-system-tab="statusesTab">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="sliders" class="vm-icon" aria-hidden="true"><mask id="vmi-sliders-m0" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16" stroke="none"><rect width="16" height="16" fill="#fff"/><circle cx="10.4" cy="3.25" r="2.85" fill="#000"/><circle cx="5.6" cy="8.25" r="2.85" fill="#000"/><circle cx="9.6" cy="12.75" r="2.85" fill="#000"/></mask><g mask="url(#vmi-sliders-m0)"><path d="M2.4 3.25 L13.6 3.25 M2.4 8.25 L13.6 8.25 M2.4 12.75 L13.6 12.75"/></g><circle cx="10.4" cy="3.25" r="1.6" fill="currentColor" stroke="none"/><circle cx="5.6" cy="8.25" r="1.6" fill="currentColor" stroke="none"/><circle cx="9.6" cy="12.75" r="1.6" fill="currentColor" stroke="none"/></svg>
+                Projects
+            </button>
+            <button type="button" role="tab" class="vm-tab system-tab-button" data-system-tab="backupTab">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="download" class="vm-icon" aria-hidden="true"><path d="M8.25 1.48 L8.25 8.93 M4.53 6.04 L6.93 8.4 C7.66 9.11 8.79 9.11 9.46 8.4 L11.67 6.04"/><path d="M1.75 9.69 L1.75 11.97 A2.28 2.28 0 0 0 4.07 14.25 L12.10 14.25 A2.28 2.28 0 0 0 14.25 11.97 L14.25 9.69"/></svg>
                 Backups
             </button>
-            <button type="button" class="system-tab-button primary-action btn btn-secondary group justify-start py-3 text-left" data-system-tab="logsTab">
-                <svg class="h-5 w-5 flex-shrink-0 text-yellow-500 group-hover:text-yellow-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
-                </svg>
+            <button type="button" role="tab" class="vm-tab system-tab-button" data-system-tab="logsTab">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="warning" class="vm-icon" aria-hidden="true"><path d="M10.92 6.46 L11.86 8.09 C14.65 12.94 14.18 13.75 8.59 13.75 L7.90 13.75 C2.31 13.75 1.85 12.94 4.63 8.09 L5.57 6.46 C7.87 2.46 8.63 2.46 10.92 6.46 Z"/><path d="M8.25 6.22 L8.25 9.10"/><circle cx="8.25" cy="11.31" r="1" fill="currentColor" stroke="none"/></svg>
                 Logs
             </button>
         </nav>
@@ -79,23 +42,107 @@
                     placeholder="Search logs..."
                     autocomplete="off"
                 />
-                <svg width="20" height="20" fill="currentColor" class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400">
-                    <path fill-rule="evenodd" clip-rule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" />
-                </svg>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="search" class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" aria-hidden="true"><circle cx="6.87" cy="6.87" r="5.61"/><path d="M11.14 11.14 L14.06 14.06"/></svg>
             </form>
             <a href="/api/system/logs/download" id="downloadLogsButton" class="btn btn-primary">
-                <svg class="h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9.75v6.75m0 0-3-3m3 3 3-3m-8.25 6a4.5 4.5 0 0 1-1.41-8.775 5.25 5.25 0 0 1 10.233-2.33 3 3 0 0 1 3.758 3.848A3.752 3.752 0 0 1 18 19.5H6.75Z" />
-                </svg>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="cloud-download" class="h-5 w-5" aria-hidden="true"><path d="M4.44 13.16 C2.63 13.16 1.35 11.79 1.35 10.06 C1.35 8.45 2.54 7.17 4.07 7.00 C4.52 4.65 6.26 3.04 8.49 3.04 C10.97 3.04 12.91 5.06 12.91 7.58 L12.91 7.71 C13.65 8.20 14.15 9.07 14.15 10.06 C14.15 11.75 12.82 13.16 11.13 13.16 Z"/><path d="M7.75 6.55 L7.75 9.83 M6.09 8.61 L7.00 9.52 C7.41 9.93 8.08 9.93 8.49 9.52 L9.40 8.61"/></svg>
                 Download
             </a>
         </div>
     </header>
 
-    <section id="backupTab" class="system-tab-panel bg-white border border-gray-200 rounded-lg shadow-md p-6" style="margin-top: 40px !important;">
+    <section id="generalTab" class="system-tab-panel bg-white border border-gray-200 rounded-lg shadow-md p-6">
+        <div>
+            <h2 class="vm-card-title">General</h2>
+            <p class="mt-2 text-sm text-gray-500">Settings that apply to the whole Vermicelli instance.</p>
+        </div>
+        <form id="baseUrlForm" class="vm-base-url-form mt-6" novalidate>
+            <label for="baseUrlInput" class="block text-sm font-semibold text-gray-800">Vermicelli URL</label>
+            <p class="mt-1 text-sm text-gray-500">The public address of this instance. It is used in the release scripts and CI snippets, badge links, API responses and webhook messages. Leave it empty to use the address in the browser.</p>
+            <div class="vm-base-url-row mt-3">
+                <input id="baseUrlInput" name="base_url" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://vermicelli.example.com" aria-describedby="baseUrlHint baseUrlMessage">
+                <button type="submit" id="saveBaseUrlButton" class="btn btn-primary">Save</button>
+            </div>
+            <p id="baseUrlHint" class="mt-2 text-sm text-gray-500">Currently used: <code id="effectiveBaseUrl" class="vm-mono"></code></p>
+            <p id="baseUrlMessage" class="mt-2 text-sm" role="status"></p>
+        </form>
+        <form id="checksForm" class="vm-base-url-form mt-8" novalidate>
+            <label for="checkIntervalSelect" class="block text-sm font-semibold text-gray-800">Deployment checks</label>
+            <p class="mt-1 text-sm text-gray-500">The default schedule for checking each deployment's address, /version and /health. A deployment can have its own interval in its settings on the application page. The results feed drift, health, uptime and the public status pages.</p>
+            <div class="vm-base-url-row mt-3">
+                <select id="checkIntervalSelect" class="vm-input" style="max-width: 16rem">
+                    <option value="0">Off — only when someone clicks Check</option>
+                    <option value="5">Every 5 minutes</option>
+                    <option value="15">Every 15 minutes</option>
+                    <option value="30">Every 30 minutes</option>
+                    <option value="60">Every hour</option>
+                    <option value="180">Every 3 hours</option>
+                    <option value="720">Every 12 hours</option>
+                    <option value="1440">Once a day</option>
+                </select>
+                <button type="button" id="runChecksButton" class="btn btn-secondary">Check all now</button>
+            </div>
+            <p class="mt-2 text-sm text-gray-500">Last scheduled run: <span id="checksLastRun">never</span></p>
+            <p id="checksMessage" class="mt-2 text-sm" role="status"></p>
+        </form>
+        <form id="gitProvidersForm" class="vm-base-url-form mt-8" novalidate>
+            <fieldset>
+                <legend class="block text-sm font-semibold text-gray-800">Git providers</legend>
+                <p class="mt-1 text-sm text-gray-500">The CI systems your teams use. Increment pages offer release snippets only for these; the generic script and curl stay available.</p>
+                <div class="vm-provider-list mt-3" id="gitProvidersList"></div>
+            </fieldset>
+            <p id="gitProvidersMessage" class="mt-2 text-sm" role="status"></p>
+        </form>
+        <form id="signupForm" class="vm-base-url-form mt-8" novalidate>
+            <div class="vm-setting-switch">
+                <div>
+                    <label for="signupToggle" class="block text-sm font-semibold text-gray-800">Sign-up</label>
+                    <p class="mt-1 text-sm text-gray-500">Let people create their own account from the sign-in page. New accounts are plain users and see nothing until a project is shared with them. Turn it off to have admins create every account.</p>
+                </div>
+                <label class="vm-switch">
+                    <input id="signupToggle" type="checkbox" aria-describedby="signupMessage">
+                    <span class="vm-switch-track" aria-hidden="true"></span>
+                    <span class="sr-only">Allow sign-up</span>
+                </label>
+            </div>
+            <p id="signupMessage" class="mt-2 text-sm" role="status"></p>
+        </form>
+        <form id="defaultLanguageForm" class="vm-base-url-form mt-8" novalidate>
+            <label for="defaultLanguageSelect" class="block text-sm font-semibold text-gray-800">Default language</label>
+            <p class="mt-1 text-sm text-gray-500">Used on the sign-in page and for people who have not picked a language in their account settings.</p>
+            <div class="vm-base-url-row mt-3">
+                <select id="defaultLanguageSelect" class="vm-input" style="max-width: 16rem" data-i18n-skip></select>
+            </div>
+            <p id="defaultLanguageMessage" class="mt-2 text-sm" role="status"></p>
+        </form>
+    </section>
+
+    <section id="statusesTab" class="system-tab-panel hidden bg-white border border-gray-200 rounded-lg shadow-md p-6">
+        <div>
+            <h2 class="vm-card-title">Projects</h2>
+            <p class="mt-2 text-sm text-gray-500">Settings that apply to every project.</p>
+        </div>
+        <div class="vm-settings-section">
+            <h3 class="vm-settings-section-title">Status sets</h3>
+            <p class="vm-settings-section-text">Each project uses one set of statuses, picked when it is created. The Standard set is always there: change its colours and order. Add sets of your own for projects that work differently; renaming a status renames it on every project of that set.</p>
+            <form id="statusesForm" class="vm-statuses" novalidate>
+                <div id="statusSets" class="vm-status-sets"></div>
+                <div class="vm-statuses-actions">
+                    <button type="button" id="addStatusSetButton" class="vm-btn vm-btn-secondary">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="plus" class="vm-icon" aria-hidden="true"><path d="M8.25 3.25 L8.25 13.24 M3.25 8.25 L13.24 8.25"/></svg>
+                        Add status set
+                    </button>
+                    <button type="submit" id="saveStatusesButton" class="vm-btn vm-btn-primary">Save</button>
+                    <p id="statusesMessage" class="text-sm" role="status"></p>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section id="backupTab" class="system-tab-panel hidden bg-white border border-gray-200 rounded-lg shadow-md p-6">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
             <div>
-                <h2 class="text-xl font-bold text-gray-800">Encrypted Backups</h2>
+                <h2 class="vm-card-title">Encrypted backups</h2>
                 <p class="mt-2 text-sm text-gray-500">Export a password-encrypted backup or restore one into this Vermicelli instance.</p>
             </div>
             <p id="systemBackupMessage" class="text-sm text-gray-600"></p>
@@ -104,14 +151,12 @@
         <div class="mt-6 grid gap-6 lg:grid-cols-2">
             <div class="flex h-full flex-col rounded-lg border border-gray-200 bg-gray-50 p-5">
                 <div class="flex-1">
-                    <h3 class="text-base font-semibold text-gray-800">Export Backup</h3>
+                    <h3 class="text-base font-semibold text-gray-800">Export backup</h3>
                     <p class="mt-2 text-sm text-gray-500">Download an encrypted file containing users, projects, applications, versions, memberships, settings, and password hashes.</p>
                 </div>
                 <div class="mt-5 flex flex-col gap-3 border-t border-gray-200 pt-4 sm:flex-row sm:items-center sm:justify-end">
                     <button type="button" id="exportBackupButton" class="btn btn-primary w-full sm:w-auto">
-                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4.5 19.5h15" />
-                        </svg>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="download" class="h-5 w-5" aria-hidden="true"><path d="M8.25 1.48 L8.25 8.93 M4.53 6.04 L6.93 8.4 C7.66 9.11 8.79 9.11 9.46 8.4 L11.67 6.04"/><path d="M1.75 9.69 L1.75 11.97 A2.28 2.28 0 0 0 4.07 14.25 L12.10 14.25 A2.28 2.28 0 0 0 14.25 11.97 L14.25 9.69"/></svg>
                         Export
                     </button>
                 </div>
@@ -119,15 +164,13 @@
 
             <div class="flex h-full flex-col rounded-lg border border-gray-200 bg-gray-50 p-5">
                 <div class="flex-1">
-                    <h3 class="text-base font-semibold text-gray-800">Restore Backup</h3>
+                    <h3 class="text-base font-semibold text-gray-800">Restore backup</h3>
                     <p class="mt-2 text-sm text-gray-500">Restore replaces the current database. You will verify your admin password before entering the backup password.</p>
                 </div>
                 <div class="mt-5 flex flex-col gap-3 border-t border-gray-200 pt-4 sm:flex-row sm:items-center">
                     <input id="backupImportFile" type="file" accept="application/json,.json,.vmbak" class="block w-full min-w-0 text-sm text-gray-700 file:mr-4 file:rounded-md file:border-0 file:bg-yellow-100 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-yellow-700 hover:file:bg-yellow-200">
                     <button type="button" id="importBackupButton" class="btn w-full sm:w-auto">
-                        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 21V9m0 0 4.5 4.5M12 9l-4.5 4.5M4.5 4.5h15" />
-                        </svg>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="upload" class="h-5 w-5" aria-hidden="true"><path d="M8.25 10.14 L8.25 2.69 M4.53 5.58 L6.93 3.22 C7.66 2.51 8.79 2.51 9.46 3.22 L11.67 5.58"/><path d="M1.75 9.69 L1.75 11.97 A2.28 2.28 0 0 0 4.07 14.25 L12.10 14.25 A2.28 2.28 0 0 0 14.25 11.97 L14.25 9.69"/></svg>
                         Restore
                     </button>
                 </div>
@@ -136,362 +179,18 @@
     </section>
 
     <div id="logsTab" class="system-tab-panel hidden">
-        <section class="bg-white border border-gray-200 rounded-lg shadow-md p-6" style="margin-top: 40px !important;">
+        <section class="bg-white border border-gray-200 rounded-lg shadow-md p-6">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
-                    <h2 class="text-xl font-bold text-gray-800">Change Logs</h2>
+                    <h2 class="vm-card-title">Change logs</h2>
                     <p class="mt-2 text-sm text-gray-500">Project, application, user, access, version, deployment, and backup changes.</p>
                 </div>
                 <p id="systemLogsMessage" class="text-sm text-gray-600"></p>
             </div>
             <div id="systemLogsList" class="logs-box mt-6 divide-y divide-gray-200 rounded-lg border border-gray-200 bg-gray-50"></div>
         </section>
-        <div id="logsPaginationControls" class="flex flex-wrap justify-between items-center mt-4">
-            <button id="logsPrevPage" class="pagination-button btn btn-secondary">
-                &larr; Previous
-            </button>
-            <div id="logsPageNumbers" class="flex flex-wrap justify-center gap-2"></div>
-            <button id="logsNextPage" class="pagination-button btn btn-secondary">
-                Next &rarr;
-            </button>
-        </div>
+        <div id="logsPaginationControls"></div>
     </div>
 </div>
 
-<script>
-(function() {
-    let logsCurrentPage = 1;
-    let logsTotalPages = 1;
-    const logsPerPage = 5;
-
-    function escapeHtml(value) {
-        return String(value || '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#039;');
-    }
-
-    function showMessage(selector, message, isError) {
-        $(selector)
-            .text(message)
-            .toggleClass('text-red-600', !!isError)
-            .toggleClass('text-green-600', !isError);
-    }
-
-    function setSystemTab(tabId) {
-        $('.system-tab-panel').addClass('hidden');
-        $('#' + tabId).removeClass('hidden');
-        $('#logsToolbarActions').toggleClass('hidden', tabId !== 'logsTab');
-        $('.system-tab-button')
-            .removeClass('active btn-primary')
-            .addClass('btn-secondary');
-        $(`.system-tab-button[data-system-tab="${tabId}"]`)
-            .addClass('active btn-primary')
-            .removeClass('btn-secondary');
-        if (tabId === 'logsTab') {
-            loadSystemLogs();
-        }
-    }
-
-    function responseFilename(response) {
-        const disposition = response.headers.get('Content-Disposition') || '';
-        const match = disposition.match(/filename="?([^"]+)"?/);
-        return match ? match[1] : 'vermicelli-backup.vmbak';
-    }
-
-    function promptPassword(title, text) {
-        return Swal.fire({
-            title,
-            text,
-            input: 'password',
-            inputAttributes: {
-                autocapitalize: 'off',
-                autocomplete: 'new-password'
-            },
-            showCancelButton: true,
-            confirmButtonText: 'Continue',
-            cancelButtonText: 'Cancel',
-            customClass: {
-                popup: 'bg-white rounded-lg shadow-lg',
-                title: 'text-xl font-bold text-gray-800',
-                content: 'text-gray-700',
-                input: 'border border-gray-300 rounded-md px-3 py-2 focus:shadow-none focus:border-yellow-500 focus:outline-none',
-                confirmButton: 'btn btn-primary',
-                cancelButton: 'btn btn-secondary',
-                actions: 'flex justify-center space-x-4'
-            },
-            buttonsStyling: false,
-            scrollbarPadding: false,
-            preConfirm: function(password) {
-                if (!password) {
-                    Swal.showValidationMessage('Password is required.');
-                    return false;
-                }
-                return password;
-            }
-        }).then(function(result) {
-            return result.isConfirmed ? result.value : null;
-        });
-    }
-
-    function verifyAdminPassword(adminPassword) {
-        return fetch('/api/system/verify-admin-password', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ admin_password: adminPassword }),
-            credentials: 'same-origin'
-        }).then(function(response) {
-            return response.json().catch(function() {
-                return {};
-            }).then(function(payload) {
-                if (!response.ok) {
-                    throw new Error(payload.error || 'Current admin password is incorrect.');
-                }
-                return payload;
-            });
-        });
-    }
-
-    function downloadSystemBackup() {
-        promptPassword('Encrypt Backup', 'Enter the password that will be required to restore this backup.').then(function(backupPassword) {
-            if (!backupPassword) return;
-            showMessage('#systemBackupMessage', 'Preparing encrypted backup...', false);
-            fetch('/api/system/backup', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ backup_password: backupPassword }),
-                credentials: 'same-origin'
-            })
-                .then(function(response) {
-                    if (!response.ok) {
-                        return response.json().catch(function() {
-                            return {};
-                        }).then(function(payload) {
-                            throw new Error(payload.error || 'Backup export failed.');
-                        });
-                    }
-                    const filename = responseFilename(response);
-                    return response.blob().then(function(blob) {
-                        return { blob, filename };
-                    });
-                })
-                .then(function(result) {
-                    const downloadUrl = URL.createObjectURL(result.blob);
-                    const link = document.createElement('a');
-                    link.href = downloadUrl;
-                    link.download = result.filename;
-                    document.body.appendChild(link);
-                    link.click();
-                    link.remove();
-                    URL.revokeObjectURL(downloadUrl);
-                    showMessage('#systemBackupMessage', 'Encrypted backup exported successfully.', false);
-                })
-                .catch(function(error) {
-                    showMessage('#systemBackupMessage', error.message || 'Backup export failed.', true);
-                });
-        });
-    }
-
-    function importSystemBackup() {
-        const fileInput = document.getElementById('backupImportFile');
-        const file = fileInput && fileInput.files ? fileInput.files[0] : null;
-        if (!file) {
-            showMessage('#systemBackupMessage', 'Choose a backup file first.', true);
-            return;
-        }
-
-        let adminPassword = '';
-        promptPassword('Verify Admin Password', 'Enter your current admin account password.').then(function(password) {
-            if (!password) return null;
-            adminPassword = password;
-            showMessage('#systemBackupMessage', 'Verifying admin password...', false);
-            return verifyAdminPassword(adminPassword);
-        }).then(function(verified) {
-            if (!verified) return null;
-            return promptPassword('Decrypt Backup', 'Enter the encryption password for this backup file.');
-        }).then(function(backupPassword) {
-            if (!backupPassword) return;
-            Swal.fire({
-                title: 'Restore backup?',
-                text: 'This will replace all current Vermicelli data and sign you out.',
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonText: 'Restore Backup',
-                cancelButtonText: 'Cancel',
-                customClass: {
-                    popup: 'bg-white rounded-lg shadow-lg',
-                    title: 'text-xl font-bold text-gray-800',
-                    content: 'text-gray-700',
-                    confirmButton: 'btn btn-danger',
-                    cancelButton: 'btn btn-secondary',
-                    actions: 'flex justify-center space-x-4'
-                },
-                buttonsStyling: false,
-                scrollbarPadding: false
-            }).then(function(result) {
-                if (!result.isConfirmed) return;
-
-                const formData = new FormData();
-                formData.append('backup', file);
-                formData.append('admin_password', adminPassword);
-                formData.append('backup_password', backupPassword);
-                showMessage('#systemBackupMessage', 'Restoring encrypted backup...', false);
-
-                fetch('/api/system/backup/import', {
-                    method: 'POST',
-                    body: formData,
-                    credentials: 'same-origin'
-                })
-                    .then(function(response) {
-                        return response.json().catch(function() {
-                            return {};
-                        }).then(function(payload) {
-                            if (!response.ok) {
-                                throw new Error(payload.error || 'Backup restore failed.');
-                            }
-                            return payload;
-                        });
-                    })
-                    .then(function(payload) {
-                        Swal.fire({
-                            title: 'Restored',
-                            text: payload.message || 'Backup restored successfully. Please sign in again.',
-                            icon: 'success',
-                            confirmButtonText: 'OK',
-                            customClass: {
-                                popup: 'bg-white rounded-lg shadow-lg',
-                                title: 'text-xl font-bold text-gray-800',
-                                content: 'text-gray-700',
-                                confirmButton: 'btn btn-success',
-                                actions: 'flex justify-center'
-                            },
-                            buttonsStyling: false,
-                            scrollbarPadding: false
-                        }).then(function() {
-                            window.location.href = '/login';
-                        });
-                    })
-                    .catch(function(error) {
-                        showMessage('#systemBackupMessage', error.message || 'Backup restore failed.', true);
-                    });
-            });
-        }).catch(function(error) {
-            showMessage('#systemBackupMessage', error.message || 'Backup restore failed.', true);
-        });
-    }
-
-    function renderSystemLogs(entries) {
-        if (!entries.length) {
-            $('#systemLogsList').html('<div class="p-5 text-sm text-gray-500">No change logs recorded yet.</div>');
-            return;
-        }
-        $('#systemLogsList').html(entries.map(function(entry) {
-            const name = entry.entity_name ? `<span class="font-semibold text-gray-800">${escapeHtml(entry.entity_name)}</span>` : '<span class="font-semibold text-gray-800">System</span>';
-            const entity = entry.entity_type ? `<span class="text-gray-500">${escapeHtml(entry.entity_type)}</span>` : '';
-            const details = entry.details ? `<p class="mt-1 text-sm text-gray-500">${escapeHtml(entry.details)}</p>` : '';
-            return `
-                <article class="log-entry p-4">
-                    <time class="date-time-text text-sm font-medium text-gray-500">${escapeHtml(entry.created_at_display || 'N/A')}</time>
-                    <div class="min-w-0">
-                        <p class="text-sm text-gray-700">${name} ${entity}</p>
-                        ${details}
-                    </div>
-                    <div class="flex flex-col items-start gap-1 sm:items-end">
-                        <span class="rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs font-semibold uppercase text-gray-600">${escapeHtml(entry.action || 'changed')}</span>
-                        <span class="text-xs text-gray-500">${escapeHtml(entry.actor_username || 'system')}</span>
-                    </div>
-                </article>
-            `;
-        }).join(''));
-    }
-
-    function updateLogsPagination(payload) {
-        logsCurrentPage = payload.page || 1;
-        logsTotalPages = payload.total_pages || 1;
-        $('#logsPageNumbers').html('');
-        $('#logsPrevPage').toggleClass('invisible', !payload.has_prev);
-        $('#logsNextPage').toggleClass('invisible', !payload.has_next);
-
-        const maxVisiblePages = 5;
-        let startPage = Math.max(1, logsCurrentPage - Math.floor(maxVisiblePages / 2));
-        let endPage = Math.min(logsTotalPages, startPage + maxVisiblePages - 1);
-        if (endPage - startPage < maxVisiblePages - 1) {
-            startPage = Math.max(1, endPage - maxVisiblePages + 1);
-        }
-
-        for (let page = startPage; page <= endPage; page++) {
-            $('#logsPageNumbers').append(`
-                <button type="button"
-                    class="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full ${page === logsCurrentPage ? 'pagination-page-active' : 'pagination-page-inactive'}"
-                    data-logs-page="${page}"
-                    aria-label="Go to logs page ${page}">
-                    ${page}
-                </button>
-            `);
-        }
-    }
-
-    function goToLogsPage(page) {
-        if (page < 1 || page > logsTotalPages) return;
-        logsCurrentPage = page;
-        loadSystemLogs(page);
-    }
-
-    function logsSearchQuery() {
-        return ($('#logsSearchInput').val() || '').trim();
-    }
-
-    function loadSystemLogs(page) {
-        const targetPage = page || logsCurrentPage;
-        const search = encodeURIComponent(logsSearchQuery());
-        showMessage('#systemLogsMessage', 'Loading logs...', false);
-        fetch(`/api/system/logs?page=${targetPage}&per_page=${logsPerPage}&search=${search}`, { credentials: 'same-origin' })
-            .then(function(response) {
-                return response.json().catch(function() {
-                    return {};
-                }).then(function(payload) {
-                    if (!response.ok) {
-                        throw new Error(payload.error || 'Could not load logs.');
-                    }
-                    return payload;
-                });
-            })
-            .then(function(payload) {
-                const entries = payload.logs || [];
-                renderSystemLogs(entries);
-                updateLogsPagination(payload);
-                showMessage('#systemLogsMessage', `${payload.total_items || 0} log${payload.total_items === 1 ? '' : 's'}`, false);
-            })
-            .catch(function(error) {
-                $('#systemLogsList').html('<div class="p-5 text-sm text-red-600">Could not load change logs.</div>');
-                showMessage('#systemLogsMessage', error.message || 'Could not load logs.', true);
-            });
-    }
-
-    $('.system-tab-button').on('click', function() {
-        setSystemTab($(this).data('system-tab'));
-    });
-    $('#logsPrevPage').on('click', function() {
-        goToLogsPage(logsCurrentPage - 1);
-    });
-    $('#logsNextPage').on('click', function() {
-        goToLogsPage(logsCurrentPage + 1);
-    });
-    $('#logsPageNumbers').on('click', '[data-logs-page]', function() {
-        goToLogsPage(Number($(this).data('logs-page')));
-    });
-    $('#logsSearchForm').on('submit', function(event) {
-        event.preventDefault();
-        logsCurrentPage = 1;
-        loadSystemLogs(1);
-    });
-    $('#logsSearchInput').on('input', function() {
-        logsCurrentPage = 1;
-        loadSystemLogs(1);
-    });
-    $('#exportBackupButton').on('click', downloadSystemBackup);
-    $('#importBackupButton').on('click', importSystemBackup);
-})();
-</script>
+<script src="{{ url_for('static', filename='js/pages/system-settings.js') }}"></script>

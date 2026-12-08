@@ -1,31 +1,54 @@
-# Python bytecode
+# Python bytecode and packaging
 __pycache__/
 *.py[cod]
 *$py.class
+build/
+dist/
+*.egg-info/
 
 # Virtual environments
 venv/
 .venv/
+env/
 
 # Test and tool caches
 .pytest_cache/
-templates/__pycache__/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
 
-# Runtime state
+# Runtime state: sessions, instance folder, logs
 flask_session/
 instance/
 *.log
 cookies.txt
 
-# Local databases
+# Data folders created by the Docker quick start and deploy/docker-compose.sqlite.yaml
+/data/
+deploy/data/
+
+# Local databases (SQLite and its journal files)
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 
-# Environment and secrets
+# Environment and secrets: only the example is committed
 .env
 .env.*
+!.env.example
 *.env
+*.pem
+*.key
+
+# Backups exported from System settings -> Backups, and other local copies
+*.vmbak
+*.backup
+*.bak
 
 # Frontend/package artifacts
 node_modules/
@@ -33,10 +56,16 @@ package-lock.json
 
 # Editors and OS files
 .idea/
+.vscode/
 *.swp
 *.swo
 *~
 .DS_Store
+Thumbs.db
 
-# Local backups
-*.backup
+# Claude Code: worktrees and personal settings stay local
+.claude/worktrees/
+.claude/settings.local.json
+
+# Website build output (scripts/build_site.py)
+_site/

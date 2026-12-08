@@ -1,0 +1,158 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pages/overview.css') }}">
+
+<section class="vm-overview" aria-labelledby="overviewTitle">
+    <div class="vm-page-head">
+        <div class="vm-page-head-text">
+            <h1 class="vm-page-title" id="overviewTitle">Overview</h1>
+            <p class="vm-page-sub vm-overview-totals" id="overviewTotals" aria-label="Totals">What shipped recently and what is running where.</p>
+        </div>
+        <div class="vm-page-actions">
+            <div class="vm-overview-filter">
+                <span class="sr-only">Project</span>
+                <select id="overviewProject" class="vm-input" aria-label="Filter the overview by project">
+                    <option value="">All projects</option>
+                </select>
+            </div>
+            <button type="button" class="vm-btn vm-btn-secondary vm-btn-square" id="overviewRefresh" title="Refresh" aria-label="Refresh">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="refresh" class="vm-icon" aria-hidden="true"><path d="M14.25 7.98 A6.38 6.38 0 1 1 7.86 1.60 A6.93 6.93 0 0 1 12.65 3.65 L13.76 4.76 M14.25 1.60 L14.25 3.60 C14.25 4.51 13.51 5.25 12.60 5.25 L10.60 5.25"/></svg>
+            </button>
+            <div class="vm-customize">
+                <button type="button" class="vm-btn vm-btn-secondary vm-btn-square" id="overviewCustomize" title="Customize" aria-label="Customize" aria-expanded="false" aria-controls="overviewCustomizePanel">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="layout-dashboard" class="vm-icon" aria-hidden="true"><path d="M4 1.75 L4 1.75 C5.93 1.75 6.25 2.09 6.25 4.15 L6.25 5.88 C6.25 7.88 5.93 8.21 4 8.21 L4 8.21 C2.07 8.21 1.75 7.88 1.75 5.88 L1.75 4.15 C1.75 2.09 2.07 1.75 4 1.75 Z"/><path d="M3.38 10.75 L4.61 10.75 C6.01 10.75 6.25 10.99 6.25 12.5 L6.25 12.5 C6.25 14.00 6.01 14.25 4.61 14.25 L3.38 14.25 C1.98 14.25 1.75 14.00 1.75 12.5 L1.75 12.5 C1.75 10.99 1.98 10.75 3.38 10.75 Z"/><path d="M11.38 1.75 L12.61 1.75 C14.01 1.75 14.25 1.99 14.25 3.5 L14.25 3.5 C14.25 5.00 14.01 5.25 12.61 5.25 L11.38 5.25 C9.98 5.25 9.75 5.00 9.75 3.5 L9.75 3.5 C9.75 1.99 9.98 1.75 11.38 1.75 Z"/><path d="M12 7.78 L12 7.78 C13.93 7.78 14.25 8.11 14.25 10.11 L14.25 11.84 C14.25 13.90 13.93 14.25 12 14.25 L12 14.25 C10.07 14.25 9.75 13.90 9.75 11.84 L9.75 10.11 C9.75 8.11 10.07 7.78 12 7.78 Z"/></svg>
+                </button>
+                <div class="vm-customize-panel" id="overviewCustomizePanel" role="group" aria-labelledby="overviewCustomizeTitle" hidden>
+                    <p class="vm-customize-title" id="overviewCustomizeTitle">Show on Overview</p>
+                    {% for key, label in overview_modules.items() %}
+                    <label class="vm-customize-option">
+                        <input type="checkbox" data-overview-toggle="{{ key }}"{% if key not in overview_hidden %} checked{% endif %}>
+                        <span>{{ label }}</span>
+                    </label>
+                    {% endfor %}
+                    <p class="vm-customize-foot"><span id="overviewCustomizeStatus" aria-live="polite"></span><a href="/settings#preferences">All preferences</a></p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="vm-overview-none" id="overviewNone"{% if overview_hidden|length < overview_modules|length %} hidden{% endif %}>
+        <p class="vm-overview-none-title">Every Overview card is switched off</p>
+        <p class="vm-overview-sub">Use Customize above to choose what to show.</p>
+    </div>
+
+    <div class="vm-stats" id="overviewStats" aria-live="polite" data-overview-module="stats"{% if "stats" in overview_hidden %} hidden{% endif %}>
+        <div class="vm-stat"><div class="vm-stat-label">Deployments up</div><div class="vm-skeleton"></div></div>
+        <div class="vm-stat"><div class="vm-stat-label">Uptime, 30 days</div><div class="vm-skeleton"></div></div>
+        <div class="vm-stat"><div class="vm-stat-label">On latest version</div><div class="vm-skeleton"></div></div>
+        <div class="vm-stat"><div class="vm-stat-label">Time to production</div><div class="vm-skeleton"></div></div>
+    </div>
+
+    <section class="vm-card" aria-labelledby="myAppsTitle" data-overview-module="my_apps"{% if "my_apps" in overview_hidden %} hidden{% endif %}>
+        <div class="vm-card-head">
+            <div>
+                <h2 class="vm-card-title" id="myAppsTitle">My applications</h2>
+                <p class="vm-overview-sub">Starred first, then every application you can open.</p>
+            </div>
+            <div class="vm-card-head-actions">
+                <span class="vm-overview-count" id="overviewMyAppsCount"></span>
+                <a href="/applications" data-page="applications" class="vm-btn vm-btn-ghost vm-btn-sm" id="overviewMyAppsAll" hidden>Show all</a>
+            </div>
+        </div>
+        <div id="overviewMyApps"><div class="vm-skeleton"></div><div class="vm-skeleton"></div></div>
+    </section>
+
+    <div class="vm-overview-grid">
+        <section class="vm-card" id="overviewFeedCard" aria-labelledby="feedTitle" data-overview-module="feed"{% if "feed" in overview_hidden %} hidden{% endif %}>
+            <div class="vm-card-head">
+                <div>
+                    <h2 class="vm-card-title" id="feedTitle">Activity <span class="vm-feed-unseen" id="overviewFeedUnseen" hidden></span></h2>
+                    <p class="vm-overview-sub" id="overviewFeedSub">Releases, deployments and health changes over the last 7 days.</p>
+                </div>
+                <div class="vm-card-head-actions">
+                    <button type="button" class="vm-btn vm-btn-ghost vm-btn-sm" id="overviewFeedSeen" hidden>Mark all as seen</button>
+                    <button type="button" class="vm-icon-btn vm-ov-viewall" data-view-all="feed" aria-label="View all" title="View all" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="expand" class="vm-icon" aria-hidden="true"><path d="M2.75 5.65 L2.75 3.78 C2.75 2.93 3.40 2.25 4.21 2.25 L6.00 2.25 M2.95 2.46 L6.41 6.08 M10.49 2.25 L12.28 2.25 C13.09 2.25 13.75 2.93 13.75 3.78 L13.75 5.65 M13.54 2.46 L10.08 6.08 M2.75 10.34 L2.75 12.21 C2.75 13.06 3.40 13.75 4.21 13.75 L6.00 13.75 M2.95 13.53 L6.41 9.91 M13.75 10.34 L13.75 12.21 C13.75 13.06 13.09 13.75 12.28 13.75 L10.49 13.75 M13.54 13.53 L10.08 9.91"/></svg></button>
+                </div>
+            </div>
+            <div class="vm-feed-tools">
+                <div class="vm-period" role="group" aria-label="Which applications" id="overviewFeedScope">
+                    <button type="button" data-feed-scope="mine" aria-pressed="true">Mine</button>
+                    <button type="button" data-feed-scope="all" aria-pressed="false">All</button>
+                </div>
+                <div class="vm-period vm-feed-filter" role="group" aria-label="Show" id="overviewFeedFilter" hidden></div>
+            </div>
+            <div class="vm-ov-body" id="overviewFeed"><div class="vm-skeleton"></div><div class="vm-skeleton"></div></div>
+        </section>
+
+        <section class="vm-card" id="overviewAttentionCard" aria-labelledby="attentionTitle" data-overview-module="attention"{% if "attention" in overview_hidden %} hidden{% endif %}>
+            <div class="vm-card-head">
+                <div>
+                    <h2 class="vm-card-title" id="attentionTitle">Needs attention</h2>
+                    <p class="vm-overview-sub">Things to fix in applications you can change.</p>
+                </div>
+                <div class="vm-card-head-actions"><button type="button" class="vm-icon-btn vm-ov-viewall" data-view-all="attention" aria-label="View all" title="View all" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="expand" class="vm-icon" aria-hidden="true"><path d="M2.75 5.65 L2.75 3.78 C2.75 2.93 3.40 2.25 4.21 2.25 L6.00 2.25 M2.95 2.46 L6.41 6.08 M10.49 2.25 L12.28 2.25 C13.09 2.25 13.75 2.93 13.75 3.78 L13.75 5.65 M13.54 2.46 L10.08 6.08 M2.75 10.34 L2.75 12.21 C2.75 13.06 3.40 13.75 4.21 13.75 L6.00 13.75 M2.95 13.53 L6.41 9.91 M13.75 10.34 L13.75 12.21 C13.75 13.06 13.09 13.75 12.28 13.75 L10.49 13.75 M13.54 13.53 L10.08 9.91"/></svg></button></div>
+            </div>
+            <div class="vm-ov-body" id="overviewAttention"><div class="vm-skeleton"></div><div class="vm-skeleton"></div></div>
+        </section>
+    </div>
+
+    <div class="vm-overview-grid vm-overview-pair">
+    <section class="vm-card" id="overviewPipelineCard" aria-labelledby="driftTitle" data-overview-module="drift"{% if "drift" in overview_hidden %} hidden{% endif %}>
+        <div class="vm-card-head">
+            <div>
+                <h2 class="vm-card-title" id="driftTitle">Pipeline</h2>
+                <p class="vm-overview-sub">Which version runs in each environment, Dev → Test → Stage → Prod.</p>
+            </div>
+            <div class="vm-card-head-actions">
+                <select id="driftEnv" class="vm-input vm-drift-env" aria-label="Environment" hidden></select>
+                <div class="vm-period" role="group" aria-label="Which applications to show" id="driftFilter">
+                    <button type="button" data-drift="drifting" aria-pressed="true">Drifting</button>
+                    <button type="button" data-drift="all" aria-pressed="false">All</button>
+                </div>
+                <button type="button" class="vm-icon-btn vm-ov-viewall" data-view-all="drift" aria-label="View all" title="View all" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="expand" class="vm-icon" aria-hidden="true"><path d="M2.75 5.65 L2.75 3.78 C2.75 2.93 3.40 2.25 4.21 2.25 L6.00 2.25 M2.95 2.46 L6.41 6.08 M10.49 2.25 L12.28 2.25 C13.09 2.25 13.75 2.93 13.75 3.78 L13.75 5.65 M13.54 2.46 L10.08 6.08 M2.75 10.34 L2.75 12.21 C2.75 13.06 3.40 13.75 4.21 13.75 L6.00 13.75 M2.95 13.53 L6.41 9.91 M13.75 10.34 L13.75 12.21 C13.75 13.06 13.09 13.75 12.28 13.75 L10.49 13.75 M13.54 13.53 L10.08 9.91"/></svg></button>
+            </div>
+        </div>
+        <div class="vm-ov-body" id="overviewDrift"><div class="vm-skeleton"></div><div class="vm-skeleton"></div></div>
+    </section>    </div>
+
+    <div class="vm-overview-grid vm-overview-pair vm-ov-halves">
+    <section class="vm-card" aria-labelledby="heatmapTitle" data-overview-module="heatmap"{% if "heatmap" in overview_hidden %} hidden{% endif %}>
+        <div class="vm-card-head">
+            <div>
+                <h2 class="vm-card-title" id="heatmapTitle">Release activity</h2>
+                <p class="vm-overview-sub" id="heatmapSub"></p>
+            </div>
+            <div class="vm-card-head-actions vm-heat-controls">
+                <button type="button" class="vm-icon-btn vm-ov-viewall" data-view-all="heatmap" aria-label="View all" title="View all" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="expand" class="vm-icon" aria-hidden="true"><path d="M2.75 5.65 L2.75 3.78 C2.75 2.93 3.40 2.25 4.21 2.25 L6.00 2.25 M2.95 2.46 L6.41 6.08 M10.49 2.25 L12.28 2.25 C13.09 2.25 13.75 2.93 13.75 3.78 L13.75 5.65 M13.54 2.46 L10.08 6.08 M2.75 10.34 L2.75 12.21 C2.75 13.06 3.40 13.75 4.21 13.75 L6.00 13.75 M2.95 13.53 L6.41 9.91 M13.75 10.34 L13.75 12.21 C13.75 13.06 13.09 13.75 12.28 13.75 L10.49 13.75 M13.54 13.53 L10.08 9.91"/></svg></button>
+                <div class="vm-period" role="group" aria-label="Period" id="heatmapPeriod">
+                    <button type="button" data-days="30" aria-pressed="false">30 days</button>
+                    <button type="button" data-days="90" aria-pressed="true">90 days</button>
+                    <button type="button" data-days="180" aria-pressed="false">6 months</button>
+                    <button type="button" data-days="365" aria-pressed="false">1 year</button>
+                    <button type="button" data-days="custom" aria-pressed="false">Custom</button>
+                </div>
+            </div>
+        </div>
+        <form class="vm-heat-custom" id="heatmapCustom" hidden novalidate>
+            <label>From <input type="date" class="vm-input" id="heatmapFrom" required></label>
+            <label>To <input type="date" class="vm-input" id="heatmapTo" required></label>
+            <button type="submit" class="vm-btn vm-btn-secondary vm-btn-sm">Apply</button>
+            <p class="vm-heat-error" id="heatmapError" role="alert"></p>
+        </form>
+        <div class="vm-ov-body" id="overviewHeatmap"><div class="vm-skeleton"></div><div class="vm-skeleton"></div></div>
+    </section>
+    <section class="vm-card" id="overviewLeadCard" aria-labelledby="leadTitle" data-overview-module="lead_time"{% if "lead_time" in overview_hidden %} hidden{% endif %}>
+        <div class="vm-card-head">
+            <div>
+                <h2 class="vm-card-title" id="leadTitle">Time to production</h2>
+                <p class="vm-overview-sub">How long a version takes from one environment to a later one: the average of each application's last 10 versions.</p>
+            </div>
+            <div class="vm-card-head-actions">
+                <select id="leadPair" class="vm-input vm-drift-env" aria-label="Environments" hidden></select>
+                <button type="button" class="vm-icon-btn vm-ov-viewall" data-view-all="promotion" aria-label="View all" title="View all" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="expand" class="vm-icon" aria-hidden="true"><path d="M2.75 5.65 L2.75 3.78 C2.75 2.93 3.40 2.25 4.21 2.25 L6.00 2.25 M2.95 2.46 L6.41 6.08 M10.49 2.25 L12.28 2.25 C13.09 2.25 13.75 2.93 13.75 3.78 L13.75 5.65 M13.54 2.46 L10.08 6.08 M2.75 10.34 L2.75 12.21 C2.75 13.06 3.40 13.75 4.21 13.75 L6.00 13.75 M2.95 13.53 L6.41 9.91 M13.75 10.34 L13.75 12.21 C13.75 13.06 13.09 13.75 12.28 13.75 L10.49 13.75 M13.54 13.53 L10.08 9.91"/></svg></button>
+            </div>
+        </div>
+        <div class="vm-ov-body" id="overviewLead"><div class="vm-skeleton"></div><div class="vm-skeleton"></div></div>
+    </section>
+    </div>
+</section>
+
+<script src="{{ url_for('static', filename='js/pages/overview.js') }}"></script>

@@ -1,0 +1,326 @@
+/*
+ * Vermicelli unified components.
+ *
+ * One look per component across every page. Pages still carry their own legacy
+ * class names (btn, table-action-button, settings-tab-button, details-chip…);
+ * this file maps each family onto the design-system component it stands for.
+ *
+ * Loaded last. Every rule is prefixed with `html:not(#vm-a):not(#vm-b)`, which
+ * adds two ID weights, so it outranks the page-scoped legacy rules
+ * (`#accessModal .x`, `html[data-theme="dark"] .page .x`) without editing them.
+ *
+ *   Component        | Legacy families mapped onto it
+ *   -----------------+-------------------------------------------------------
+ *   Button           | .btn, .vm-btn, release-action-button
+ *     primary        | .btn-primary, .vm-btn-primary
+ *     secondary      | .btn (default), .btn-secondary, .vm-btn-secondary
+ *     ghost          | .vm-btn-ghost, back links inside tab bars
+ *     danger         | .btn-danger, .vm-btn-danger, delete buttons
+ *   Icon button      | table-action-button, *-inline-icon-button, user-detail-icon-button,
+ *                    | version-script-copy-button, close buttons, .vm-ib (tagged by vm-ui.js)
+ *   Tabs             | tab-link, app-details-tab, settings-tab-button, system-tab-button,
+ *                    | users-subpage-tab, .vm-tab
+ *   Option (choice)  | membership-role-button, access-mode-button, increment-part-button,
+ *                    | detail-role-button, settings-theme-button, version-format-toggle-button
+ *   Field            | input, select, textarea, dropdown triggers
+ *   Badge            | details-chip, branch-pill, deployment-type-badge, *-access-chip, …
+ *   Section icon     | detail-icon, project-detail-icon, project-title-icon
+ *   Icon             | every svg[data-icon] (Hairline, 16px grid, 1.5 stroke)
+ */
+
+/* ---------- Icons: one size scale ---------- */
+html:not(#vm-a):not(#vm-b) svg[data-icon] { width: 16px; height: 16px; flex: 0 0 auto; stroke-width: 1.5; }
+html:not(#vm-a):not(#vm-b) .vm-icon-md[data-icon] { width: 20px; height: 20px; }
+
+/* ---------- Button ---------- */
+html:not(#vm-a):not(#vm-b) :is(.btn, .vm-btn):not(.tab-link):not(.app-details-tab):not(.settings-tab-button):not(.system-tab-button):not(.users-subpage-tab) {
+    display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: var(--space-2) !important;
+    height: var(--control-md) !important; min-height: 0 !important; padding: 0 var(--space-4) !important;
+    border: 1px solid var(--line-strong) !important; border-radius: var(--radius-md) !important;
+    background: var(--surface) !important; color: var(--ink) !important; box-shadow: var(--shadow-sm) !important;
+    font: 600 14px/20px var(--font-sans) !important; letter-spacing: 0 !important; text-transform: none !important;
+    white-space: nowrap; text-decoration: none !important; cursor: pointer; transform: none !important;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.btn, .vm-btn):not(.tab-link):not(.app-details-tab):not(.settings-tab-button):not(.system-tab-button):not(.users-subpage-tab):hover {
+    background: var(--surface-muted) !important; border-color: var(--line-strong) !important; color: var(--ink) !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.btn, .vm-btn) svg { width: 16px !important; height: 16px !important; color: currentColor !important; margin: 0 !important; }
+
+/* primary */
+html:not(#vm-a):not(#vm-b) :is(.btn-primary, .vm-btn-primary):not(.tab-link):not(.app-details-tab):not(.settings-tab-button):not(.system-tab-button):not(.users-subpage-tab) {
+    background: var(--btn-primary) !important; border-color: var(--btn-primary) !important; color: var(--on-brand) !important; box-shadow: none !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.btn-primary, .vm-btn-primary):not(.tab-link):not(.app-details-tab):not(.settings-tab-button):not(.system-tab-button):not(.users-subpage-tab):hover {
+    background: var(--btn-primary-hover) !important; border-color: var(--btn-primary-hover) !important; color: var(--on-brand) !important;
+}
+
+/* ghost */
+html:not(#vm-a):not(#vm-b) .vm-btn-ghost { background: transparent !important; border-color: transparent !important; box-shadow: none !important; color: var(--ink-body) !important; }
+html:not(#vm-a):not(#vm-b) .vm-btn-ghost:hover { background: var(--surface-muted) !important; color: var(--ink) !important; }
+
+/* danger: soft red, the same in toolbars, tables and dialogs */
+html:not(#vm-a):not(#vm-b) :is(.btn-danger, .vm-btn-danger, #deleteApplicationButton, .btn.delete-button, .btn[id^="delete"], .btn[onclick^="delete"]) {
+    background: var(--danger-soft) !important; border-color: transparent !important; color: var(--danger) !important; box-shadow: none !important; filter: none !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.btn-danger, .vm-btn-danger, #deleteApplicationButton, .btn.delete-button, .btn[id^="delete"], .btn[onclick^="delete"]):hover {
+    background: var(--danger-soft) !important; border-color: var(--danger) !important; color: var(--danger) !important;
+}
+
+/* small */
+html:not(#vm-a):not(#vm-b) :is(.vm-btn-sm) { height: var(--control-sm) !important; padding: 0 var(--space-3) !important; font-size: 13px !important; }
+
+/* disabled */
+html:not(#vm-a):not(#vm-b) :is(.btn, .vm-btn):is(:disabled, [aria-disabled="true"]) { opacity: .5 !important; cursor: not-allowed !important; }
+
+/* ---------- Icon button ---------- */
+html:not(#vm-a):not(#vm-b) :is(.vm-icon-btn, .vm-ib, .table-action-button, .inline-icon-button, .project-inline-icon-button, .user-detail-icon-button, .version-script-copy-button, .edit-detail-field, .label-remove-button, .version-increment-close, .toggle-password-visibility, .toggle-detail-password-visibility, .vm-toast-close) {
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+    width: var(--icon-button) !important; height: var(--icon-button) !important; min-width: var(--icon-button) !important; min-height: 0 !important; padding: 0 !important;
+    border: 0 !important; border-radius: var(--radius-full) !important; background: transparent !important; box-shadow: none !important;
+    color: var(--ink-muted) !important; cursor: pointer; transform: none !important;
+    transition: background-color .15s ease, color .15s ease !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.vm-icon-btn, .vm-ib, .table-action-button, .inline-icon-button, .project-inline-icon-button, .user-detail-icon-button, .version-script-copy-button, .edit-detail-field, .label-remove-button, .version-increment-close, .toggle-password-visibility, .toggle-detail-password-visibility, .vm-toast-close):hover {
+    background: var(--brand-soft) !important; color: var(--brand-ink) !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.vm-icon-btn, .vm-ib, .table-action-button, .inline-icon-button, .project-inline-icon-button, .user-detail-icon-button, .version-script-copy-button, .edit-detail-field, .label-remove-button, .version-increment-close, .toggle-password-visibility, .toggle-detail-password-visibility, .vm-toast-close) svg {
+    width: 16px !important; height: 16px !important; color: currentColor !important; margin: 0 !important;
+}
+/* destructive icon buttons turn red on hover */
+html:not(#vm-a):not(#vm-b) :is(.vm-icon-btn-danger, .vm-ib-danger, .delete-button, .delete-project-access, .delete-application-access,
+    .delete-version-increment, .delete-user, .remove-project-application, .label-remove-button):hover {
+    background: var(--danger-soft) !important; color: var(--danger) !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.vm-icon-btn, .vm-ib, .table-action-button, .inline-icon-button, .project-inline-icon-button, .user-detail-icon-button):disabled {
+    opacity: .4 !important; cursor: not-allowed !important; background: transparent !important;
+}
+html:not(#vm-a):not(#vm-b) .vm-icon-btn-sm { width: 28px !important; height: 28px !important; min-width: 28px !important; }
+
+/* ---------- Tabs ---------- */
+html:not(#vm-a):not(#vm-b) :is(.page-toolbar > nav, .page-toolbar > .toolbar-actions:first-child, .vm-tabs) {
+    display: inline-flex !important; flex-wrap: wrap; align-items: center; gap: 2px !important; width: auto; max-width: 100%;
+    padding: 3px !important; border: 1px solid var(--line) !important; border-radius: var(--radius-md) !important;
+    background: var(--surface-muted) !important; box-shadow: none !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.tab-link, .app-details-tab, .settings-tab-button, .system-tab-button, .users-subpage-tab, .vm-tab,
+    .page-toolbar > nav > .btn, .page-toolbar > .toolbar-actions:first-child > .btn) {
+    display: inline-flex !important; align-items: center !important; gap: var(--space-2) !important;
+    height: 34px !important; min-height: 0 !important; padding: 0 var(--space-3) !important;
+    border: 0 !important; border-radius: var(--radius-sm) !important; background: transparent !important; box-shadow: none !important;
+    color: var(--ink-body) !important; font: 500 14px/20px var(--font-sans) !important; text-decoration: none !important; transform: none !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.tab-link, .app-details-tab, .settings-tab-button, .system-tab-button, .users-subpage-tab, .vm-tab,
+    .page-toolbar > nav > .btn, .page-toolbar > .toolbar-actions:first-child > .btn):hover {
+    background: color-mix(in srgb, var(--surface) 60%, transparent) !important; color: var(--ink) !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.tab-link, .app-details-tab, .settings-tab-button, .system-tab-button, .users-subpage-tab, .vm-tab, .page-toolbar > nav > .btn, .page-toolbar > .toolbar-actions:first-child > .btn):is(.active, .is-active, [aria-selected="true"], [aria-current="page"], .btn-primary) {
+    background: var(--surface) !important; color: var(--ink) !important; box-shadow: var(--shadow-sm) !important; font-weight: 600 !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.tab-link, .app-details-tab, .settings-tab-button, .system-tab-button, .users-subpage-tab, .vm-tab, .page-toolbar > nav > .btn, .page-toolbar > .toolbar-actions:first-child > .btn) svg {
+    width: 16px !important; height: 16px !important; color: var(--ink-muted) !important; margin: 0 !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.tab-link, .app-details-tab, .settings-tab-button, .system-tab-button, .users-subpage-tab, .vm-tab, .page-toolbar > nav > .btn, .page-toolbar > .toolbar-actions:first-child > .btn):is(.active, .is-active, [aria-selected="true"], [aria-current="page"], .btn-primary) svg {
+    color: var(--brand-ink) !important;
+}
+
+/* ---------- Option buttons (choose one of a few): the same segmented shape as the tab menu ---------- */
+html:not(#vm-a):not(#vm-b):not(#vm-c) :has(> :is(.membership-role-button, .access-mode-button, .increment-part-button, .detail-role-button, .platform-role-button, .settings-theme-button, .settings-density-button, .settings-activity-filter, .version-format-toggle-button)) {
+    display: inline-flex !important; flex-wrap: wrap; align-items: center; gap: 2px !important;
+    padding: 3px !important; border: 1px solid var(--line) !important; border-radius: var(--radius-md) !important;
+    background: var(--surface-muted) !important; box-shadow: none !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.membership-role-button, .access-mode-button, .increment-part-button, .detail-role-button, .platform-role-button, .settings-theme-button, .settings-density-button, .settings-activity-filter, .version-format-toggle-button) {
+    display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: var(--space-2) !important;
+    height: 32px !important; min-height: 0 !important; padding: 0 var(--space-3) !important;
+    border: 0 !important; border-radius: var(--radius-sm) !important;
+    background: transparent !important; color: var(--ink-body) !important; box-shadow: none !important;
+    font: 500 14px/20px var(--font-sans) !important; cursor: pointer; transform: none !important; outline-offset: 1px;
+}
+html:not(#vm-a):not(#vm-b) :is(.membership-role-button, .access-mode-button, .increment-part-button, .detail-role-button, .platform-role-button, .settings-theme-button, .settings-density-button, .settings-activity-filter, .version-format-toggle-button):not(:disabled):hover {
+    background: color-mix(in srgb, var(--surface) 60%, transparent) !important; color: var(--ink) !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.membership-role-button, .access-mode-button, .increment-part-button, .detail-role-button, .platform-role-button, .settings-theme-button, .settings-density-button, .settings-activity-filter, .version-format-toggle-button):is(.is-active, .active, [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) {
+    background: var(--surface) !important; color: var(--brand-ink) !important; box-shadow: var(--shadow-sm) !important; font-weight: 600 !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.membership-role-button, .access-mode-button, .increment-part-button, .detail-role-button, .platform-role-button, .settings-theme-button, .settings-density-button, .settings-activity-filter, .version-format-toggle-button):disabled { opacity: .5 !important; cursor: not-allowed !important; }
+html:not(#vm-a):not(#vm-b) :is(.membership-role-button, .access-mode-button, .increment-part-button, .detail-role-button, .platform-role-button, .settings-theme-button, .settings-density-button, .settings-activity-filter, .version-format-toggle-button) * { color: inherit !important; }
+
+/* ---------- Fields ---------- */
+html:not(#vm-a):not(#vm-b) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]):not([type="file"]):not([type="color"]), select, textarea) {
+    min-height: var(--control-md); padding-left: var(--space-3) !important; padding-right: var(--space-3) !important;
+    border: 1px solid var(--line-control) !important; border-radius: var(--radius-md) !important;
+    background-color: var(--surface) !important; color: var(--ink) !important; box-shadow: none !important;
+    font-family: var(--font-sans) !important; font-size: 14px !important; transition: border-color .15s ease, box-shadow .15s ease;
+}
+html:not(#vm-a):not(#vm-b) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):hover:not(:focus):not(:disabled) { border-color: var(--ink-muted) !important; }
+html:not(#vm-a):not(#vm-b) textarea { padding-top: var(--space-2) !important; padding-bottom: var(--space-2) !important; line-height: 22px !important; }
+html:not(#vm-a):not(#vm-b) :is(input, select, textarea)::placeholder { color: var(--ink-muted) !important; opacity: 1; }
+html:not(#vm-a):not(#vm-b) :is(input, select, textarea):focus { border-color: var(--brand) !important; outline: none !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent) !important; }
+html:not(#vm-a):not(#vm-b) :is(input, select, textarea):disabled { opacity: .6; cursor: not-allowed; }
+/* custom dropdown triggers look like fields */
+html:not(#vm-a):not(#vm-b) :is(button[aria-haspopup="listbox"], .version-dropdown-button, [id$="-button"][aria-haspopup]) {
+    min-height: var(--control-md) !important; border: 1px solid var(--line-control) !important; border-radius: var(--radius-md) !important;
+    background-color: var(--surface) !important; color: var(--ink) !important; box-shadow: none !important; font: 400 14px/20px var(--font-sans) !important;
+}
+html:not(#vm-a):not(#vm-b) [role="listbox"] { border: 1px solid var(--line) !important; border-radius: var(--radius-md) !important; background: var(--surface) !important; box-shadow: var(--shadow-lg) !important; }
+html:not(#vm-a):not(#vm-b) [role="listbox"] [role="option"]:hover, html:not(#vm-a):not(#vm-b) [role="listbox"] li:hover { background: var(--surface-muted) !important; color: var(--ink) !important; }
+html:not(#vm-a):not(#vm-b) :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--brand); width: 16px; height: 16px; }
+/* exceptions: borderless inputs inside composite controls */
+html:not(#vm-a):not(#vm-b):not(#vm-c):not(#vm-d) .vm-palette-input input { border: 0 !important; background: transparent !important; outline: none !important; box-shadow: none !important; min-height: 0; padding: 0 !important; font-size: 16px !important; }
+
+/* ---------- Badges / chips ---------- */
+html:not(#vm-a):not(#vm-b) :is(.details-chip, .branch-pill, .deployment-type-badge, .increment-versioning-chip, .setup-pill, .settings-admin-badge) {
+    display: inline-flex !important; align-items: center !important; gap: var(--space-1) !important;
+    height: 24px !important; min-height: 0 !important; padding: 0 var(--space-2) !important;
+    border: 0 !important; border-radius: var(--radius-full) !important; box-shadow: none !important;
+    background: var(--surface-muted) !important; color: var(--ink-body) !important;
+    font: 500 12px/16px var(--font-sans) !important; letter-spacing: 0 !important; text-transform: none !important; white-space: nowrap;
+}
+html:not(#vm-a):not(#vm-b) :is(.settings-admin-badge) { background: var(--admin-soft) !important; color: var(--admin-ink) !important; }
+/* environments are names, not states: neutral, production slightly stronger (health lives in the status dot) */
+html:not(#vm-a):not(#vm-b) .deployment-type-badge { background: transparent !important; color: var(--ink-body) !important; box-shadow: inset 0 0 0 1px var(--line-strong) !important; }
+html:not(#vm-a):not(#vm-b) .deployment-type-badge.deployment-type-production { color: var(--ink) !important; box-shadow: inset 0 0 0 1px var(--ink-muted) !important; font-weight: 600 !important; }
+html:not(#vm-a):not(#vm-b) :is(.details-chip, .branch-pill, .deployment-type-badge) svg { width: 12px !important; height: 12px !important; }
+html:not(#vm-a):not(#vm-b) .branch-pill { font-family: var(--font-mono) !important; }
+
+/* ---------- Section heading icons ---------- */
+html:not(#vm-a):not(#vm-b) :is(.project-detail-icon, .project-title-icon) {
+    display: inline-flex !important; align-items: center !important; justify-content: center !important; flex: 0 0 auto;
+    width: 32px !important; height: 32px !important; border: 0 !important; border-radius: var(--radius-md) !important;
+    background: var(--surface-muted) !important; color: var(--ink-body) !important; box-shadow: none !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.project-detail-icon, .project-title-icon) svg { width: 16px !important; height: 16px !important; color: currentColor !important; }
+
+/* ---------- Cards and modal panels: one surface ---------- */
+html:not(#vm-a):not(#vm-b) :is(.detail-tile, .settings-panel, .vm-card) { border: 1px solid var(--line) !important; border-radius: var(--radius-lg) !important; background: var(--surface) !important; box-shadow: none !important; }
+html:not(#vm-a):not(#vm-b) .fixed.inset-0 > div > :is(.bg-white, [class*="panel"]),
+html:not(#vm-a):not(#vm-b) .fixed.inset-0 > :is(.bg-white, [class*="panel"]) { border: 1px solid var(--line) !important; border-radius: var(--radius-lg) !important; box-shadow: var(--shadow-lg) !important; }
+html:not(#vm-a):not(#vm-b) .fixed.inset-0 :is(h2, h3).text-lg { font: 600 18px/26px var(--font-sans) !important; color: var(--ink) !important; }
+
+/* ---------- Text links ---------- */
+html:not(#vm-a):not(#vm-b) .vm-content a:not(.btn):not(.vm-btn):not(.tab-link):not(.vm-menu-item):not([class*="button"]):not(.vm-brand):is(.text-yellow-600, .text-yellow-700, .repository-link, .deployment-url):not(.vm-strand-link) {
+    color: var(--brand-ink) !important; text-decoration: underline !important; text-underline-offset: 3px; text-decoration-thickness: 1px;
+}
+
+/* ---------- Back link at the start of a tab bar ---------- */
+html:not(#vm-a):not(#vm-b):not(#vm-c) :is(.page-toolbar > nav, .page-toolbar > .toolbar-actions:first-child) > .btn:has(> svg[data-icon="arrow-left"]) {
+    display: inline-flex !important; align-items: center !important; gap: var(--space-2) !important;
+    height: 34px !important; padding: 0 var(--space-3) !important; margin-right: 4px !important;
+    border: 0 !important; border-right: 1px solid var(--line) !important; border-radius: var(--radius-sm) 0 0 var(--radius-sm) !important;
+    background: transparent !important; box-shadow: none !important; color: var(--ink-muted) !important; font: 500 14px/20px var(--font-sans) !important;
+}
+html:not(#vm-a):not(#vm-b):not(#vm-c) :is(.page-toolbar > nav, .page-toolbar > .toolbar-actions:first-child) > .btn:has(> svg[data-icon="arrow-left"]):hover {
+    color: var(--ink) !important; background: color-mix(in srgb, var(--surface) 60%, transparent) !important;
+}
+
+html:not(#vm-a):not(#vm-b):not(#vm-c) :is(input.pl-10, .toolbar-search input) { padding-left: 36px !important; }
+
+/* ---------- Platform admin notice: one look everywhere (coral = admin) ---------- */
+html:not(#vm-a):not(#vm-b) :is(.platform-admin-card, .project-platform-admin-card, .admin-access-summary-card, .settings-admin-summary-tile) {
+    border: 1px solid var(--admin-line) !important; background: var(--admin-soft) !important;
+    border-radius: var(--radius-md) !important; padding: var(--space-3) var(--space-4) !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.platform-admin-card, .project-platform-admin-card, .admin-access-summary-card, .settings-admin-summary-tile) :is(.detail-label, .project-platform-admin-title, .admin-access-summary-title, p, h3) { color: var(--admin-ink) !important; }
+html:not(#vm-a):not(#vm-b) :is(.platform-admin-card, .project-platform-admin-card, .admin-access-summary-card) :is(.access-person-meta, .project-platform-admin-copy, .admin-access-summary-text) { color: var(--admin-ink) !important; opacity: .85; }
+html:not(#vm-a):not(#vm-b) .project-platform-admin-card :is(span, a)[class*="rounded"] { background: var(--surface) !important; color: var(--admin-ink) !important; border-color: transparent !important; }
+html:not(#vm-a):not(#vm-b) :is( .users-coral-icon) { color: var(--admin) !important; }
+
+/* ---------- Status dot: green = healthy/active, red = failing, grey = unknown/disabled ---------- */
+html:not(#vm-a):not(#vm-b) :is(.deployment-status-dot, .user-status-dot, .app-access-status-dot) {
+    display: inline-block !important; width: 8px !important; height: 8px !important; border-radius: var(--radius-full) !important;
+    background: var(--ink-muted) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-muted) 18%, transparent) !important; opacity: .7;
+}
+html:not(#vm-a):not(#vm-b) :is(.deployment-status-dot:is(.is-healthy, .is-reachable), .user-status-dot.is-active, .app-access-status-dot) {
+    background: var(--success) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent) !important; opacity: 1;
+}
+html:not(#vm-a):not(#vm-b) .deployment-status-dot.is-unhealthy {
+    background: var(--danger) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent) !important; opacity: 1;
+}
+
+/* ---------- Data tables: flat card, quiet header ---------- */
+html:not(#vm-a):not(#vm-b) .responsive-table-wrap {
+    border: 1px solid var(--line) !important; border-radius: var(--radius-lg) !important; background: var(--surface) !important; box-shadow: none !important; overflow: hidden;
+}
+html:not(#vm-a):not(#vm-b) :is(.responsive-table-wrap, .detail-tile) thead th {
+    background: var(--surface-muted) !important; color: var(--ink-muted) !important; font: 600 12px/16px var(--font-sans) !important;
+    letter-spacing: .02em !important; text-transform: none !important; border-bottom: 1px solid var(--line) !important;
+}
+html:not(#vm-a):not(#vm-b) :is(.responsive-table-wrap, .detail-tile) tbody td { border-color: var(--line) !important; }
+html:not(#vm-a):not(#vm-b) :is(.responsive-table-wrap, .detail-tile) tbody tr:hover > td { background: color-mix(in srgb, var(--surface-muted) 55%, transparent) !important; }
+
+/* ---------- Labels: user tags are neutral chips with a coloured dot (colour tells labels apart, it carries no meaning) ---------- */
+html:not(#vm-a):not(#vm-b) .label-chip {
+    height: 28px !important; padding: 0 var(--space-1) 0 var(--space-2) !important; gap: 6px !important;
+    border: 1px solid var(--line-strong) !important; background: var(--surface) !important; color: var(--ink) !important;
+    font: 500 13px/18px var(--font-sans) !important;
+}
+html:not(#vm-a):not(#vm-b) .label-chip::before { content: ""; flex: 0 0 auto; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--label-0-line); }
+html:not(#vm-a):not(#vm-b) .label-chip.label-color-1::before { background: var(--label-1-line); }
+html:not(#vm-a):not(#vm-b) .label-chip.label-color-2::before { background: var(--label-2-line); }
+html:not(#vm-a):not(#vm-b) .label-chip.label-color-3::before { background: var(--label-3-line); }
+html:not(#vm-a):not(#vm-b) .label-chip.label-color-4::before { background: var(--label-4-line); }
+html:not(#vm-a):not(#vm-b) .label-chip .label-remove-button { width: 22px !important; height: 22px !important; min-width: 22px !important; color: var(--ink-muted) !important; }
+
+/* ---------- Deployment URL: a plain truncated link, not a field ---------- */
+html:not(#vm-a):not(#vm-b) .deployment-url {
+    border: 0 !important; background: transparent !important; padding: 0 !important; box-shadow: none !important;
+    font-weight: 500 !important; max-width: 260px !important;
+}
+
+/* ---------- Person chip: every place that lists who has access ---------- */
+
+/* ---------- Switch (off state follows the theme) ---------- */
+html:not(#vm-a):not(#vm-b) :is( .toggle-version-increment-enabled, [role="switch"]).bg-gray-100 { background: var(--surface-muted) !important; border-color: var(--line-strong) !important; }
+html:not(#vm-a):not(#vm-b) :is( .toggle-version-increment-enabled, [role="switch"]).bg-yellow-100 { background: var(--brand) !important; border-color: var(--brand) !important; }
+
+/* ---------- Logo: white mark on dark grounds (every page) ---------- */
+html[data-theme="dark"] .site-logo { filter: brightness(0) invert(1); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]):not([data-theme="dark"]) .site-logo { filter: brightness(0) invert(1); } }
+
+/* ---------- Colour roles: people and access ----------
+   coral = platform admin · violet = project manager · slate = can change things (Operator, Read Write)
+   neutral = read only / user · muted outline = no access. Set by window.VMTone (vm-ui.js). */
+html:not(#vm-a):not(#vm-b) .vm-tone {
+    display: inline-flex !important; align-items: center !important; height: 22px !important; padding: 0 var(--space-2) !important;
+    border: 1px solid transparent !important; border-radius: var(--radius-full) !important; box-shadow: none !important;
+    font: 600 12px/16px var(--font-sans) !important; white-space: nowrap;
+}
+html:not(#vm-a):not(#vm-b) .vm-tone-admin { background: var(--admin-soft) !important; border-color: var(--admin-line) !important; color: var(--admin-ink) !important; }
+html:not(#vm-a):not(#vm-b) .vm-tone-manager { background: var(--manager-soft) !important; border-color: var(--manager-line) !important; color: var(--manager-ink) !important; }
+html:not(#vm-a):not(#vm-b) .vm-tone-write { background: var(--write-soft) !important; border-color: var(--write-line) !important; color: var(--write-ink) !important; }
+html:not(#vm-a):not(#vm-b) .vm-tone-read { background: var(--surface-muted) !important; border-color: var(--line) !important; color: var(--ink-body) !important; }
+html:not(#vm-a):not(#vm-b) .vm-tone-none { background: transparent !important; border-color: var(--line) !important; color: var(--ink-muted) !important; }
+html:not(#vm-a):not(#vm-b) .vm-tone-success { background: var(--success-soft) !important; border-color: transparent !important; color: var(--success) !important; }
+/* role pickers: the selected role shows its own colour */
+html:not(#vm-a):not(#vm-b):not(#vm-c) :is(.platform-role-button, .detail-role-button)[data-role="admin"]:is(.is-active, .active, [aria-pressed="true"]) {
+    background: var(--admin-soft) !important; color: var(--admin-ink) !important; box-shadow: var(--shadow-sm) !important;
+}
+html:not(#vm-a):not(#vm-b):not(#vm-c) .membership-role-button[data-role="project_admin"]:is(.is-active, .active, [aria-pressed="true"]) {
+    background: var(--manager-soft) !important; color: var(--manager-ink) !important; box-shadow: var(--shadow-sm) !important;
+}
+
+/* role markers next to names: the icon carries the role colour */
+html:not(#vm-a):not(#vm-b) :is([title="Manager"], .manager-access-marker) { color: var(--manager) !important; }
+html:not(#vm-a):not(#vm-b) [title="Platform Admin"] { color: var(--admin) !important; }
+/* selects keep room for their arrow so it never sits on the text */
+html:not(#vm-a):not(#vm-b):not(#vm-c) select:not([multiple]) { padding-right: 36px !important; text-overflow: ellipsis; }
+
+/* Table density: Preferences → Table density → Compact (body[data-density="compact"]) */
+html:not(#vm-a):not(#vm-b) body[data-density="compact"] table :is(td, th) { padding-top: 5px !important; padding-bottom: 5px !important; font-size: 13px !important; line-height: 18px !important; }
+html:not(#vm-a):not(#vm-b) body[data-density="compact"] table :is(td, th) :is(.btn, .vm-btn, button.inline-icon-button) { min-height: 26px !important; padding-top: 2px !important; padding-bottom: 2px !important; }
+html:not(#vm-a):not(#vm-b) body[data-density="compact"] .vm-myapp { padding-top: 8px !important; padding-bottom: 8px !important; }
+
+/* Favourite star: saffron when on (it marks a personal selection) */
+html:not(#vm-a):not(#vm-b) .vm-star { color: var(--line-control) !important; }
+html:not(#vm-a):not(#vm-b) .vm-star:hover { color: var(--ink-muted) !important; }
+html:not(#vm-a):not(#vm-b) .vm-star[aria-pressed="true"] { color: var(--brand) !important; }
+
+/* Pagination: wins over page-level button rules. */
+html:not(#vm-a):not(#vm-b) .vm-pager .vm-pager-btn { min-width: 30px !important; height: 28px !important; padding: 0 8px !important; border: 0 !important; border-radius: var(--radius-sm) !important; background: transparent !important; color: var(--ink-muted) !important; box-shadow: none !important; font: 500 13px/1 var(--font-sans) !important; text-decoration: none !important; }
+html:not(#vm-a):not(#vm-b) .vm-pager .vm-pager-btn:hover:not(:disabled):not([aria-current="page"]) { color: var(--ink) !important; background: color-mix(in srgb, var(--surface) 60%, transparent) !important; }
+html:not(#vm-a):not(#vm-b) .vm-pager .vm-pager-btn[aria-current="page"] { background: var(--surface) !important; color: var(--brand-ink) !important; font-weight: 600 !important; box-shadow: var(--shadow-sm) !important; cursor: default; }
+html:not(#vm-a):not(#vm-b) .vm-pager .vm-pager-btn:disabled { color: var(--line-control) !important; cursor: default; background: transparent !important; }
+html:not(#vm-a):not(#vm-b) .vm-pager .vm-pager-btn:focus-visible { outline: 2px solid var(--focus) !important; outline-offset: 1px; }
+html:not(#vm-a):not(#vm-b) .vm-pager .vm-pager-step svg { width: 15px; height: 15px; }
+html:not(#vm-a):not(#vm-b) .vm-pager .vm-pager-size select { width: auto !important; height: 34px !important; min-height: 34px !important; padding: 0 28px 0 10px !important; border-radius: var(--radius-md) !important; font-size: 13px !important; background-color: var(--surface) !important; }

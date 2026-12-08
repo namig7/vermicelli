@@ -1,0 +1,17 @@
+# Single container with SQLite. Data lives in ./data next to this file.
+#   cp .env.example .env   # set SECRET_KEY, and DB=data/verdb
+#   docker compose -f deploy/docker-compose.sqlite.yaml up -d
+services:
+  vermicelli:
+    image: namigg/vermicelli:latest
+    container_name: vermicelli
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DB_ENGINE: sqlite
+      DB: data/verdb
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data

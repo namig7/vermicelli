@@ -1,0 +1,266 @@
+/* Vermicelli design tokens — generated from the design system's tokens.json.
+   Light values on :root, dark values under [data-theme="dark"]. Do not hardcode colours in templates; use these.
+
+   Palette: Saffron #F5A23D (action), Iguana Green #73B682 (success), Blue-Gray #62A8CB (info),
+   Dark Slate Gray #2A4954 (write access), Raisin Black #272626 (ink; dark-theme surfaces).
+
+   Colour meanings (each hue has exactly one job):
+     saffron --brand    act / selected: primary buttons, active nav and tabs, focus, links
+     paprika --admin    platform admin (role badges, admin access, admin lists)
+     beet    --manager  project manager
+     squid   --write    can change things: Operator, Read Write
+     neutral            read only, no access, user, draft, labels, versions, environments
+     spinach --success  healthy, active, completed, created
+     blueberry --info   informational notes, hints
+     egg     --warning  needs attention, under review
+     tomato  --danger   failing, delayed, destructive actions */
+:root, [data-theme="light"] {
+  color-scheme: light;
+  /* Neutrals: slate-tinted greys around Raisin Black */
+  --canvas: #f5f7f7;
+  --surface: #ffffff;
+  --surface-muted: #eff2f3;
+  --surface-sunken: #f5f7f7;
+  --line: #e4e9eb;
+  --line-strong: #d2d9dc;
+  --line-control: #8a989f;
+  --ink: #272626;
+  --ink-body: #3b4a52;
+  --ink-muted: #6a7980;
+  /* Brand: Saffron. Means "act / selected" only: primary buttons, active nav, focus, links. */
+  --brand: #f5a23d;
+  --brand-hover: #e8922c;
+  --on-brand: #272626;
+  --btn-primary: #f8bd74;        /* softer saffron for filled buttons */
+  --btn-primary-hover: #f5ae55;
+  --brand-ink: #9a5c14;
+  --brand-soft: #fbf1e3;
+  --brand-soft-hover: #f5e0c2;
+  --focus: #b8741f;
+  /* Ingredients: the palette behind statuses, roles, labels and charts.
+     Egg and saffron act, spinach and basil work, tomato and paprika fail, beet manages,
+     squid ink writes, olive, porcini and semolina stay neutral. */
+  --ing-egg: #e3a033;
+  --ing-semolina: #e6d09a;
+  --ing-crust: #a8661a;
+  --ing-spinach: #4f8a4b;
+  --ing-basil: #78a85f;
+  --ing-pesto: #a9b86a;
+  --ing-tomato: #c8553d;
+  --ing-paprika: #dd7a45;
+  --ing-beet: #9a4560;
+  --ing-olive: #6b6a4a;
+  --ing-porcini: #8b6c52;
+  --ing-squid: #3d4550;
+  --ing-cream: #f3e9cf;
+  /* More ingredients: blueberry is the one cool hue (information, links in notes, avatars);
+     the pasta shades run from fresh dough to whole wheat for sequential data. */
+  --ing-blueberry: #4a6a9c;
+  --ing-cornflower: #8aa3cf;
+  --ing-saffron: #f0b429;
+  --ing-wholewheat: #a5774a;
+  --ing-ricotta: #f6efe0;
+  --pasta-1: #f6e7bf;
+  --pasta-2: #efd08a;
+  --pasta-3: #e3a033;
+  --pasta-4: #c07c22;
+  --pasta-5: #8a5414;
+  /* Inner line of a pasta bar and the ridges of a rigatoni column */
+  --pasta-core: rgba(255, 255, 255, 0.62);
+  --pasta-ridge: rgba(255, 255, 255, 0.32);
+  /* Wavy section divider: one strand of semolina instead of a straight rule */
+  --vm-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='6' viewBox='0 0 24 6'%3E%3Cpath d='M0 3 C4 0.6 8 0.6 12 3 S20 5.4 24 3' fill='none' stroke='%23e6d09a' stroke-width='1.4'/%3E%3C/svg%3E");
+  /* Status */
+  --success: #3f7a3b;
+  --success-soft: #edf3e7;
+  --danger: #b8432c;
+  --danger-soft: #fbebe6;
+  --warning: #91650c;
+  --warning-soft: #fbf1d9;
+  --info: #3d5f91;
+  --info-soft: #eaf0f8;
+  --accent-violet: #8a3f58;
+  --accent-violet-soft: #f6e9ee;
+  --scrim: rgba(39, 38, 38, 0.48);
+  /* People and access: one hue per meaning, never reused for status */
+  --admin: #dd7a45;
+  --admin-ink: #a24b1f;
+  --admin-soft: #fdf0e7;
+  --admin-line: #f2c9ad;
+  --manager: #9a4560;
+  --manager-ink: #7d3049;
+  --manager-soft: #f8ecf0;
+  --manager-line: #e3c0cc;
+  --write: #34424d;
+  --write-ink: #34424d;
+  --write-soft: #e9edef;
+  --write-line: #b9c3c9;
+  /* Versions: one neutral scale, heavier = bigger change */
+  /* Labels: user tags; --label-N-line is the dot colour on a neutral chip */
+  --label-0: #f8ddd5;
+  --label-0-line: #c8553d;
+  --label-1: #fbeccb;
+  --label-1-line: #e3a033;
+  --label-2: #e3eed8;
+  --label-2-line: #78a85f;
+  --label-3: #f3dde5;
+  --label-3-line: #9a4560;
+  --label-4: #efe6cf;
+  --label-4-line: #8b6c52;
+  --on-label: #272626;
+  /* Durum palette for data (charts, pipeline, activity): semolina → boiled → golden → crust, sauce for the extreme.
+     Sequential: --durum-1 (least) … --durum-4 (most). Status colours stay separate. */
+  --durum-semolina: #e6d09a;
+  --durum-boiled: #f2c873;
+  --durum-golden: #e9a63a;
+  --durum-crust: #a8661a;
+  --durum-sauce: #c8553d;
+  --durum-1: #f6e7bf;
+  --durum-2: #f2c873;
+  --durum-3: #e9a63a;
+  --durum-4: #a8661a;
+  /* Muted status colours for charts (bars, rings, stacks). Text and badges keep --success / --danger. */
+  --chart-ok: #9cbf8a;
+  --chart-bad: #e3a08d;
+  /* A step stronger, for small status bars that must read at a glance (Deployments up). */
+  --chart-ok-strong: #5f9a55;
+  --chart-bad-strong: #d0644b;
+  --chart-warn: #e8bb5a;
+  --chart-info: #8aa3cf;
+  --chart-none: #e5e0d3;
+  --shadow-sm: 0 1px 2px rgba(15, 18, 24, 0.05);
+  --shadow-md: 0 1px 2px rgba(15, 18, 24, 0.04), 0 4px 12px -4px rgba(15, 18, 24, 0.08);
+  --shadow-lg: 0 24px 48px -12px rgba(15, 18, 24, 0.22), 0 4px 12px -4px rgba(15, 18, 24, 0.08);
+}
+/* Scroll bars follow the theme (inherited by every scrolling box). */
+html { scrollbar-color: var(--line-strong) transparent; }
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #1b1a1a;
+  --surface: #272626;
+  --surface-muted: #302f2f;
+  --surface-sunken: #201f1f;
+  --line: #393737;
+  --line-strong: #474444;
+  --line-control: #716d6d;
+  --ink: #f3f2f2;
+  --ink-body: #d0cccc;
+  --ink-muted: #9d9898;
+  --brand: #f5a23d;
+  --brand-hover: #f8b45f;
+  --on-brand: #272626;
+  --btn-primary: #d29a57;
+  --btn-primary-hover: #e0aa66;
+  --brand-ink: #f0b672;
+  --brand-soft: #352a1b;
+  --brand-soft-hover: #443520;
+  --focus: #f0b672;
+  --ing-egg: #e9b44f;
+  --ing-semolina: #6b5a35;
+  --ing-crust: #f6d28a;
+  --ing-spinach: #8fc489;
+  --ing-basil: #9cc781;
+  --ing-pesto: #c3cf86;
+  --ing-tomato: #ec8a72;
+  --ing-paprika: #f0a17a;
+  --ing-beet: #d98aa5;
+  --ing-olive: #bdb98f;
+  --ing-porcini: #c4a27f;
+  --ing-squid: #9fb0bb;
+  --ing-cream: #3a3426;
+  --ing-blueberry: #9fb8e0;
+  --ing-cornflower: #5d76a3;
+  --ing-saffron: #f5c451;
+  --ing-wholewheat: #c99d6e;
+  --ing-ricotta: #2f2b24;
+  --pasta-1: #3d3221;
+  --pasta-2: #6e5424;
+  --pasta-3: #b07d2a;
+  --pasta-4: #e3a74a;
+  --pasta-5: #f6d28a;
+  --pasta-core: rgba(39, 38, 38, 0.55);
+  --pasta-ridge: rgba(39, 38, 38, 0.3);
+  --vm-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='6' viewBox='0 0 24 6'%3E%3Cpath d='M0 3 C4 0.6 8 0.6 12 3 S20 5.4 24 3' fill='none' stroke='%235e4f31' stroke-width='1.4'/%3E%3C/svg%3E");
+  --success: #8fc489;
+  --success-soft: #1f2a1d;
+  --danger: #ec8a72;
+  --danger-soft: #351e18;
+  --warning: #e8c25a;
+  --warning-soft: #2f2712;
+  --info: #9fb8e0;
+  --info-soft: #1b2230;
+  --accent-violet: #d98aa5;
+  --accent-violet-soft: #2e1a22;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --admin: #f0a17a;
+  --admin-ink: #f6b896;
+  --admin-soft: #34221a;
+  --admin-line: #6b4030;
+  --manager: #d98aa5;
+  --manager-ink: #e6a6bc;
+  --manager-soft: #2e1a22;
+  --manager-line: #5e3243;
+  --write: #9fb0bb;
+  --write-ink: #b5c3cc;
+  --write-soft: #20262b;
+  --write-line: #3b4852;
+  --label-0: #4a241c;
+  --label-0-line: #ec8a72;
+  --label-1: #45360f;
+  --label-1-line: #e9b44f;
+  --label-2: #23331d;
+  --label-2-line: #9cc781;
+  --label-3: #3e1f2a;
+  --label-3-line: #d98aa5;
+  --label-4: #3a3124;
+  --label-4-line: #c4a27f;
+  --on-label: #f3f2f2;
+  --durum-semolina: #6b5a35;
+  --durum-boiled: #a37b31;
+  --durum-golden: #e9a63a;
+  --durum-crust: #f6d28a;
+  --durum-sauce: #e07a5f;
+  --durum-1: #3d3221;
+  --durum-2: #6e5424;
+  --durum-3: #b07d2a;
+  --durum-4: #f2c873;
+  --chart-ok: #7fa872;
+  --chart-bad: #c98a7a;
+  --chart-ok-strong: #6fa865;
+  --chart-bad-strong: #d6735c;
+  --chart-warn: #c9a14e;
+  --chart-info: #7891bd;
+  --chart-none: #383735;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 16px -6px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.7);
+}
+:root {
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-full: 9999px;
+  --control-sm: 32px;
+  --control-md: 38px;
+  --icon-button: 32px;
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --content-max: 1240px;
+  --z-header: 40;
+  --z-dropdown: 60;
+  --z-modal: 1000;
+  --z-palette: 1050;
+  --z-toast: 1100;
+  --font-sans: "Outfit", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

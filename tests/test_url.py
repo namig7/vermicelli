@@ -5,16 +5,15 @@ import json
 
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 
-os.environ['JWT_SECRET_KEY'] = 'test'
 os.environ['SECRET_KEY'] = 'test'
 os.environ['SESSION_TYPE'] = 'filesystem'
 os.environ['DB_ENGINE'] = 'sqlite'
 os.environ['DB'] = 'testdb'
-os.environ['USERS'] = ''
 
 import pytest
 
 from main import (
+    utc_now,
     ACCESS_NO_ACCESS,
     ACCESS_READ_WRITE,
     ACCESS_VIEW_ONLY,
@@ -40,7 +39,7 @@ from main import (
     is_valid_timezone,
     is_valid_url,
 )
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 @pytest.fixture
@@ -48,6 +47,9 @@ def client():
     app.config['TESTING'] = True
     app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///:memory:'
     with app.app_context():
+        # The engine is bound when core is imported; refuse to wipe anything but the test database.
+        database = str(db.engine.url)
+        assert database.endswith('/testdb.db') or ':memory:' in database, f'Tests must not run against {database}'
         db.drop_all()
         db.create_all()
         yield app.test_client()
@@ -239,12 +241,12 @@ def test_register_page_shows_bootstrap_import_only_when_open(client):
     assert open_response.status_code == 200
     body = open_response.data.decode()
     assert 'Welcome to Vermicelli' in body
-    assert 'Start Initial Setup' in body
-    assert 'Database Choice' in body
-    assert 'Account Creation' in body
-    assert 'Database Configuration' in body
-    assert 'Restore from Backup' in body
-    assert 'Restore Target Database' in body
+    assert 'Start initial setup' in body
+    assert 'Database choice' in body
+    assert 'Account creation' in body
+    assert 'Database configuration' in body
+    assert 'Restore from backup' in body
+    assert 'Restore target database' in body
     assert 'Type RESTORE to continue' in body
     assert 'Database and application configuration are generated automatically' in body
     assert 'default database name' not in body
@@ -291,7 +293,7 @@ def test_last_super_admin_cannot_be_deleted(client):
     response = client.delete(f'/api/users/{root.id}')
 
     assert response.status_code == 400
-    assert User.query.get(root.id) is not None
+    assert db.session.get(User, root.id) is not None
 
 
 def test_last_super_admin_cannot_be_demoted(client):
@@ -305,7 +307,7 @@ def test_last_super_admin_cannot_be_demoted(client):
     })
 
     assert response.status_code == 400
-    assert User.query.get(root.id).platform_role == PLATFORM_SUPER_ADMIN
+    assert db.session.get(User, root.id).platform_role == PLATFORM_SUPER_ADMIN
 
 
 def test_admin_can_edit_other_admin(client):
@@ -320,7 +322,7 @@ def test_admin_can_edit_other_admin(client):
     })
 
     assert response.status_code == 200
-    assert User.query.get(target.id).full_name == 'Other Admin Updated'
+    assert db.session.get(User, target.id).full_name == 'Other Admin Updated'
 
 
 def test_admin_can_create_user_with_project_creation_permission(client):
@@ -413,7 +415,7 @@ def test_project_admin_cannot_open_users_page(client):
     assert response.status_code == 403
 
 
-def test_main_navigation_uses_dashboard_label(client):
+def test_main_navigation_uses_overview_label(client):
     user = create_user('member')
     login_as(client, user)
 
@@ -421,7 +423,7 @@ def test_main_navigation_uses_dashboard_label(client):
 
     assert response.status_code == 200
     body = response.data.decode()
-    assert '>Dashboard<' in body
+    assert '>Overview<' in body
     assert '>Home<' not in body
 
 
@@ -468,7 +470,7 @@ def test_user_can_update_full_name_and_timezone_without_changing_id_or_username(
     })
 
     assert response.status_code == 200
-    updated = User.query.get(original_id)
+    updated = db.session.get(User, original_id)
     assert updated.id == original_id
     assert updated.username == 'member'
     assert updated.full_name == 'Member Renamed'
@@ -484,7 +486,7 @@ def test_user_cannot_save_invalid_datetime_format(client):
     response = client.put('/api/me', json={'datetime_format': 'moon-clock'})
 
     assert response.status_code == 400
-    assert User.query.get(user.id).datetime_format == 'iso_24'
+    assert db.session.get(User, user.id).datetime_format == 'iso_24'
 
 
 def test_account_settings_payload_includes_nested_assignments_and_metadata(client):
@@ -547,7 +549,13 @@ def test_account_settings_content_combines_general_and_shows_datetime_format(cli
     body = response.data.decode()
     assert 'data-settings-tab="generalTab"' not in body
     assert 'id="settingsDatetimeFormat"' in body
-    assert 'Time and Date Format' in body
+    assert 'Date and time format' in body
+    # Top tabs: Profile (with access), Preferences, Security (password + sessions), My activity.
+    for tab in ('profileTab', 'preferencesTab', 'securityTab', 'activityTab'):
+        assert f'data-settings-tab="{tab}"' in body
+    for gone in ('accessTab', 'sessionsTab', 'overviewTab'):
+        assert f'data-settings-tab="{gone}"' not in body
+    assert 'id="settingsSignOutAll"' in body and 'data-edit-field="password"' in body
 
 
 def test_system_settings_page_is_admin_only_and_linked_from_avatar_menu(client):
@@ -556,25 +564,25 @@ def test_system_settings_page_is_admin_only_and_linked_from_avatar_menu(client):
 
     shell_response = client.get('/')
     assert shell_response.status_code == 200
-    assert b'System Settings' in shell_response.data
+    assert b'System settings' in shell_response.data
     assert b'data-page="system-settings"' in shell_response.data
 
     admin_response = client.get('/content/system-settings')
     assert admin_response.status_code == 200
     admin_body = admin_response.data.decode()
     assert 'Admin-only backup export and restore controls.' not in admin_body
-    assert 'Dashboard' in admin_body
+    assert 'Applications' in admin_body
     assert 'data-system-tab="backupTab"' in admin_body
     assert 'data-system-tab="logsTab"' in admin_body
-    assert 'Change Logs' in admin_body
-    assert 'Export Backup' in admin_body
-    assert 'Restore Backup' in admin_body
+    assert 'Change logs' in admin_body
+    assert 'Export backup' in admin_body
+    assert 'Restore backup' in admin_body
 
     user = create_user('member')
     login_as(client, user)
 
     shell_user_response = client.get('/')
-    assert b'System Settings' not in shell_user_response.data
+    assert b'System settings' not in shell_user_response.data
     user_response = client.get('/content/system-settings')
     assert user_response.status_code == 403
 
@@ -624,7 +632,7 @@ def test_account_settings_no_longer_contains_system_tab(client):
     assert response.status_code == 200
     body = response.data.decode()
     assert 'data-settings-tab="systemTab"' not in body
-    assert 'Export Backup' not in body
+    assert 'Export backup' not in body
 
 
 def test_admin_can_export_encrypted_system_backup(client):
@@ -883,7 +891,7 @@ def test_user_password_change_requires_current_password(client):
     })
 
     assert response.status_code == 400
-    assert not User.query.get(user.id).check_password('new-password')
+    assert not db.session.get(User, user.id).check_password('new-password')
 
 
 def test_user_can_change_password_with_current_password(client):
@@ -897,7 +905,7 @@ def test_user_can_change_password_with_current_password(client):
     })
 
     assert response.status_code == 200
-    assert User.query.get(user.id).check_password('new-password')
+    assert db.session.get(User, user.id).check_password('new-password')
 
 
 def test_application_release_date_uses_user_timezone(client):
@@ -1080,12 +1088,12 @@ def test_read_only_user_can_view_application_but_cannot_edit_details(client):
     })
 
     assert details_response.status_code == 200
-    assert b'Access level:</strong> Read-Only' in details_response.data
+    assert b'Access level:</strong> View only' in details_response.data
     assert b'id="editAppModal"' not in details_response.data
     assert f'openEditAppModal({app_obj.id})'.encode() not in details_response.data
     assert f'deleteApplication({app_obj.id})'.encode() not in details_response.data
     assert edit_response.status_code == 403
-    assert Application.query.get(app_obj.id).name == 'Read Only App'
+    assert db.session.get(Application, app_obj.id).name == 'Read Only App'
 
 
 def test_read_write_user_application_details_show_edit_controls_and_access(client):
@@ -1115,7 +1123,7 @@ def test_read_write_user_application_details_show_edit_controls_and_access(clien
     response = client.get(f'/content/application_details/{app_obj.id}')
 
     assert response.status_code == 200
-    assert b'Access level:</strong> Read Write' in response.data
+    assert b'Access level:</strong> Can change' in response.data
     assert b'id="editAppModal"' in response.data
     assert f'openEditAppModal({app_obj.id})'.encode() in response.data
     assert f'deleteApplication({app_obj.id})'.encode() in response.data
@@ -1198,7 +1206,7 @@ def test_build_increment_defaults_to_release_count(client):
 
     details_response = client.get(f'/content/application_details/{app_obj.id}')
     assert details_response.status_code == 200
-    assert b'releaseCount: 3' in details_response.data
+    assert b'"releaseCount": 3' in details_response.data
 
     create_response = client.post(f'/api/app/{app_obj.id}/increments', json={
         'name': 'Patch builds',
@@ -1586,7 +1594,7 @@ def test_read_write_user_can_configure_and_check_deployment(client, monkeypatch)
                 }).encode()
             return b'nginx'
 
-    monkeypatch.setattr('main.urlopen', lambda request_obj, timeout=8: FakeResponse(request_obj.full_url))
+    monkeypatch.setattr('core.urlopen', lambda request_obj, timeout=8: FakeResponse(request_obj.full_url))
 
     check_response = client.post(f'/api/application_deployments/{deployment_id}/check')
     details_response = client.get(f'/content/application_details/{app_obj.id}')
@@ -1693,6 +1701,42 @@ def test_read_write_user_can_create_application_for_assigned_project(client):
     assert Application.query.filter_by(name='Writable App').one()
 
 
+def test_create_application_sets_owner_and_on_call_from_the_dialog(client):
+    manager = create_user('manager')
+    outsider = create_user('outsider')
+    project = Project(name='Owned Project', status='Draft')
+    db.session.add(project)
+    db.session.commit()
+    db.session.add(ProjectMembership(user_id=manager.id, project_id=project.id, project_role=PROJECT_ADMIN, access_level=ACCESS_READ_WRITE))
+    db.session.commit()
+    login_as(client, manager)
+
+    candidates = client.get(f'/api/projects/{project.id}/owner-candidates')
+    assert candidates.status_code == 200
+    body = candidates.get_json()
+    assert body['me'] == manager.id
+    ids = [person['id'] for person in body['candidates']]
+    assert manager.id in ids and outsider.id not in ids
+
+    refused = client.post('/create_application', json={
+        'name': 'Owned App', 'project_ids': [project.id], 'owner_user_id': outsider.id,
+    })
+    assert refused.status_code == 400
+    assert Application.query.filter_by(name='Owned App').first() is None
+
+    created = client.post('/create_application', json={
+        'name': 'Owned App', 'project_ids': [project.id],
+        'owner_user_id': manager.id, 'oncall_contact': ' oncall@example.test ',
+    })
+    assert created.status_code == 201
+    app_obj = Application.query.filter_by(name='Owned App').one()
+    assert app_obj.owner_user_id == manager.id
+    assert app_obj.oncall_contact == 'oncall@example.test'
+
+    login_as(client, outsider)
+    assert client.get(f'/api/projects/{project.id}/owner-candidates').status_code == 403
+
+
 def test_read_write_user_can_edit_application_link_and_label(client):
     user = create_user('member')
     project = Project(name='Writable Project', status='Draft')
@@ -1721,7 +1765,7 @@ def test_read_write_user_can_edit_application_link_and_label(client):
     })
 
     assert response.status_code == 200
-    updated = Application.query.get(app_obj.id)
+    updated = db.session.get(Application, app_obj.id)
     assert updated.link == 'https://new.example.com'
     assert updated.label == 'new-label'
     assert updated.projects[0].id == project.id
@@ -1760,7 +1804,7 @@ def test_read_write_user_cannot_change_application_project(client):
     })
 
     assert response.status_code == 403
-    assert Application.query.get(app_obj.id).projects[0].id == original_project.id
+    assert db.session.get(Application, app_obj.id).projects[0].id == original_project.id
 
 
 def test_project_and_application_data_include_access_codes(client):
@@ -1866,7 +1910,7 @@ def test_user_can_have_different_application_access_in_same_project(client):
     assert app_access['Mixed Writable App']['can_edit'] is True
     assert edit_read_only_response.status_code == 403
     assert edit_writable_response.status_code == 200
-    assert Application.query.get(writable_app.id).link == 'https://rw.example.com'
+    assert db.session.get(Application, writable_app.id).link == 'https://rw.example.com'
 
 
 def test_bulk_application_membership_assignment_supports_mixed_access(client):
@@ -1934,12 +1978,12 @@ def test_admin_can_create_update_and_delete_application_membership(client):
     })
 
     assert update_response.status_code == 200
-    assert ApplicationMembership.query.get(membership.id).access_level == ACCESS_READ_WRITE
+    assert db.session.get(ApplicationMembership, membership.id).access_level == ACCESS_READ_WRITE
 
     delete_response = client.delete(f'/api/application_memberships/{membership.id}')
 
     assert delete_response.status_code == 200
-    assert ApplicationMembership.query.get(membership.id) is None
+    assert db.session.get(ApplicationMembership, membership.id) is None
 
 
 def test_project_admin_can_create_application_membership_for_own_project(client):
@@ -1981,7 +2025,7 @@ def test_admin_can_disable_user_and_details_show_status(client):
 
     assert status_response.status_code == 200
     assert details_response.status_code == 200
-    assert User.query.get(target.id).is_active is False
+    assert db.session.get(User, target.id).is_active is False
     assert status_response.get_json()['status'] == 'Disabled'
     assert details_response.get_json()['status'] == 'Disabled'
 
@@ -2004,7 +2048,7 @@ def test_user_project_details_are_plain_access_without_project_edit(client):
 
     assert response.status_code == 200
     project_data = response.get_json()
-    assert project_data['access_label'] == 'Read-Only'
+    assert project_data['access_label'] == 'View only'
     assert project_data['access_code'] == 'RO'
     assert project_data['can_edit'] is False
 
@@ -2028,6 +2072,20 @@ def test_enabled_user_can_create_project_and_is_auto_assigned_manager(client):
     membership = ProjectMembership.query.filter_by(user_id=user.id, project_id=project.id).one()
     assert membership.project_role == PROJECT_ADMIN
     assert membership.access_level == ACCESS_READ_WRITE
+
+
+def test_create_project_takes_a_start_date(client):
+    user = create_user('builder')
+    user.can_create_projects = True
+    db.session.commit()
+    login_as(client, user)
+
+    bad = client.post('/create_project', json={'name': 'Dated', 'status': 'Draft', 'start_date': '31/01/2026'})
+    assert bad.status_code == 400
+    response = client.post('/create_project', json={'name': 'Dated', 'status': 'Draft', 'start_date': '2026-01-31'})
+    assert response.status_code == 201
+    project = Project.query.filter_by(name='Dated').one()
+    assert project.start_date.date().isoformat() == '2026-01-31'
 
 
 def test_project_creator_manager_can_edit_and_delete_assigned_project(client):
@@ -2055,7 +2113,7 @@ def test_project_creator_manager_can_edit_and_delete_assigned_project(client):
 
     assert edit_response.status_code == 200
     assert delete_response.status_code == 200
-    assert Project.query.get(project.id) is None
+    assert db.session.get(Project, project.id) is None
 
 
 def test_admin_has_platform_wide_rw_access_to_applications(client):
@@ -2084,7 +2142,7 @@ def test_admin_has_platform_wide_rw_access_to_applications(client):
     assert app_data['can_edit'] is True
     assert project_data['access_code'] == 'RW'
     assert project_data['can_edit'] is True
-    assert b'Access level:</strong> Read Write' in details_response.data
+    assert b'Access level:</strong> Can change' in details_response.data
     assert f'openEditAppModal({app_obj.id})'.encode() in details_response.data
     assert f'deleteApplication({app_obj.id})'.encode() in details_response.data
 
@@ -2213,3 +2271,533 @@ def test_manager_can_manage_memberships_in_assigned_project(client):
     membership = ProjectMembership.query.filter_by(user_id=target.id, project_id=project.id).one()
     assert membership.project_role == PROJECT_USER
     assert membership.access_level == ACCESS_VIEW_ONLY
+
+
+def test_overview_routes_require_login(client):
+    for path in ('/overview', '/content/overview', '/api/overview'):
+        response = client.get(path)
+        assert response.status_code in (302, 401)
+
+
+def test_overview_reports_releases_and_environment_drift(client):
+    admin = create_user('admin', PLATFORM_ADMIN)
+    app_obj = Application(name='Drift App')
+    db.session.add(app_obj)
+    db.session.flush()
+    now = utc_now()
+    db.session.add_all([
+        Version(application_id=app_obj.id, number='1.2.0', change_date=now - timedelta(days=1)),
+        Version(application_id=app_obj.id, number='1.3.0', change_date=now),
+        ApplicationDeployment(application_id=app_obj.id, name='Prod', deployment_type='production',
+                              base_url='https://prod.example.test', version_response='{"version": "1.2.0"}',
+                              health_status='healthy', last_checked_at=now),
+        ApplicationDeployment(application_id=app_obj.id, name='Staging', deployment_type='staging',
+                              base_url='https://staging.example.test', version_response='1.3.0',
+                              health_status='reachable', last_checked_at=now),
+        ApplicationDeployment(application_id=app_obj.id, name='QA', deployment_type='qa',
+                              base_url='https://qa.example.test', version_response='',
+                              health_status='unhealthy', last_checked_at=now),
+    ])
+    db.session.commit()
+    login_as(client, admin)
+
+    data = client.get('/api/overview').get_json()
+
+    assert data['stats']['releases_this_week'] == 2
+    assert data['stats']['deployments_total'] == 3
+    assert data['stats']['deployments_healthy'] == 2
+    assert data['stats']['deployments_down'] == 1
+    assert data['stats']['environments_behind'] == 1
+    assert data['recent_releases'][0]['version'] == '1.3.0'
+    assert data['recent_releases'][0]['previous'] == '1.2.0'
+    assert data['recent_releases'][0]['segment'] == 'minor'
+    row = data['drift']['rows'][0]
+    assert [(dep['type'], dep['state']) for dep in row['deployments']] == [
+        ('testing', 'down'), ('staging', 'current'), ('production', 'behind')]
+    assert (row['current'], row['total'], row['worst']) == (1, 3, 'down')
+    assert data['drift']['drifting'] == 1
+
+
+def test_overview_drift_lists_every_deployment_of_one_environment(client):
+    admin = create_user('admin', PLATFORM_ADMIN)
+    current_app = Application(name='Aaa current')
+    regions = Application(name='Zzz regions')
+    db.session.add_all([current_app, regions])
+    db.session.flush()
+    now = utc_now()
+    db.session.add_all([
+        Version(application_id=current_app.id, number='1.0.0', change_date=now),
+        ApplicationDeployment(application_id=current_app.id, name='Prod', deployment_type='production',
+                              base_url='https://a.example.test', version_response='1.0.0', health_status='healthy', last_checked_at=now),
+        Version(application_id=regions.id, number='2.1.0', change_date=now),
+        ApplicationDeployment(application_id=regions.id, name='prod-us', deployment_type='production',
+                              base_url='https://us.example.test', version_response='2.1.0', health_status='healthy', last_checked_at=now),
+        ApplicationDeployment(application_id=regions.id, name='prod-eu', deployment_type='production',
+                              base_url='https://eu.example.test', version_response='2.0.0', health_status='healthy', last_checked_at=now),
+    ])
+    db.session.commit()
+    login_as(client, admin)
+
+    rows = client.get('/api/overview').get_json()['drift']['rows']
+
+    # Drifting applications come first, and both production deployments are listed.
+    assert [row['application_name'] for row in rows] == ['Zzz regions', 'Aaa current']
+    assert [(dep['name'], dep['state'], dep['version']) for dep in rows[0]['deployments']] == [
+        ('prod-eu', 'behind', '2.0.0'), ('prod-us', 'current', '2.1.0')]
+
+
+def test_overview_heatmap_periods(client):
+    admin = create_user('admin', PLATFORM_ADMIN)
+    app_obj = Application(name='Heat')
+    db.session.add(app_obj)
+    db.session.flush()
+    now = utc_now()
+    for days_ago in (0, 1, 40, 200):
+        db.session.add(Version(application_id=app_obj.id, number=f'1.0.{days_ago}', change_date=now - timedelta(days=days_ago)))
+    db.session.commit()
+    login_as(client, admin)
+
+    default = client.get('/api/overview').get_json()['heatmap']
+    assert (default['days'], default['bucket_days'], default['rows'][0]['total']) == (90, 1, 3)
+
+    month = client.get('/api/overview/heatmap?days=30').get_json()
+    assert (month['days'], month['buckets'], month['rows'][0]['total']) == (30, 30, 2)
+
+    year = client.get('/api/overview/heatmap?days=365').get_json()
+    assert (year['bucket_days'], year['buckets'], year['rows'][0]['total']) == (7, 53, 4)
+
+    today = now.date()
+    custom = client.get(f'/api/overview/heatmap?from={(today - timedelta(days=45)).isoformat()}&to={(today - timedelta(days=30)).isoformat()}').get_json()
+    assert (custom['days'], custom['rows'][0]['total']) == (16, 1)
+
+    assert client.get('/api/overview/heatmap?days=7').status_code == 400
+    assert client.get('/api/overview/heatmap?from=2026-05-01&to=2026-04-01').status_code == 400
+    assert client.get('/api/overview/heatmap?from=2020-01-01&to=2026-01-01').status_code == 400
+    assert client.get('/api/overview?days=13').status_code == 400
+
+
+def test_overview_only_includes_visible_applications(client):
+    member = create_user('member')
+    hidden = Application(name='Hidden App')
+    db.session.add(hidden)
+    db.session.flush()
+    db.session.add(Version(application_id=hidden.id, number='9.9.9'))
+    db.session.commit()
+    login_as(client, member)
+
+    data = client.get('/api/overview').get_json()
+
+    assert data['application_count'] == 0
+    assert data['recent_releases'] == []
+    assert data['drift']['rows'] == []
+    assert client.get('/content/overview').status_code == 200
+
+
+def make_release_app(name, access_level=ACCESS_READ_WRITE, number='1.2.3'):
+    user = create_user(name.lower().replace(' ', '-') + '-user')
+    app_obj = Application(name=name)
+    db.session.add(app_obj)
+    db.session.flush()
+    db.session.add_all([
+        Version(application_id=app_obj.id, number=number, version_type='semver', change_date=utc_now() - timedelta(days=1)),
+        ApplicationMembership(user_id=user.id, application_id=app_obj.id, access_level=access_level),
+    ])
+    db.session.commit()
+    return user, app_obj
+
+
+def test_release_button_is_gone_and_old_web_release_routes_are_removed(client):
+    user, app_obj = make_release_app('No Button App')
+    login_as(client, user)
+    page = client.get(f'/content/application_details/{app_obj.id}').get_data(as_text=True)
+    assert 'data-vm-release-button' not in page
+    assert 'data-vm-manual-version' not in page
+    assert client.post(f'/api/app/{app_obj.id}/versions', json={'segment': 'patch'}).status_code in (404, 405)
+    assert client.get(f'/api/app/{app_obj.id}/preview-bump?segment=patch').status_code == 404
+
+
+def test_platform_admin_sets_version_by_hand_with_password(client):
+    _, app_obj = make_release_app('Manual Version App')
+    admin = create_user('manual-admin', role=PLATFORM_ADMIN)
+    login_as(client, admin)
+    assert 'data-vm-manual-version' in client.get(f'/content/application_details/{app_obj.id}').get_data(as_text=True)
+
+    url = f'/api/app/{app_obj.id}/versions/manual'
+    wrong = client.post(url, json={'version': '2.0.0', 'password': 'wrong'})
+    assert wrong.status_code == 403
+    assert client.post(url, json={'version': 'not a version', 'password': 'password'}).status_code == 400
+    assert client.post(url, json={'version': '1.2.3', 'password': 'password'}).status_code == 409
+    assert Version.query.filter_by(application_id=app_obj.id).count() == 1
+
+    created = client.post(url, json={'version': '2.0.0', 'notes': 'Repair after a broken pipeline', 'password': 'password'})
+    assert created.status_code == 201
+    assert created.get_json()['from'] == '1.2.3'
+    assert created.get_json()['version'] == '2.0.0'
+    version = Version.query.filter_by(application_id=app_obj.id, number='2.0.0').one()
+    assert version.source == 'Manual'
+    assert version.notes == 'Repair after a broken pipeline'
+
+
+def test_only_platform_admins_can_set_a_version_by_hand(client):
+    user, app_obj = make_release_app('Writer Only App')
+    login_as(client, user)
+    response = client.post(f'/api/app/{app_obj.id}/versions/manual', json={'version': '9.9.9', 'password': 'password'})
+    assert response.status_code == 403
+    assert Version.query.filter_by(application_id=app_obj.id, number='9.9.9').first() is None
+
+
+def test_ci_release_records_actor_and_source(client):
+    user, app_obj = make_release_app('CI App')
+    login_as(client, user)
+    increment = client.post(f'/api/app/{app_obj.id}/increments', json={'name': 'CI', 'version_part': 'patch'}).get_json()['increment']
+    ci = client.post(f'/app/{app_obj.id}/update_version', headers={'X-API-Key': increment['api_key']}, json={})
+    assert ci.status_code == 200
+    version = Version.query.filter_by(number=ci.get_json()['new_version']).one()
+    assert version.actor_username == user.username
+    assert version.source == 'API · CI'
+
+
+def test_project_webhook_settings_validate_url(client):
+    admin = create_user('hook-admin', PLATFORM_ADMIN)
+    project = Project(name='Hook Project', status='Draft')
+    db.session.add(project)
+    db.session.commit()
+    login_as(client, admin)
+
+    assert client.put(f'/api/projects/{project.id}/release-settings', json={'webhook_url': 'ftp://nope'}).status_code == 400
+    saved = client.put(f'/api/projects/{project.id}/release-settings', json={
+        'webhook_url': 'https://hooks.example.com/abc',
+        'webhook_events': ['release', 'bogus'],
+    }).get_json()
+    assert saved['webhook_url'] == 'https://hooks.example.com/abc'
+    assert saved['webhook_events'] == ['release']
+
+    member = create_user('hook-member')
+    login_as(client, member)
+    assert client.get(f'/api/projects/{project.id}/release-settings').status_code == 403
+
+
+def test_release_notes_are_drafted_from_commits(client):
+    from main import release_notes_from_payload
+    notes = release_notes_from_payload({'git': {'commits': [
+        'Add search to the palette',
+        {'message': 'Fix drift matrix\n\nlong body', 'sha': 'abcdef1234'},
+        'Merge branch main',
+        'Add search to the palette',
+    ]}})
+    assert notes == '- Add search to the palette\n- Fix drift matrix (abcdef1)'
+    assert release_notes_from_payload({'release_notes': 'Explicit', 'commits': ['x']}) == 'Explicit'
+
+
+def test_version_badge_is_private_until_enabled(client):
+    user, app_obj = make_release_app('Badge App', number='3.4.5')
+
+    private = client.get(f'/badge/{app_obj.id}.svg')
+    assert private.status_code == 200
+    assert private.headers['Content-Type'].startswith('image/svg+xml')
+    assert b'unknown' in private.data and b'3.4.5' not in private.data
+    assert b'unknown' in client.get('/badge/99999.svg').data
+
+    login_as(client, user)
+    assert client.put(f'/api/app/{app_obj.id}/badge', json={'public': True}).get_json() == {'public': True}
+    client.get('/logout')
+
+    public = client.get(f'/badge/{app_obj.id}.svg')
+    assert b'3.4.5' in public.data
+    assert b'Badge App' not in public.data
+    assert public.headers['Cache-Control'] == 'public, max-age=300'
+    assert b'<script' not in client.get(f'/badge/{app_obj.id}.svg?label=<script>').data
+
+
+def test_admin_sets_base_url_used_in_api_and_templates(client):
+    admin = create_user('admin', PLATFORM_ADMIN)
+    app_obj = Application(name='URL App')
+    db.session.add(app_obj)
+    db.session.commit()
+    login_as(client, admin)
+
+    default = client.get('/api/system/settings').get_json()
+    assert default['base_url'] == ''
+    assert default['effective_base_url'] == 'http://localhost'
+
+    saved = client.put('/api/system/settings', json={'base_url': ' https://vm.example.com/ '})
+    assert saved.status_code == 200
+    assert saved.get_json()['base_url'] == 'https://vm.example.com'
+
+    urls = client.get(f'/api/application/{app_obj.id}').get_json()['urls']
+    assert urls['update_version'] == f'https://vm.example.com/app/{app_obj.id}/update_version'
+    assert urls['badge'] == f'https://vm.example.com/badge/{app_obj.id}.svg'
+
+    shell = client.get('/applications').data
+    assert b'data-base-url="https://vm.example.com"' in shell
+    details = client.get(f'/content/application_details/{app_obj.id}').data
+    assert b'"baseUrl": "https://vm.example.com"' in details
+    guide = client.get('/content/guide').data
+    assert b'POST https://vm.example.com/app/' in guide
+
+    cleared = client.put('/api/system/settings', json={'base_url': ''}).get_json()
+    assert cleared['base_url'] == '' and cleared['effective_base_url'] == 'http://localhost'
+
+
+def test_base_url_rejects_invalid_values_and_non_admins(client):
+    admin = create_user('admin', PLATFORM_ADMIN)
+    user = create_user('regular')
+    login_as(client, admin)
+    for bad in ['vm.example.com', 'ftp://vm.example.com', 'https://vm.example.com/?a=1']:
+        assert client.put('/api/system/settings', json={'base_url': bad}).status_code == 400
+    login_as(client, user)
+    assert client.get('/api/system/settings').status_code == 200
+    assert client.put('/api/system/settings', json={'base_url': 'https://x.example.com'}).status_code == 403
+
+
+def test_deployment_environment_chosen_by_hand_is_kept(client):
+    from core import deployment_type_from_version_response, PLATFORM_ADMIN
+    staging_answer = json.dumps({'version': '1.0.0', 'environment': 'staging'})
+    assert deployment_type_from_version_response(staging_answer, 'other') == 'staging'
+    assert deployment_type_from_version_response(staging_answer, 'production') == 'production'
+    assert deployment_type_from_version_response('{"version": "1.0.0"}', 'other') == 'other'
+
+    admin = create_user('envadmin', PLATFORM_ADMIN)
+    app_obj = Application(name='Environment Choice App')
+    db.session.add(app_obj)
+    db.session.commit()
+    login_as(client, admin)
+
+    created = client.post(f'/api/application/{app_obj.id}/deployments', json={
+        'name': 'EU', 'base_url': 'https://eu.example.test', 'deployment_type': 'qa',
+    })
+    assert created.status_code == 201
+    deployment = created.get_json()['deployment']
+    assert deployment['deployment_type'] == 'testing'
+
+    renamed = client.put(f"/api/application_deployments/{deployment['id']}", json={
+        'name': 'EU QA', 'base_url': 'https://eu.example.test',
+    })
+    assert renamed.get_json()['deployment']['deployment_type'] == 'testing'
+
+    changed = client.put(f"/api/application_deployments/{deployment['id']}", json={
+        'name': 'EU QA', 'base_url': 'https://eu.example.test', 'deployment_type': 'staging',
+    })
+    assert changed.get_json()['deployment']['deployment_type'] == 'staging'
+
+
+def test_overview_modules_can_be_switched_off(client):
+    user = create_user('modules-user')
+    login_as(client, user)
+
+    assert client.get('/api/me').get_json()['overview_hidden'] == []
+    totals = client.get('/api/overview').get_json()['totals']
+    assert set(totals) == {'projects', 'applications', 'deployments', 'releases'}
+    page = client.get('/content/overview').get_data(as_text=True)
+    assert 'id="overviewTotals"' in page
+    assert 'data-overview-toggle="heatmap" checked' in page
+
+    response = client.put('/api/me', json={'overview_hidden': ['heatmap', 'drift', 'drift']})
+    assert response.status_code == 200
+    assert response.get_json()['overview_hidden'] == ['drift', 'heatmap']
+    page = client.get('/content/overview').get_data(as_text=True)
+    assert 'data-overview-module="heatmap" hidden' in page
+    assert 'data-overview-module="stats" hidden' not in page
+    assert 'id="overviewNone" hidden' in page
+
+    assert client.put('/api/me', json={'overview_hidden': ['nope']}).status_code == 400
+    assert client.put('/api/me', json={'overview_hidden': 'heatmap'}).status_code == 400
+
+    # Saving another preference keeps the hidden cards.
+    client.put('/api/me', json={'table_density': 'compact'})
+    assert client.get('/api/me').get_json()['overview_hidden'] == ['drift', 'heatmap']
+
+    settings = client.get('/content/settings').get_data(as_text=True)
+    assert 'data-settings-module="feed"' in settings
+    assert 'data-settings-module="promotion"' not in settings
+
+    client.put('/api/me', json={'overview_hidden': []})
+    assert client.get('/api/me').get_json()['overview_hidden'] == []
+
+
+def test_application_names_come_with_their_project(client):
+    from core import PLATFORM_ADMIN
+    admin = create_user('project-label-admin', PLATFORM_ADMIN)
+    project = Project(name='Payments', status='Draft')
+    app_obj = Application(name='ledger-api')
+    loose = Application(name='no-project-app')
+    app_obj.projects.append(project)
+    db.session.add_all([project, app_obj, loose])
+    db.session.commit()
+    login_as(client, admin)
+
+    rows = {row['name']: row for row in client.get('/get_applications_data').get_json()}
+    assert rows['ledger-api']['project_name'] == 'Payments'
+    assert rows['no-project-app']['project_name'] is None
+
+    overview = client.get('/api/overview').get_json()
+    assert overview['app_projects'][str(app_obj.id)] == 'Payments'
+
+    page = client.get(f'/content/application_details/{app_obj.id}').get_data(as_text=True)
+    # The project now sits in the breadcrumb above the application name.
+    assert 'class="vm-crumbs vm-app-meta-crumbs"' in page and 'data-i18n-skip>Payments</a>' in page
+
+
+def test_admin_manages_project_status_sets(client):
+    from core import PLATFORM_ADMIN
+    admin = create_user('status-admin', PLATFORM_ADMIN)
+    project = Project(name='Status Project', status='In Progress')
+    db.session.add(project)
+    db.session.commit()
+    login_as(client, admin)
+
+    sets = client.get('/api/system/project-statuses').get_json()['sets']
+    assert [item['key'] for item in sets] == ['standard']
+    standard = sets[0]
+    assert [item['name'] for item in standard['statuses']] == ['Draft', 'Planned', 'In Progress', 'Completed']
+    assert next(item for item in standard['statuses'] if item['name'] == 'In Progress')['projects'] == 1
+    std = {'key': 'standard', 'name': 'Standard', 'statuses': [
+        {'name': item['name'], 'color': item['color'], 'previous': item['name']} for item in standard['statuses']]}
+
+    def put(*extra):
+        return client.put('/api/system/project-statuses', json={'sets': [std, *extra]})
+
+    # The Standard set keeps its statuses: no removing, renaming or adding.
+    bad = dict(std, statuses=std['statuses'][:1])
+    assert 'default status' in client.put('/api/system/project-statuses', json={'sets': [bad]}).get_json()['error']
+    renamed = dict(std, statuses=[dict(item, name='Building') if item['name'] == 'In Progress' else item for item in std['statuses']])
+    assert 'keeps its name' in client.put('/api/system/project-statuses', json={'sets': [renamed]}).get_json()['error']
+    added = dict(std, statuses=std['statuses'] + [{'name': 'On hold', 'color': '#c98a12'}])
+    assert client.put('/api/system/project-statuses', json={'sets': [added]}).status_code == 400
+    assert client.put('/api/system/project-statuses', json={'sets': []}).status_code == 400
+
+    # A set of your own, picked when the project is created.
+    response = put({'name': 'Research', 'statuses': [{'name': 'Idea', 'color': '#6c7ae0'}, {'name': 'On hold', 'color': '#c98a12'}]})
+    assert response.status_code == 200
+    research = response.get_json()['sets'][1]
+    assert research['name'] == 'Research' and research['default'] is False
+    key = research['key']
+    assert client.post('/create_project', json={'name': 'Wrong set', 'status_set': key, 'status': 'Draft'}).status_code == 400
+    assert client.post('/create_project', json={'name': 'No set', 'status_set': 'nope', 'status': 'Draft'}).status_code == 400
+    assert client.post('/create_project', json={'name': 'Lab', 'status_set': key, 'status': 'On hold'}).status_code == 201
+    lab = Project.query.filter_by(name='Lab').one()
+    assert lab.status_set == key
+
+    # Renaming a status renames it on that set's projects only; used statuses and sets stay.
+    keep = {'key': key, 'name': 'Research', 'statuses': [{'name': 'Idea', 'color': '#6c7ae0', 'previous': 'Idea'},
+                                                         {'name': 'Paused', 'color': '#c98a12', 'previous': 'On hold'}]}
+    assert put(keep).status_code == 200
+    assert db.session.get(Project, lab.id).status == 'Paused'
+    assert 'used by 1 project' in put(dict(keep, statuses=keep['statuses'][:1])).get_json()['error']
+    assert 'used by 1 project' in put().get_json()['error']
+
+    data = client.get('/get_projects_data').get_json()
+    item = next(entry for entry in data['projects'] if entry['name'] == 'Lab')
+    assert item['status_set'] == key and item['status_color'] == '#c98a12'
+
+    # Moving the project to the Standard set frees the set.
+    assert client.post(f'/edit_project/{lab.id}', json={'name': 'Lab', 'status_set': 'standard', 'status': 'Paused'}).status_code == 400
+    assert client.post(f'/edit_project/{lab.id}', json={'name': 'Lab', 'status_set': 'standard', 'status': 'Draft'}).status_code == 200
+    assert put().status_code == 200
+
+    page = client.get('/content/projects').get_data(as_text=True)
+    assert 'projectStatusSetData' in page
+
+
+def test_project_list_shows_applications_with_versions_and_deployments(client):
+    from core import PLATFORM_ADMIN
+    admin = create_user('cards-admin', PLATFORM_ADMIN)
+    project = Project(name='Cards Project', status='Draft')
+    app_obj = Application(name='cards-api')
+    app_obj.projects.append(project)
+    db.session.add_all([project, app_obj])
+    db.session.flush()
+    db.session.add_all([
+        Version(application_id=app_obj.id, number='1.2.0'),
+        ApplicationDeployment(application_id=app_obj.id, name='Production', deployment_type='production',
+                              base_url='https://cards.example.test', version_response='{"version": "1.1.0"}',
+                              health_status='healthy', last_checked_at=datetime.now()),
+    ])
+    db.session.commit()
+    login_as(client, admin)
+
+    data = client.get('/get_projects_data').get_json()
+    card = next(item for item in data['projects'] if item['name'] == 'Cards Project')
+    app_data = card['applications'][0]
+    assert app_data['name'] == 'cards-api' and app_data['latest'] == '1.2.0'
+    assert app_data['deployments'][0]['state'] == 'behind'
+    assert app_data['deployments'][0]['version'] == '1.1.0'
+
+
+def test_applications_list_carries_previous_version_and_deployment_signals(client):
+    admin = create_user('signals-admin', role=PLATFORM_ADMIN)
+    app_obj = Application(name='Signals App')
+    db.session.add(app_obj)
+    db.session.flush()
+    now = utc_now()
+    db.session.add_all([
+        Version(application_id=app_obj.id, number='1.2.0', change_date=now - timedelta(days=1)),
+        Version(application_id=app_obj.id, number='1.3.0', change_date=now),
+        ApplicationDeployment(application_id=app_obj.id, name='Prod', deployment_type='production', base_url='https://prod.example.test',
+                              version_response='1.2.0', health_status='healthy', last_checked_at=now),
+        ApplicationDeployment(application_id=app_obj.id, name='Staging', deployment_type='staging', base_url='https://staging.example.test',
+                              version_response='1.3.0', health_status='reachable', last_checked_at=now),
+        ApplicationDeployment(application_id=app_obj.id, name='QA', deployment_type='qa', base_url='https://qa.example.test',
+                              version_response='', health_status='unhealthy', last_checked_at=now),
+    ])
+    db.session.commit()
+    login_as(client, admin)
+    row = next(item for item in client.get('/get_applications_data').get_json() if item['id'] == app_obj.id)
+    assert row['version_info'] == '1.3.0'
+    assert row['previous_version'] == '1.2.0'
+    signals = {item['name']: item for item in row['deployments']}
+    assert signals['Prod']['health'] == 'up' and signals['Prod']['on_latest'] is False
+    assert signals['Staging']['health'] == 'up' and signals['Staging']['on_latest'] is True
+    assert signals['QA']['health'] == 'down' and signals['QA']['on_latest'] is None
+
+
+def test_projects_can_be_pinned_and_starred_applications_pin_their_project(client):
+    from core import UserFavorite
+    user = create_user('pin-user', role=PLATFORM_ADMIN)
+    alpha, beta, gamma = Project(name='Alpha'), Project(name='Beta'), Project(name='Gamma')
+    starred_app = Application(name='Starred Service')
+    gamma.applications.append(starred_app)
+    db.session.add_all([alpha, beta, gamma, starred_app])
+    db.session.commit()
+    login_as(client, user)
+
+    def order():
+        data = client.get('/get_projects_data?sort_by=name&sort_dir=asc&per_page=50').get_json()['projects']
+        return [(item['name'], item['pin']['pinned']) for item in data]
+
+    assert order()[:3] == [('Alpha', False), ('Beta', False), ('Gamma', False)]
+    assert client.put(f'/api/me/project-pins/{beta.id}').get_json()['pin']['manual'] is True
+    db.session.add(UserFavorite(user_id=user.id, application_id=starred_app.id))
+    db.session.commit()
+    assert order()[:3] == [('Beta', True), ('Gamma', True), ('Alpha', False)]
+    gamma_pin = next(item['pin'] for item in client.get('/get_projects_data?per_page=50').get_json()['projects'] if item['name'] == 'Gamma')
+    assert gamma_pin == {'pinned': True, 'manual': False, 'auto': True, 'starred': ['Starred Service']}
+
+    assert client.delete(f'/api/me/project-pins/{beta.id}').status_code == 200
+    assert order()[:3] == [('Gamma', True), ('Alpha', False), ('Beta', False)]
+    assert client.put('/api/me/project-pins/99999').status_code == 404
+
+
+def test_old_flat_status_list_becomes_standard_and_custom_sets(client):
+    import json as _json
+    from core import SETTING_PROJECT_STATUSES, project_status_sets, set_system_setting
+    set_system_setting(SETTING_PROJECT_STATUSES, _json.dumps([
+        {'name': 'Draft', 'color': '#111111'}, {'name': 'On hold', 'color': '#c98a12'},
+    ]))
+    db.session.commit()
+    sets = project_status_sets()
+    assert [item['key'] for item in sets] == ['standard', 'custom']
+    assert sets[0]['statuses'][0] == {'name': 'Draft', 'color': '#111111', 'default': True}
+    assert [item['name'] for item in sets[0]['statuses']] == ['Draft', 'Planned', 'In Progress', 'Completed']
+    assert [item['name'] for item in sets[1]['statuses']] == ['Draft', 'On hold']
+
+
+def test_releases_behind_counts_newer_versions():
+    from types import SimpleNamespace
+    from core import releases_behind
+    history = [SimpleNamespace(number=n) for n in ('2.0.0', '1.3.0', '1.2.1', '1.2.0')]
+    assert releases_behind(history, '2.0.0') == 0
+    assert releases_behind(history, '1.2.0') == 3
+    assert releases_behind(history, '1.2.5') == 2   # not released here: count what is newer
+    assert releases_behind(history, None) is None
+    assert releases_behind([], '1.0.0') is None

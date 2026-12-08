@@ -1,0 +1,245 @@
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    min-height: 100%;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+    background: var(--surface-sunken);
+    color: var(--ink-body);
+    font-family: "Outfit", sans-serif;
+}
+
+.error-page {
+    width: min(100%, 42rem);
+}
+
+.error-card {
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    box-shadow: 0 18px 45px rgba(17, 24, 39, 0.10);
+    overflow: hidden;
+}
+
+.error-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-muted);
+}
+
+.error-brand {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    gap: 0.75rem;
+    color: var(--ink);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.error-brand img {
+    width: 2rem;
+    height: 2rem;
+    flex: 0 0 2rem;
+}
+
+.error-user {
+    min-width: 0;
+    color: var(--ink-muted);
+    font-size: 0.875rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.error-body {
+    padding: 2rem;
+}
+
+.error-code {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--brand-soft-hover);
+    border-radius: 9999px;
+    background: var(--brand-soft);
+    color: var(--brand-ink);
+    padding: 0.35rem 0.75rem;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    letter-spacing: 0;
+}
+
+h1 {
+    margin: 1rem 0 0;
+    color: var(--ink);
+    font-size: clamp(2.25rem, 7vw, 4.5rem);
+    line-height: 0.95;
+    letter-spacing: 0;
+}
+
+.error-title {
+    margin: 0.75rem 0 0;
+    color: var(--ink);
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
+.error-message {
+    margin: 0.75rem 0 0;
+    color: var(--ink-body);
+    font-size: 1rem;
+    line-height: 1.6;
+}
+
+.error-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+}
+
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.5rem;
+    border: 1px solid transparent;
+    border-radius: 0.375rem;
+    padding: 0.625rem 1rem;
+    color: inherit;
+    font-weight: 700;
+    text-decoration: none;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.btn-primary {
+    border-color: var(--brand-soft-hover);
+    background: var(--brand-soft);
+    color: var(--brand-ink);
+}
+
+.btn-primary:hover {
+    border-color: var(--brand);
+    background: var(--brand-soft-hover);
+    color: var(--brand-ink);
+}
+
+.btn-secondary {
+    border-color: var(--line-strong);
+    background: var(--surface);
+    color: var(--ink-body);
+}
+
+.btn-secondary:hover {
+    background: var(--surface-sunken);
+    color: var(--ink);
+}
+
+.error-hint {
+    margin-top: 1.5rem;
+    border-top: 1px solid var(--line);
+    padding-top: 1rem;
+    color: var(--ink-muted);
+    font-size: 0.875rem;
+    line-height: 1.5;
+}
+
+html[data-theme="dark"] body {
+    background: var(--canvas);
+    color: var(--ink);
+}
+
+html[data-theme="dark"] .error-card {
+    border-color: var(--line);
+    background: var(--canvas);
+    box-shadow: 0 18px 45px rgba(0, 0, 0, 0.38);
+}
+
+html[data-theme="dark"] .error-header {
+    border-color: var(--line);
+    background: var(--surface);
+}
+
+html[data-theme="dark"] .error-brand,
+html[data-theme="dark"] h1 {
+    color: var(--ink);
+}
+
+html[data-theme="dark"] .error-user,
+html[data-theme="dark"] .error-message,
+html[data-theme="dark"] .error-hint {
+    color: var(--ink-body);
+}
+
+html[data-theme="dark"] .error-title {
+    color: var(--ink);
+}
+
+html[data-theme="dark"] .error-code,
+html[data-theme="dark"] .btn-primary {
+    border-color: var(--brand);
+    background: var(--brand);
+    color: var(--on-brand);
+}
+
+html[data-theme="dark"] .btn-primary:hover {
+    border-color: var(--brand-soft-hover);
+    background: var(--brand-hover);
+    color: var(--on-brand);
+}
+
+html[data-theme="dark"] .btn-secondary {
+    color: var(--ink);
+}
+
+html[data-theme="dark"] .btn-secondary:hover {
+    border-color: var(--line-control);
+    background: var(--surface-muted);
+    color: var(--ink);
+}
+
+html[data-theme="dark"] .error-hint {
+    border-color: var(--line);
+}
+
+@media (max-width: 640px) {
+    body {
+        align-items: stretch;
+        padding: 1rem;
+    }
+
+    .error-card {
+        min-height: calc(100vh - 2rem);
+    }
+
+    .error-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .error-body {
+        padding: 1.5rem;
+    }
+
+    .error-actions {
+        align-items: stretch;
+        flex-direction: column;
+    }
+}
+
+.error-art { margin: 0 0 12px; }

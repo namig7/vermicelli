@@ -1,0 +1,74 @@
+{% extends 'base.html' %}
+
+{% block title %}Create an account · Vermicelli{% endblock %}
+
+{% block head %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/login.css') }}">
+{% endblock %}
+
+{% block body %}
+<div class="login-main flex justify-center items-center">
+    <header class="login-brand flex items-center auth-surface">
+        <div class="flex flex-col items-center text-center gap-3">
+            <img src="{{ url_for('static', filename='public/logo-vermicelli-128.png') }}" alt="Vermicelli Logo" class="site-logo h-16 w-16 rounded-full">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-800">Create an account</h1>
+                <p class="text-sm text-gray-600">You get access to projects once someone shares them with you.</p>
+            </div>
+        </div>
+    </header>
+    <div class="login-card w-full max-w-xs">
+        {% if closed %}
+        <div class="auth-surface px-8 pt-6 pb-8">
+            <p class="text-sm text-gray-700">Sign-up is turned off on this instance. Ask an admin to create an account for you.</p>
+            <a href="{{ url_for('auth.login') }}" class="btn btn-primary w-full mt-4">Back to sign in</a>
+        </div>
+        {% else %}
+        <form action="{{ url_for('auth.signup') }}" method="post" class="auth-surface px-8 pt-6 pb-8">
+            {% if error %}
+            <div class="vm-banner vm-banner-danger mb-4" role="alert"><span>{{ error }}</span></div>
+            {% endif %}
+            <div class="mb-4">
+                <label class="block text-gray-700 text-sm font-bold mb-2" for="username">Username</label>
+                <input class="form-control" id="username" type="text" name="username" value="{{ form.username or '' }}" autocomplete="username" pattern="[A-Za-z0-9]+" maxlength="80" title="English letters and digits only" autocapitalize="none" spellcheck="false" required>
+                <p class="mt-1 text-xs text-gray-500">English letters and digits only.</p>
+            </div>
+            <div class="mb-4">
+                <label class="block text-gray-700 text-sm font-bold mb-2" for="full_name">Full name</label>
+                <input class="form-control" id="full_name" type="text" name="full_name" value="{{ form.full_name or '' }}" autocomplete="name">
+            </div>
+            <div class="mb-4">
+                <label class="block text-gray-700 text-sm font-bold mb-2" for="email">Email</label>
+                <input class="form-control" id="email" type="email" name="email" value="{{ form.email or '' }}" autocomplete="email">
+            </div>
+            <div class="mb-4">
+                <label class="block text-gray-700 text-sm font-bold mb-2" for="password">Password</label>
+                <input class="form-control" id="password" type="password" name="password" minlength="8" autocomplete="new-password" required>
+            </div>
+            <div class="mb-6">
+                <label class="block text-gray-700 text-sm font-bold mb-2" for="password_confirmation">Confirm password</label>
+                <input class="form-control" id="password_confirmation" type="password" name="password_confirmation" minlength="8" autocomplete="new-password" required>
+            </div>
+            <fieldset class="mb-6 vm-avatar-field">
+                <legend class="block text-gray-700 text-sm font-bold mb-2">Avatar colour</legend>
+                <div class="vm-avatar-picker" role="radiogroup">
+                    {% set chosen = form.avatar_color if form.avatar_color in avatar_colors else avatar_colors | random %}
+                    {% for color in avatar_colors %}<label class="vm-avatar-swatch vm-av-{{ color }}" title="{{ color | replace('wholewheat', 'whole wheat') | replace('squid', 'squid ink') | capitalize }}"><input type="radio" name="avatar_color" value="{{ color }}" class="sr-only"{% if color == chosen %} checked{% endif %}><span class="sr-only">{{ color | replace('wholewheat', 'whole wheat') | replace('squid', 'squid ink') | capitalize }}</span></label>{% endfor %}
+                </div>
+            </fieldset>
+            <button class="btn btn-primary w-full" type="submit">Create account</button>
+            <p class="mt-4 text-sm text-gray-600">
+                Have an account?
+                <a href="{{ url_for('auth.login') }}" class="text-yellow-600 hover:text-yellow-700 hover:underline">Sign in</a>
+            </p>
+        </form>
+        {% endif %}
+    </div>
+</div>
+    <footer class="bg-white footer-shadow w-full px-12 py-5 flex items-center justify-center">
+        <a href="https://github.com/namig7/vermicelli" target="_blank" rel="noopener noreferrer" class="flex items-center space-x-2">
+            <img src="{{ url_for('static', filename='public/logo-vermicelli-128.png') }}" alt="Vermicelli Logo" class="site-logo h-6 w-6 rounded-full">
+            <span class="text-gray-600">© 2022-2026 Vermicelli</span>
+        </a>
+    </footer>
+{% endblock %}

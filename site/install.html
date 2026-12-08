@@ -1,0 +1,308 @@
+{% extends '_layout.html' %}
+{% set page = 'install.html' %}
+{% block title %}Install Vermicelli{% endblock %}
+{% block description %}Install Vermicelli with Docker, Docker Compose, Kubernetes or Python and systemd, with SQLite or PostgreSQL.{% endblock %}
+{% block main %}
+  <div class="page-head">
+    <div class="wrap">
+      <p class="kicker">Documentation</p>
+      <h1>Install Vermicelli</h1>
+      <p>Pick the option that fits; all of them run the same app. Ready-made files live in <a href="https://github.com/namig7/vermicelli/tree/master/deploy"><code>deploy/</code></a> in the repository.</p>
+    </div>
+  </div>
+
+  <div class="wrap docs">
+    <nav class="toc" aria-label="On this page">
+      <p>On this page</p>
+      <a href="#choose">Choose an option</a>
+      <a href="#before">Before you start</a>
+      <a href="#docker">Docker</a>
+      <a href="#compose">Docker Compose</a>
+      <a href="#kubernetes">Kubernetes</a>
+      <a href="#systemd">Python and systemd</a>
+      <a href="#nginx">nginx and HTTPS</a>
+      <a href="#configuration">Configuration</a>
+      <a href="#upgrade">Upgrade and maintain</a>
+      <a href="#local">Local development</a>
+    </nav>
+
+    <div class="prose">
+      <section id="choose">
+        <h2>Choose an option</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Option</th><th>Best for</th><th>Database</th></tr></thead>
+            <tbody>
+              <tr><td><a href="#docker">Docker</a></td><td>Trying it out, small teams</td><td>SQLite in a volume</td></tr>
+              <tr><td><a href="#compose">Docker Compose</a></td><td>A server you manage with Compose</td><td>SQLite or PostgreSQL</td></tr>
+              <tr><td><a href="#kubernetes">Kubernetes</a></td><td>Clusters</td><td>SQLite on a volume, or external PostgreSQL</td></tr>
+              <tr><td><a href="#systemd">Python and systemd</a></td><td>A VM without containers</td><td>SQLite or PostgreSQL</td></tr>
+              <tr><td><a href="#local">Local development</a></td><td>Working on Vermicelli itself</td><td>SQLite</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="before">
+        <h2>Before you start</h2>
+        <p>Whatever you choose:</p>
+        <ul>
+          <li><strong>Set a long random <code>SECRET_KEY</code>.</strong> It signs sessions, so it must stay the same across restarts and be identical for every worker. Generate one with <code>openssl rand -hex 32</code> or <code>python3 -c 'import secrets; print(secrets.token_hex(32))'</code>.</li>
+          <li><strong>Put HTTPS in front of the app.</strong> <a href="#nginx">The nginx example</a> is a working reverse proxy.</li>
+          <li><strong>The first visit opens initial setup</strong>, where you create the first administrator (or restore a backup). See <a href="docs.html#doc-setup">Setup and first start</a>.</li>
+          <li><strong>Migrations run automatically</strong> when the app starts, so upgrading is normally just pulling a new image or new code and restarting.</li>
+        </ul>
+        <p>Vermicelli listens on port <code>8000</code>.</p>
+      </section>
+
+      <section id="docker">
+        <h2>Docker</h2>
+        <p class="lead">One container with SQLite. The data stays on the host.</p>
+        <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>mkdir -p data
+docker run -d --name vermicelli --restart unless-stopped \
+  -p 8000:8000 \
+  -e SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
+  -e DB_ENGINE=sqlite -e DB=data/verdb \
+  -v "$(pwd)/data:/app/data" \
+  namigg/vermicelli:latest</pre></div>
+        <p>Open <code>http://localhost:8000</code>. The database is stored at <code>./data/verdb.db</code> on the host, so it survives container upgrades.</p>
+        <div class="note warn"><p>The command above generates a new <code>SECRET_KEY</code> each time you run it. When you recreate the container, pass the same key again (or keep it in an env file with <code>--env-file .env</code>), otherwise everyone is signed out.</p></div>
+        <p>To use an existing PostgreSQL server instead, set <code>DB_ENGINE=postgres</code> and the <code>DB_*</code> values described under <a href="#configuration">Configuration</a>.</p>
+      </section>
+
+      <section id="compose">
+        <h2>Docker Compose</h2>
+        <p class="lead">With SQLite, or with PostgreSQL in its own container. Both files read <code>.env</code> from the repository root.</p>
+        <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>git clone https://github.com/namig7/vermicelli &amp;&amp; cd vermicelli
+cp .env.example .env          <span class="c"># set SECRET_KEY (and POSTGRES_PASSWORD for PostgreSQL)</span></pre></div>
+
+        <h3 id="compose-sqlite">With SQLite</h3>
+        <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>docker compose -f deploy/docker-compose.sqlite.yaml up -d</pre></div>
+        <div class="code"><div class="code-head"><a href="https://github.com/namig7/vermicelli/blob/master/deploy/docker-compose.sqlite.yaml">deploy/docker-compose.sqlite.yaml</a><button type="button" class="copy" hidden>Copy</button></div>
+<pre>services:
+  vermicelli:
+    image: namigg/vermicelli:latest
+    container_name: vermicelli
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DB_ENGINE: sqlite
+      DB: data/verdb
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data</pre></div>
+        <p>The data lives in <code>deploy/data</code>, next to the Compose file.</p>
+
+        <h3 id="compose-postgres">With PostgreSQL</h3>
+        <p>Also set <code>POSTGRES_PASSWORD</code> in <code>.env</code>. Vermicelli starts once PostgreSQL accepts connections.</p>
+        <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>docker compose -f deploy/docker-compose.postgres.yaml up -d</pre></div>
+        <div class="code"><div class="code-head"><a href="https://github.com/namig7/vermicelli/blob/master/deploy/docker-compose.postgres.yaml">deploy/docker-compose.postgres.yaml</a><button type="button" class="copy" hidden>Copy</button></div>
+<pre>services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: verdb
+      POSTGRES_USER: vermicelli
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vermicelli -d verdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  vermicelli:
+    image: namigg/vermicelli:latest
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DB_ENGINE: postgres
+      DB: verdb
+      DB_USER: vermicelli
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:</pre></div>
+      </section>
+
+      <section id="kubernetes">
+        <h2>Kubernetes</h2>
+        <p class="lead">One replica with SQLite on a persistent volume.</p>
+        <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>kubectl create namespace vermicelli
+kubectl -n vermicelli create secret generic vermicelli-env \
+  --from-literal=SECRET_KEY="$(openssl rand -hex 32)"
+kubectl -n vermicelli apply -f deploy/kubernetes.yaml
+kubectl -n vermicelli port-forward svc/vermicelli 8000:80   <span class="c"># or add an Ingress</span></pre></div>
+        <p><a href="https://github.com/namig7/vermicelli/blob/master/deploy/kubernetes.yaml"><code>deploy/kubernetes.yaml</code></a> creates a 1 GiB <code>PersistentVolumeClaim</code>, a <code>Deployment</code> with the <code>Recreate</code> strategy (two pods must never write the same SQLite file), readiness and liveness probes on <code>/login</code>, and a <code>Service</code> on port 80.</p>
+        <h3 id="kubernetes-postgres">More replicas with PostgreSQL</h3>
+        <ol>
+          <li>Add <code>DB_ENGINE=postgres</code> and the <code>DB_*</code> values to the <code>vermicelli-env</code> Secret.</li>
+          <li>Remove the <code>DB_ENGINE</code> and <code>DB</code> entries under <code>env</code>, the volume and the volume mount.</li>
+          <li>Raise <code>replicas</code> and switch the strategy to <code>RollingUpdate</code>.</li>
+        </ol>
+        <p>Every replica shares the same <code>SECRET_KEY</code> from the Secret, so sessions work on any pod.</p>
+      </section>
+
+      <section id="systemd">
+        <h2>Python and systemd</h2>
+        <p class="lead">A virtual machine without containers: gunicorn under systemd, nginx in front. Vermicelli targets Python 3.14.</p>
+        <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>sudo useradd --system --home /opt/vermicelli vermicelli
+sudo git clone https://github.com/namig7/vermicelli /opt/vermicelli
+cd /opt/vermicelli
+sudo python3 -m venv .venv
+sudo .venv/bin/pip install -r requirements.txt gunicorn
+sudo cp .env.example .env                              <span class="c"># set SECRET_KEY</span>
+sudo chown -R vermicelli:vermicelli /opt/vermicelli
+sudo cp deploy/vermicelli.service /etc/systemd/system/
+sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now vermicelli</pre></div>
+        <div class="code"><div class="code-head"><a href="https://github.com/namig7/vermicelli/blob/master/deploy/vermicelli.service">deploy/vermicelli.service</a><button type="button" class="copy" hidden>Copy</button></div>
+<pre>[Unit]
+Description=Vermicelli release tracking
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vermicelli
+Group=vermicelli
+WorkingDirectory=/opt/vermicelli
+EnvironmentFile=/opt/vermicelli/.env
+ExecStart=/opt/vermicelli/.venv/bin/gunicorn --workers 2 --bind 127.0.0.1:8000 main:app
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target</pre></div>
+        <p>Gunicorn listens on <code>127.0.0.1:8000</code> only; put <a href="#nginx">nginx</a> in front of it. Check the service with <code>systemctl status vermicelli</code> and its output with <code>journalctl -u vermicelli</code>.</p>
+      </section>
+
+      <section id="nginx">
+        <h2>nginx and HTTPS</h2>
+        <p class="lead">A reverse proxy that redirects HTTP to HTTPS and forwards to Vermicelli on <code>127.0.0.1:8000</code>.</p>
+        <p>Replace <code>vermicelli.example.com</code> and the certificate paths, then:</p>
+        <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>sudo cp deploy/nginx.conf /etc/nginx/conf.d/vermicelli.conf &amp;&amp; sudo nginx -t &amp;&amp; sudo systemctl reload nginx</pre></div>
+        <div class="code"><div class="code-head"><a href="https://github.com/namig7/vermicelli/blob/master/deploy/nginx.conf">deploy/nginx.conf</a><button type="button" class="copy" hidden>Copy</button></div>
+<pre>server {
+    listen 80;
+    server_name vermicelli.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name vermicelli.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/vermicelli.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/vermicelli.example.com/privkey.pem;
+
+    client_max_body_size 20m;  <span class="c"># backup restore uploads</span>
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}</pre></div>
+        <div class="note"><p>After the first sign-in, open <strong>System settings → General</strong> and enter the public address (for example <code>https://vermicelli.example.com</code>). Release scripts, CI snippets, badges, API responses and webhook messages use it. See <a href="guide.html#system">System settings</a>.</p></div>
+      </section>
+
+      <section id="configuration">
+        <h2>Configuration</h2>
+        <p class="lead">Settings come from environment variables or a <code>.env</code> file in the app folder. Start from <a href="https://github.com/namig7/vermicelli/blob/master/.env.example"><code>.env.example</code></a>.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Variable</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td><code>SECRET_KEY</code></td><td>Signs sessions. Long, random, the same for every worker and restart. Required.</td></tr>
+              <tr><td><code>SESSION_TYPE</code></td><td><code>filesystem</code> (default).</td></tr>
+              <tr><td><code>DB_ENGINE</code></td><td><code>sqlite</code> (default) or <code>postgres</code>.</td></tr>
+              <tr><td><code>DB</code></td><td>Database name. With SQLite, the file path without <code>.db</code>: in Docker use <code>data/verdb</code> with a volume on <code>/app/data</code>.</td></tr>
+              <tr><td><code>DB_USER</code>, <code>DB_PASSWORD</code>, <code>DB_HOST</code>, <code>DB_PORT</code></td><td>PostgreSQL connection.</td></tr>
+              <tr><td><code>DB_SSLMODE</code></td><td>PostgreSQL <code>sslmode</code>, for example <code>require</code>. Empty by default.</td></tr>
+              <tr><td><code>POSTGRES_PASSWORD</code></td><td>Used by <code>deploy/docker-compose.postgres.yaml</code> for both the database and the app.</td></tr>
+              <tr><td><code>HOST</code>, <code>PORT</code></td><td>Where <code>python main.py</code> listens. Default <code>0.0.0.0</code> and <code>8000</code>.</td></tr>
+              <tr><td><code>GITHUB_TOKEN</code>, <code>GITLAB_TOKEN</code>, <code>GITEA_TOKEN</code></td><td>Optional. Used to read private repositories and raise API rate limits for linked branches.</td></tr>
+              <tr><td><code>VERMICELLI_SCHEDULER</code></td><td><code>0</code> turns off the built-in deployment checks, for example when cron runs <code>scripts/check_deployments.py</code> instead. On by default.</td></tr>
+              <tr><td><code>VERMICELLI_FEEDBACK_TOKEN</code></td><td>Optional. A GitHub token (classic, <code>public_repo</code> scope) that lets <strong>Send feedback</strong> file the issue directly. Without it the form opens a prefilled issue on GitHub.</td></tr>
+              <tr><td><code>FLASK_RELOAD</code>, <code>FLASK_DEBUG</code></td><td><code>python main.py</code> reloads on file changes; <code>FLASK_RELOAD=0</code> turns that off (the Docker image does). <code>FLASK_DEBUG=1</code> adds the interactive debugger. Local development only: never in production.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The PostgreSQL block in <code>.env.example</code>:</p>
+        <div class="code"><div class="code-head"><span>.env</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>DB_ENGINE=postgres
+DB=verdb
+DB_USER=vermicelli
+DB_PASSWORD=change-me
+DB_HOST=localhost
+DB_PORT=5432
+DB_SSLMODE=require</pre></div>
+        <div class="note"><p>A brand-new installation can also choose its database in the setup wizard; Vermicelli then writes the database settings and a secret key to <code>.env</code> itself.</p></div>
+      </section>
+
+      <section id="upgrade">
+        <h2>Upgrade and maintain</h2>
+        <h3>Upgrade</h3>
+        <ul>
+          <li><strong>Docker:</strong> <code>docker pull namigg/vermicelli:latest</code>, then remove and recreate the container with the same volume and <code>SECRET_KEY</code>.</li>
+          <li><strong>Compose:</strong> <code>docker compose -f deploy/docker-compose.&lt;sqlite|postgres&gt;.yaml pull</code>, then <code>up -d</code>.</li>
+          <li><strong>Kubernetes:</strong> <code>kubectl -n vermicelli rollout restart deployment/vermicelli</code> (the image uses the <code>latest</code> tag).</li>
+          <li><strong>systemd:</strong> <code>git pull</code>, <code>.venv/bin/pip install -r requirements.txt gunicorn</code>, then <code>systemctl restart vermicelli</code>.</li>
+        </ul>
+        <p>Database migrations are applied on start; existing databases created before migrations existed are adopted without data loss. Export a backup first from <strong>System settings → Backups</strong>.</p>
+        <h3>Database commands in a container</h3>
+        <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>docker exec vermicelli python scripts/init_db.py     <span class="c"># apply migrations</span>
+docker exec vermicelli python scripts/seed_demo.py   <span class="c"># add sample data</span>
+docker exec vermicelli python scripts/reset_db.py    <span class="c"># drop every table and start over</span></pre></div>
+        <h3>Build the image yourself</h3>
+        <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>docker build -t vermicelli:local .
+docker build --build-arg PYTHON_VERSION=3.14.5 -t vermicelli:local .   <span class="c"># pin Python in CI</span></pre></div>
+        <p>Use <code>vermicelli:local</code> in place of <code>namigg/vermicelli:latest</code> in any option above.</p>
+      </section>
+
+      <section id="local">
+        <h2>Local development</h2>
+        <p class="lead">Run from a checkout with SQLite.</p>
+        <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>git clone https://github.com/namig7/vermicelli &amp;&amp; cd vermicelli
+cp .env.example .env
+python -m venv .venv
+source .venv/bin/activate        <span class="c"># Windows: .venv\Scripts\activate</span>
+pip install -r requirements.txt
+python scripts/init_db.py
+python main.py</pre></div>
+        <p>Open <code>http://localhost:8000</code>. It reloads code and templates when files change. The schema is managed with Alembic: <code>alembic current</code> shows the applied revision, and after changing a model, <code>alembic revision --autogenerate -m "describe the change"</code> creates a migration to review. More in the <a href="https://github.com/namig7/vermicelli#readme">README</a>.</p>
+        <nav class="pager" aria-label="Next page">
+          <a href="index.html"><span>Back</span>Home</a>
+          <a class="next" href="docs.html#doc-ci"><span>Next</span>Releasing from CI</a>
+        </nav>
+      </section>
+    </div>
+  </div>
+{% endblock %}

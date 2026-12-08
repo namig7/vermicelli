@@ -25,6 +25,9 @@ COPY --from=builder /usr/local /usr/local
 # Now copy the rest of your application code (including main.py)
 COPY . .
 
+# No file watching in the container
+ENV FLASK_RELOAD=0
+
 # Expose the Flask port
 EXPOSE 8000
 

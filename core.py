@@ -1,0 +1,5383 @@
+import os
+import json
+import copy
+import base64
+import hashlib
+import hmac
+import secrets
+from dotenv import load_dotenv
+from datetime import date, datetime, timedelta, timezone
+from functools import wraps
+import logging
+import re  # for URL validation
+import threading
+from html import escape as html_escape
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, unquote, urlparse
+from urllib.request import Request, urlopen
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
+from flask import Flask, request, jsonify, render_template, redirect, url_for, session, flash, g, has_app_context
+from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import create_engine, or_, text
+from sqlalchemy.engine import URL
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from flask_session import Session
+from werkzeug.exceptions import HTTPException
+from werkzeug.security import check_password_hash, generate_password_hash
+
+load_dotenv()
+
+
+def utc_now():
+    """Current UTC time as a naive datetime (the database stores naive UTC)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+app = Flask(__name__)
+BASE_DIR = Path(__file__).resolve().parent
+ENV_PATH = BASE_DIR / '.env'
+
+# Session configuration
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_urlsafe(48)
+app.config['SESSION_TYPE'] = os.environ.get("SESSION_TYPE", 'filesystem')
+if app.config['SESSION_TYPE'] == 'filesystem':
+    # Flask-Session 0.8 deprecates its own filesystem backend; cachelib stores the same files.
+    from cachelib.file import FileSystemCache
+    app.config['SESSION_TYPE'] = 'cachelib'
+    app.config['SESSION_CACHELIB'] = FileSystemCache(cache_dir=str(Path(__file__).resolve().parent / 'flask_session'), threshold=500)
+Session(app)
+
+
+@app.url_defaults
+def static_file_version(endpoint, values):
+    # ?v=<modified time> makes browsers fetch a script or stylesheet again after it changes.
+    if endpoint != 'static' or 'v' in values or not values.get('filename'):
+        return
+    try:
+        values['v'] = int((Path(app.static_folder) / values['filename']).stat().st_mtime)
+    except OSError:
+        pass
+
+
+# The release shown in the footer, on About and in "What's new" (keep CHANGELOG.md in step).
+APP_VERSION = '3.0.0'
+
+# Database configuration
+DB_ENGINE = os.environ.get("DB_ENGINE", "sqlite").lower()  # By default, uses SQLite
+DB_NAME = os.environ.get("DB", "verdb")
+DB_USER = os.environ.get("DB_USER", "postgres")
+DB_PASSWORD = os.environ.get("DB_PASSWORD", "postgres")
+DB_HOST = os.environ.get("DB_HOST", "localhost")
+DB_PORT = os.environ.get("DB_PORT", "5432")
+DB_SSLMODE = os.environ.get("DB_SSLMODE", "")
+
+# Construct SQLAlchemy URI
+if DB_ENGINE == "sqlite":
+    app.config['SQLALCHEMY_DATABASE_URI'] = f"sqlite:///{DB_NAME}.db"
+else:
+    ssl_query = f"?sslmode={DB_SSLMODE}" if DB_SSLMODE else ""
+    app.config['SQLALCHEMY_DATABASE_URI'] = f"postgresql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}{ssl_query}"
+
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+db = SQLAlchemy(app)
+
+PLATFORM_ADMIN = 'admin'
+PLATFORM_SUPER_ADMIN = PLATFORM_ADMIN
+PLATFORM_USER = 'user'
+PLATFORM_ROLES = (PLATFORM_ADMIN, PLATFORM_USER)
+PLATFORM_ROLE_LABELS = {
+    PLATFORM_ADMIN: 'Admin',
+    PLATFORM_USER: 'User',
+}
+
+PROJECT_ADMIN = 'project_admin'
+PROJECT_USER = 'project_user'
+PROJECT_ROLES = (PROJECT_ADMIN, PROJECT_USER)
+PROJECT_ROLE_LABELS = {
+    PROJECT_ADMIN: 'Manager',
+    PROJECT_USER: 'Operator',
+}
+
+ACCESS_NO_ACCESS = 'no_access'
+ACCESS_VIEW_ONLY = 'view_only'
+ACCESS_READ_WRITE = 'read_write'
+PROJECT_ACCESS_LEVELS = (ACCESS_VIEW_ONLY, ACCESS_READ_WRITE)
+APPLICATION_ACCESS_LEVELS = (ACCESS_NO_ACCESS, ACCESS_VIEW_ONLY, ACCESS_READ_WRITE)
+# Pipeline order. 'other' only means "not known yet" (auto-detect from /version).
+DEPLOYMENT_TYPES = (
+    'development',
+    'testing',
+    'staging',
+    'production',
+    'other',
+)
+DEPLOYMENT_TYPE_ALIASES = {
+    'dev': 'development', 'develop': 'development', 'local': 'development', 'preview': 'development', 'sandbox': 'development',
+    'test': 'testing', 'tests': 'testing', 'qa': 'testing', 'uat': 'testing', 'integration': 'testing',
+    'stage': 'staging', 'stg': 'staging', 'preprod': 'staging', 'pre-prod': 'staging', 'pre-production': 'staging',
+    'prod': 'production', 'prd': 'production', 'live': 'production',
+}
+DEFAULT_TIMEZONE = 'UTC'
+DEFAULT_DATETIME_FORMAT = 'iso_24'
+DEFAULT_RELEASE_NOTES = 'No release notes available.'
+API_KEY_PREFIX = 'vmc'
+VERSIONING_SEMVER = 'semver'
+VERSIONING_SEMVER_PRERELEASE = 'semver_prerelease'
+VERSIONING_SEMVER_BUILD = 'semver_build'
+VERSIONING_SEMVER_PRERELEASE_BUILD = 'semver_pre_build'
+VERSION_PRERELEASE_PATTERN_HYPHEN = 'hyphen'
+VERSION_PRERELEASE_PATTERN_SPACE = 'space'
+VERSION_PRERELEASE_PATTERN_PARENTHESES = 'parentheses'
+VERSION_PRERELEASE_PATTERN_DEFAULT = VERSION_PRERELEASE_PATTERN_HYPHEN
+VERSION_PRERELEASE_PATTERNS = (
+    VERSION_PRERELEASE_PATTERN_HYPHEN,
+    VERSION_PRERELEASE_PATTERN_SPACE,
+    VERSION_PRERELEASE_PATTERN_PARENTHESES,
+)
+VERSION_BUILD_PATTERN_STANDARD = 'standard'
+VERSION_BUILD_PATTERN_DOT_PADDED = 'dot_padded'
+VERSION_BUILD_PATTERN_PARENTHESES = 'parentheses'
+VERSION_BUILD_PATTERN_DEFAULT = VERSION_BUILD_PATTERN_STANDARD
+VERSION_BUILD_PATTERNS = (
+    VERSION_BUILD_PATTERN_STANDARD,
+    VERSION_BUILD_PATTERN_DOT_PADDED,
+    VERSION_BUILD_PATTERN_PARENTHESES,
+)
+VERSIONING_TYPES = (
+    VERSIONING_SEMVER,
+    VERSIONING_SEMVER_PRERELEASE,
+    VERSIONING_SEMVER_BUILD,
+    VERSIONING_SEMVER_PRERELEASE_BUILD,
+)
+VERSIONING_INITIAL_DEFAULTS = {
+    VERSIONING_SEMVER: '0.0.0',
+    VERSIONING_SEMVER_PRERELEASE: '0.0.0',
+    VERSIONING_SEMVER_BUILD: '0.0.0.0',
+    VERSIONING_SEMVER_PRERELEASE_BUILD: '0.0.0.0',
+}
+DATETIME_FORMAT_OPTIONS = {
+    'iso_24': {
+        'label': '2026-04-28 14:30',
+        'datetime': '%Y-%m-%d %H:%M',
+        'date': '%Y-%m-%d',
+    },
+    'us_12': {
+        'label': 'Apr 28, 2026 2:30 PM',
+        'datetime': '%b %d, %Y %-I:%M %p',
+        'date': '%b %d, %Y',
+    },
+    'us_numeric_12': {
+        'label': '04/28/2026 2:30 PM',
+        'datetime': '%m/%d/%Y %-I:%M %p',
+        'date': '%m/%d/%Y',
+    },
+    'eu_24': {
+        'label': '28 Apr 2026 14:30',
+        'datetime': '%d %b %Y %H:%M',
+        'date': '%d %b %Y',
+    },
+    'eu_numeric_24': {
+        'label': '28/04/2026 14:30',
+        'datetime': '%d/%m/%Y %H:%M',
+        'date': '%d/%m/%Y',
+    },
+    'weekday_24': {
+        'label': 'Tue, Apr 28, 2026 14:30',
+        'datetime': '%a, %b %d, %Y %H:%M',
+        'date': '%a, %b %d, %Y',
+    },
+}
+PREFERRED_TIMEZONES = (
+    'UTC',
+    'Asia/Baku',
+    'Europe/London',
+    'Europe/Berlin',
+    'Europe/Paris',
+    'America/New_York',
+    'America/Chicago',
+    'America/Denver',
+    'America/Los_Angeles',
+    'Asia/Dubai',
+    'Asia/Tokyo',
+)
+
+
+_MIGRATED_DATABASE_URI = None
+BACKUP_FORMAT = 'vermicelli-backup'
+BACKUP_VERSION = 1
+ENCRYPTED_BACKUP_FORMAT = 'vermicelli-encrypted-backup'
+BACKUP_ENCRYPTION_ALGORITHM = 'pbkdf2-hmac-sha256+hmac-sha256-stream'
+BACKUP_KDF_ITERATIONS = 200000
+SETUP_ENV_KEYS = (
+    'SECRET_KEY',
+    'SESSION_TYPE',
+    'DB_ENGINE',
+    'DB',
+    'DB_USER',
+    'DB_PASSWORD',
+    'DB_HOST',
+    'DB_PORT',
+    'DB_SSLMODE',
+    'POSTGRES_DB',
+    'POSTGRES_USER',
+    'POSTGRES_PASSWORD',
+)
+
+
+def normalize_datetime_format(format_key):
+    return format_key if format_key in DATETIME_FORMAT_OPTIONS else DEFAULT_DATETIME_FORMAT
+
+
+def get_datetime_format_options():
+    return [
+        {
+            'value': value,
+            'label': config['label'],
+        }
+        for value, config in DATETIME_FORMAT_OPTIONS.items()
+    ]
+
+
+def is_valid_datetime_format(format_key):
+    return format_key in DATETIME_FORMAT_OPTIONS
+
+
+def get_user_datetime_format(user=None):
+    user = user or get_current_user()
+    return normalize_datetime_format(
+        getattr(user, 'datetime_format', DEFAULT_DATETIME_FORMAT)
+        if user and getattr(user, 'datetime_format', None)
+        else DEFAULT_DATETIME_FORMAT
+    )
+
+
+def is_valid_timezone(timezone_name):
+    if not timezone_name:
+        return False
+    if timezone_name in get_timezone_options():
+        return True
+    try:
+        ZoneInfo(timezone_name)
+        return True
+    except ZoneInfoNotFoundError:
+        return False
+
+
+def get_timezone_options():
+    try:
+        options = sorted(set(available_timezones()).union(PREFERRED_TIMEZONES))
+    except Exception:
+        options = sorted(PREFERRED_TIMEZONES)
+    preferred = [timezone_name for timezone_name in PREFERRED_TIMEZONES if timezone_name in options]
+    return preferred + [timezone_name for timezone_name in options if timezone_name not in preferred]
+
+
+def get_user_timezone(user=None):
+    user = user or get_current_user()
+    timezone_name = user.timezone if user and user.timezone else DEFAULT_TIMEZONE
+    try:
+        return ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError:
+        return ZoneInfo(DEFAULT_TIMEZONE)
+
+
+def to_user_datetime(value, user=None):
+    if not value:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=ZoneInfo(DEFAULT_TIMEZONE))
+    return value.astimezone(get_user_timezone(user))
+
+
+def format_datetime_for_user(value, user=None, fmt=None):
+    local_value = to_user_datetime(value, user)
+    if not local_value:
+        return 'N/A'
+    format_key = get_user_datetime_format(user)
+    return local_value.strftime(fmt or DATETIME_FORMAT_OPTIONS[format_key]['datetime'])
+
+
+def format_date_for_user(value, user=None):
+    format_key = get_user_datetime_format(user)
+    return format_datetime_for_user(value, user, DATETIME_FORMAT_OPTIONS[format_key]['date'])
+
+
+_MIGRATION_LOCK = threading.Lock()
+
+
+def run_migrations():
+    """Brings the active database to the latest Alembic revision, once per database URI.
+
+    New databases get every table; databases created before migrations existed are
+    upgraded in place (see migrations/versions/0001_baseline_schema.py).
+    """
+    current_uri = app.config.get('SQLALCHEMY_DATABASE_URI')
+    if _MIGRATED_DATABASE_URI == current_uri:
+        return True
+    # Alembic's context is global: let one thread migrate while the others wait.
+    with _MIGRATION_LOCK:
+        if _MIGRATED_DATABASE_URI == current_uri:
+            return True
+        return _run_migrations_locked(current_uri)
+
+
+def _run_migrations_locked(current_uri):
+    global _MIGRATED_DATABASE_URI
+    from alembic import command
+    from alembic.config import Config
+
+    config = Config()
+    config.set_main_option('script_location', str(BASE_DIR / 'migrations'))
+    try:
+        with db.engine.begin() as connection:
+            config.attributes['connection'] = connection
+            command.upgrade(config, 'head')
+    except Exception:
+        db.session.rollback()
+        logging.exception('Could not migrate the database.')
+        return False
+    _MIGRATED_DATABASE_URI = current_uri
+    return True
+
+
+@app.before_request
+def migrate_database_before_request():
+    run_migrations()
+
+
+def json_error(message, status_code=403):
+    return jsonify({'error': message}), status_code
+
+
+ERROR_PAGE_MESSAGES = {
+    400: {
+        'title': 'Bad Request',
+        'eyebrow': 'Request issue',
+        'message': 'The request could not be processed. Check the details and try again.',
+    },
+    401: {
+        'title': 'Sign In Required',
+        'eyebrow': 'Authentication needed',
+        'message': 'Please sign in before opening this page.',
+    },
+    403: {
+        'title': 'Access Denied',
+        'eyebrow': 'Permission needed',
+        'message': 'Your account does not have permission to access this area.',
+    },
+    404: {
+        'title': 'Page Not Found',
+        'eyebrow': 'Missing page',
+        'message': 'The page you are looking for does not exist or may have moved.',
+    },
+    405: {
+        'title': 'Method Not Allowed',
+        'eyebrow': 'Unsupported action',
+        'message': 'This page does not support the action used by your browser.',
+    },
+    500: {
+        'title': 'Server Error',
+        'eyebrow': 'Something went wrong',
+        'message': 'The server hit an unexpected problem. Try again in a moment.',
+    },
+}
+
+
+def request_wants_json():
+    if request.path.startswith('/api/'):
+        return True
+    if request.is_json:
+        return True
+    best = request.accept_mimetypes.best_match(['application/json', 'text/html'])
+    return best == 'application/json' and request.accept_mimetypes[best] > request.accept_mimetypes['text/html']
+
+
+def current_user_for_error_page():
+    try:
+        return get_current_user()
+    except Exception:
+        return None
+
+
+def registration_open_for_error_page():
+    try:
+        return admin_count() == 0
+    except Exception:
+        return False
+
+
+def error_page_response(status_code, description=None, title=None, eyebrow=None):
+    defaults = ERROR_PAGE_MESSAGES.get(status_code, {
+        'title': 'Request Error',
+        'eyebrow': 'Unexpected response',
+        'message': 'The request could not be completed.',
+    })
+    message = description or defaults['message']
+    if request_wants_json():
+        return json_error(message, status_code)
+
+    current = current_user_for_error_page()
+    registration_open = registration_open_for_error_page()
+    primary_url = url_for('pages.index') if current else url_for('auth.login')
+    primary_label = 'Overview' if current else 'Sign In'
+    if not current and registration_open:
+        primary_url = url_for('auth.register')
+        primary_label = 'Set Up Vermicelli'
+
+    return render_template(
+        'error.html',
+        status_code=status_code,
+        title=title or defaults['title'],
+        eyebrow=eyebrow or defaults['eyebrow'],
+        message=message,
+        primary_url=primary_url,
+        primary_label=primary_label,
+        secondary_url=url_for('auth.logout') if current else None,
+        secondary_label='Sign out' if current else None,
+        current_user=current,
+    ), status_code
+
+
+@app.errorhandler(400)
+def handle_bad_request(error):
+    return error_page_response(400, getattr(error, 'description', None))
+
+
+@app.errorhandler(401)
+def handle_unauthorized(error):
+    return error_page_response(401, getattr(error, 'description', None))
+
+
+@app.errorhandler(403)
+def handle_forbidden(error):
+    return error_page_response(403, getattr(error, 'description', None))
+
+
+@app.errorhandler(404)
+def handle_not_found(error):
+    return error_page_response(404)
+
+
+@app.errorhandler(405)
+def handle_method_not_allowed(error):
+    return error_page_response(405)
+
+
+@app.errorhandler(HTTPException)
+def handle_http_exception(error):
+    return error_page_response(error.code or 500, error.description, title=error.name)
+
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(error):
+    db.session.rollback()
+    logging.exception("Unhandled application error")
+    return error_page_response(500)
+
+
+def get_current_user():
+    user_id = session.get('user_id')
+    if not user_id:
+        return None
+    return db.session.get(User, user_id)
+
+
+def has_platform_role(user, *roles):
+    return bool(user and user.platform_role in roles)
+
+
+def admin_count():
+    return User.query.filter_by(platform_role=PLATFORM_ADMIN).count()
+
+
+def is_last_admin(user):
+    return bool(user and user.platform_role == PLATFORM_ADMIN and admin_count() <= 1)
+
+
+def ensure_not_last_admin_change(user, new_role=None, delete=False):
+    if not is_last_admin(user):
+        return True, None
+    if delete:
+        return False, 'The last remaining admin cannot be deleted.'
+    if new_role and new_role != PLATFORM_ADMIN:
+        return False, 'The last remaining admin cannot be demoted.'
+    return True, None
+
+
+def get_project_membership(user, project_id):
+    if not user or not project_id:
+        return None
+    return ProjectMembership.query.filter_by(user_id=user.id, project_id=project_id).first()
+
+
+def is_project_admin(user, project_id):
+    membership = get_project_membership(user, project_id)
+    return bool(membership and membership.project_role == PROJECT_ADMIN)
+
+
+def has_any_project_admin_membership(user):
+    if not user:
+        return False
+    return ProjectMembership.query.filter_by(user_id=user.id, project_role=PROJECT_ADMIN).first() is not None
+
+
+def has_project_access(user, project_id, minimum_access=ACCESS_VIEW_ONLY):
+    if has_platform_role(user, PLATFORM_SUPER_ADMIN):
+        return True
+    membership = get_project_membership(user, project_id)
+    if not membership:
+        return False
+    if minimum_access == ACCESS_VIEW_ONLY:
+        return True
+    return membership.access_level == ACCESS_READ_WRITE
+
+
+def has_project_read_write_membership(user, project_id):
+    membership = get_project_membership(user, project_id)
+    return bool(membership and membership.access_level == ACCESS_READ_WRITE)
+
+
+def project_role_label(project_role):
+    return PROJECT_ROLE_LABELS.get(project_role, project_role or 'No Role')
+
+
+def project_role_code(project_role):
+    if project_role == PROJECT_ADMIN:
+        return 'Manager'
+    if project_role == PROJECT_USER:
+        return 'Operator'
+    return 'No Access'
+
+
+def project_role_for_user(user, project_id):
+    if has_platform_role(user, PLATFORM_ADMIN):
+        return PLATFORM_ADMIN
+    membership = get_project_membership(user, project_id)
+    return membership.project_role if membership else None
+
+
+def project_role_display_label(user, project_id):
+    role = project_role_for_user(user, project_id)
+    if role == PLATFORM_ADMIN:
+        return 'Admin'
+    return project_role_label(role)
+
+
+def project_role_display_code(user, project_id):
+    role = project_role_for_user(user, project_id)
+    if role == PLATFORM_ADMIN:
+        return 'Admin'
+    return project_role_code(role)
+
+
+def get_application_membership(user, application_id):
+    if not user or not application_id:
+        return None
+    return ApplicationMembership.query.filter_by(user_id=user.id, application_id=application_id).first()
+
+
+def has_any_project_read_write_membership(user):
+    if has_platform_role(user, PLATFORM_ADMIN):
+        return True
+    if not user:
+        return False
+    return any(membership.access_level == ACCESS_READ_WRITE for membership in user.project_memberships)
+
+
+def project_access_level_for_user(user, project_id):
+    if has_platform_role(user, PLATFORM_ADMIN):
+        return ACCESS_READ_WRITE
+    membership = get_project_membership(user, project_id)
+    return membership.access_level if membership else None
+
+
+def access_label(access_level):
+    if access_level == ACCESS_READ_WRITE:
+        return 'Can change'
+    if access_level == ACCESS_VIEW_ONLY:
+        return 'View only'
+    if access_level == ACCESS_NO_ACCESS:
+        return 'No Access'
+    return 'No Access'
+
+
+def access_code(access_level):
+    if access_level == ACCESS_READ_WRITE:
+        return 'RW'
+    if access_level == ACCESS_VIEW_ONLY:
+        return 'RO'
+    if access_level == ACCESS_NO_ACCESS:
+        return 'No Access'
+    return ''
+
+
+def can_manage_access_page(user):
+    return has_platform_role(user, PLATFORM_ADMIN) or has_any_project_admin_membership(user)
+
+
+def can_manage_users_page(user):
+    return has_platform_role(user, PLATFORM_ADMIN)
+
+
+def can_manage_user(actor, target, new_platform_role=None):
+    if not actor or not target:
+        return False
+    requested_role = new_platform_role or target.platform_role
+    if requested_role not in PLATFORM_ROLES:
+        return False
+    if actor.id == target.id and actor.platform_role != PLATFORM_ADMIN:
+        return False
+    return actor.platform_role == PLATFORM_ADMIN
+
+
+def can_create_user(actor, platform_role):
+    if platform_role not in PLATFORM_ROLES:
+        return False
+    return has_platform_role(actor, PLATFORM_ADMIN)
+
+
+def can_manage_project_membership(actor, project_id, target_user=None):
+    if has_platform_role(actor, PLATFORM_ADMIN):
+        return True
+    if is_project_admin(actor, project_id):
+        return not target_user or target_user.platform_role == PLATFORM_USER
+    return False
+
+
+def can_manage_application_membership(actor, app_obj, target_user=None, project_id=None):
+    if not actor or not app_obj:
+        return False
+    if project_id:
+        return can_manage_project_membership(actor, project_id, target_user)
+    return any(can_manage_project_membership(actor, project.id, target_user) for project in app_obj.projects)
+
+
+def accessible_project_ids(user):
+    if has_platform_role(user, PLATFORM_ADMIN):
+        return None
+    if not user:
+        return []
+    return [membership.project_id for membership in user.project_memberships]
+
+
+def can_view_application(user, app_obj):
+    return application_access_level_for_user(user, app_obj) in (ACCESS_VIEW_ONLY, ACCESS_READ_WRITE)
+
+
+def can_write_application(user, app_obj):
+    return application_access_level_for_user(user, app_obj) == ACCESS_READ_WRITE
+
+
+def application_access_level_for_user(user, app_obj):
+    if has_platform_role(user, PLATFORM_ADMIN):
+        return ACCESS_READ_WRITE
+    if any(is_project_admin(user, project.id) for project in app_obj.projects):
+        return ACCESS_READ_WRITE
+    application_membership = get_application_membership(user, app_obj.id)
+    if application_membership:
+        return application_membership.access_level
+    if any(get_project_membership(user, project.id) for project in app_obj.projects):
+        return ACCESS_NO_ACCESS
+    return None
+
+
+def can_create_application_for_projects(user, project_ids):
+    if has_platform_role(user, PLATFORM_ADMIN):
+        return True
+    if not project_ids:
+        return False
+    return all(has_project_read_write_membership(user, project_id) for project_id in project_ids)
+
+
+def can_create_project_resource(user):
+    return bool(user and (user.platform_role == PLATFORM_ADMIN or user.can_create_projects))
+
+
+def can_manage_project_resource(user, project_id):
+    return has_platform_role(user, PLATFORM_ADMIN) or is_project_admin(user, project_id)
+
+
+def login_required(f):
+    """Checks if a user is logged in (via session) to access specific routes."""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        current = get_current_user()
+        if 'user_id' in session and current and current.is_active:
+            if validate_user_session(current):
+                return f(*args, **kwargs)
+            session.clear()
+            if request.path.startswith('/api/') or request.is_json:
+                return json_error('This session was signed out. Please log in again.', 401)
+            flash('This session was signed out. Please log in again.')
+            return redirect(url_for('auth.login'))
+        if 'user_id' in session and current and not current.is_active:
+            session.clear()
+            if request.path.startswith('/api/') or request.is_json:
+                return json_error('This account is disabled.', 403)
+            flash('This account is disabled.', 'error')
+            return redirect(url_for('auth.login'))
+        session.clear()
+        if request.path.startswith('/api/') or request.is_json:
+            return json_error('Please log in to access this resource.', 401)
+        if admin_count() == 0:
+            return redirect(url_for('auth.register'))
+        if 'username' not in session:
+            flash('Please log in to access this page.')
+            return redirect(url_for('auth.login'))
+    return decorated_function
+
+
+SESSION_TOUCH_SECONDS = 300
+
+
+def session_token_hash(token):
+    return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
+def request_ip_address():
+    return (request.remote_addr or '')[:64] or None
+
+
+def start_user_session(user):
+    """Record a new signed-in browser for the user and remember it in the Flask session."""
+    token = secrets.token_urlsafe(32)
+    now = utc_now()
+    db.session.add(UserSession(
+        user_id=user.id,
+        token_hash=session_token_hash(token),
+        created_at=now,
+        last_seen_at=now,
+        ip_address=request_ip_address(),
+        user_agent=(request.headers.get('User-Agent') or '')[:255] or None,
+    ))
+    session['sid'] = token
+    return token
+
+
+def current_user_session():
+    token = session.get('sid')
+    if not token:
+        return None
+    return UserSession.query.filter_by(token_hash=session_token_hash(token)).first()
+
+
+def validate_user_session(user):
+    """True when this browser's session row still exists; signed-out rows end the session."""
+    if not session.get('sid'):
+        # Sessions created before session tracking existed: adopt them.
+        start_user_session(user)
+        db.session.commit()
+        return True
+    row = current_user_session()
+    if not row or row.user_id != user.id:
+        return False
+    now = utc_now()
+    if not row.last_seen_at or (now - row.last_seen_at).total_seconds() > SESSION_TOUCH_SECONDS:
+        row.last_seen_at = now
+        row.ip_address = request_ip_address() or row.ip_address
+        db.session.commit()
+    return True
+
+
+def end_user_session():
+    row = current_user_session()
+    if row:
+        db.session.delete(row)
+        db.session.commit()
+
+
+def describe_user_agent(user_agent):
+    """Short 'Browser on OS' label from a User-Agent header."""
+    ua = user_agent or ''
+    if not ua:
+        return 'Unknown device'
+    browser = 'Browser'
+    for marker, label in (('Edg/', 'Edge'), ('OPR/', 'Opera'), ('Firefox/', 'Firefox'), ('Chrome/', 'Chrome'), ('Safari/', 'Safari'), ('curl/', 'curl')):
+        if marker in ua:
+            browser = label
+            break
+    system = ''
+    for marker, label in (('iPhone', 'iPhone'), ('iPad', 'iPad'), ('Android', 'Android'), ('Windows', 'Windows'), ('Mac OS X', 'macOS'), ('Macintosh', 'macOS'), ('CrOS', 'ChromeOS'), ('Linux', 'Linux')):
+        if marker in ua:
+            system = label
+            break
+    return f'{browser} on {system}' if system else browser
+
+
+def setup_is_available(require_empty_data=False):
+    if admin_count() > 0:
+        return False
+    if require_empty_data and database_has_any_data():
+        return False
+    return True
+
+
+def truthy_request_value(value):
+    return str(value).strip().lower() in {'1', 'true', 'yes', 'on', 'require', 'enabled'}
+
+
+def setup_database_config_from_request(payload):
+    engine = str(
+        payload.get('setup_database_engine')
+        or payload.get('db_engine')
+        or payload.get('database_engine')
+        or 'sqlite'
+    ).strip().lower()
+
+    if engine == 'sqlite':
+        return {
+            'DB_ENGINE': 'sqlite',
+            'DB': str(payload.get('sqlite_database') or DB_NAME or 'verdb').strip() or 'verdb',
+        }, None
+
+    if engine not in {'postgres', 'postgresql'}:
+        return None, 'Choose SQLite or PostgreSQL.'
+
+    port = str(payload.get('postgres_port') or DB_PORT or '5432').strip() or '5432'
+    try:
+        int(port)
+    except ValueError:
+        return None, 'PostgreSQL port must be a number.'
+
+    return {
+        'DB_ENGINE': 'postgres',
+        'DB_HOST': str(payload.get('postgres_host') or DB_HOST or 'localhost').strip() or 'localhost',
+        'DB_PORT': port,
+        'DB': str(payload.get('postgres_database') or DB_NAME or 'verdb').strip() or 'verdb',
+        'DB_USER': str(payload.get('postgres_username') or DB_USER or 'postgres').strip() or 'postgres',
+        'DB_PASSWORD': str(payload.get('postgres_password') or DB_PASSWORD or ''),
+        'DB_SSLMODE': 'require' if truthy_request_value(payload.get('postgres_ssl')) else 'disable',
+    }, None
+
+
+def database_uri_from_setup_config(config):
+    engine = config.get('DB_ENGINE', 'sqlite')
+    if engine == 'sqlite':
+        return f"sqlite:///{config.get('DB') or 'verdb'}.db"
+    query = {}
+    sslmode = config.get('DB_SSLMODE')
+    if sslmode:
+        query['sslmode'] = sslmode
+    return str(URL.create(
+        'postgresql',
+        username=config.get('DB_USER') or 'postgres',
+        password=config.get('DB_PASSWORD') or None,
+        host=config.get('DB_HOST') or 'localhost',
+        port=int(config.get('DB_PORT') or 5432),
+        database=config.get('DB') or 'verdb',
+        query=query,
+    ))
+
+
+def test_setup_database_connection(config):
+    if config.get('DB_ENGINE') == 'sqlite':
+        return True, None
+    uri = database_uri_from_setup_config(config)
+    engine = create_engine(uri, pool_pre_ping=True)
+    try:
+        with engine.connect() as connection:
+            connection.execute(text('SELECT 1'))
+        return True, None
+    except Exception as error:
+        return False, str(error)
+    finally:
+        engine.dispose()
+
+
+def generated_setup_env_values(database_config):
+    values = {
+        'SECRET_KEY': secrets.token_urlsafe(48),
+        'SESSION_TYPE': 'filesystem',
+    }
+    values.update(database_config)
+    if values.get('DB_ENGINE') == 'postgres':
+        values.setdefault('POSTGRES_DB', values.get('DB', 'verdb'))
+        values.setdefault('POSTGRES_USER', values.get('DB_USER', 'postgres'))
+        values.setdefault('POSTGRES_PASSWORD', values.get('DB_PASSWORD', 'postgres'))
+    return values
+
+
+def env_value(value):
+    value = '' if value is None else str(value)
+    if re.fullmatch(r'[A-Za-z0-9_./:@+-]*', value):
+        return value
+    return json.dumps(value)
+
+
+def write_setup_env(values):
+    if app.config.get('TESTING') or app.config.get('DISABLE_SETUP_ENV_WRITE'):
+        return
+
+    existing_lines = ENV_PATH.read_text(encoding='utf-8').splitlines() if ENV_PATH.exists() else []
+    remaining_values = dict(values)
+    output_lines = []
+    key_pattern = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=')
+
+    for line in existing_lines:
+        match = key_pattern.match(line)
+        key = match.group(1) if match else None
+        if key in remaining_values:
+            output_lines.append(f'{key}={env_value(remaining_values.pop(key))}')
+        else:
+            output_lines.append(line)
+
+    if remaining_values:
+        if output_lines and output_lines[-1].strip():
+            output_lines.append('')
+        output_lines.append('# Generated by Vermicelli initial setup')
+        for key in SETUP_ENV_KEYS:
+            if key in remaining_values:
+                output_lines.append(f'{key}={env_value(remaining_values.pop(key))}')
+        for key, value in remaining_values.items():
+            output_lines.append(f'{key}={env_value(value)}')
+
+    ENV_PATH.write_text('\n'.join(output_lines).rstrip() + '\n', encoding='utf-8')
+
+
+def apply_setup_runtime_config(values):
+    app.secret_key = values.get('SECRET_KEY') or app.secret_key
+
+    if app.config.get('TESTING') and not app.config.get('ALLOW_SETUP_DATABASE_RECONFIGURE'):
+        return
+
+    database_config = {key: value for key, value in values.items() if key.startswith('DB_') or key == 'DB'}
+    if not database_config:
+        return
+
+    global _MIGRATED_DATABASE_URI
+    database_uri = database_uri_from_setup_config(database_config)
+    db.session.remove()
+    app.config['SQLALCHEMY_DATABASE_URI'] = database_uri
+    app.config.setdefault('SQLALCHEMY_BINDS', {})
+    app.config.setdefault('SQLALCHEMY_ENGINE_OPTIONS', {})
+
+    engines = db._app_engines.setdefault(app, {})
+    for engine in engines.values():
+        engine.dispose()
+    engines.clear()
+
+    engine_options = db._engine_options.copy()
+    engine_options.update(app.config['SQLALCHEMY_ENGINE_OPTIONS'])
+    engine_options['url'] = database_uri
+    echo = app.config.setdefault('SQLALCHEMY_ECHO', False)
+    engine_options.setdefault('echo', echo)
+    engine_options.setdefault('echo_pool', echo)
+    db._make_metadata(None)
+    db._apply_driver_defaults(engine_options, app)
+    engines[None] = db._make_engine(None, engine_options, app)
+    _MIGRATED_DATABASE_URI = None
+
+
+def complete_initial_setup_config(database_config):
+    values = generated_setup_env_values(database_config)
+    apply_setup_runtime_config(values)
+    write_setup_env(values)
+    run_migrations()
+    return values
+
+
+def validate_backup_payload(payload):
+    data, error = get_backup_data(payload)
+    if error:
+        return None, error
+    error = validate_backup_data(data)
+    if error:
+        return None, error
+    return data, None
+
+
+def backup_validation_summary(data):
+    return {
+        'users': len(data.get('users', [])),
+        'projects': len(data.get('projects', [])),
+        'applications': len(data.get('applications', [])),
+        'versions': len(data.get('versions', [])),
+        'version_increments': len(data.get('version_increments', [])),
+        'repository_branches': len(data.get('application_repository_branches', [])),
+    }
+
+
+def application_labels(label_value):
+    return [
+        label.strip()
+        for label in re.split(r'[,;]', label_value or '')
+        if label.strip()
+    ]
+
+
+def release_notes_from_payload(payload):
+    payload = payload or {}
+    git_payload = payload.get('git') if isinstance(payload.get('git'), dict) else {}
+    for source in (payload, git_payload):
+        for key in (
+            'release_notes',
+            'releasenotes',
+            'releaseNotes',
+            'git_release_notes',
+            'notes',
+            'changelog',
+            'commit_message',
+            'CI_COMMIT_MESSAGE',
+            'GITHUB_EVENT_HEAD_COMMIT_MESSAGE',
+            'GITEA_COMMIT_MESSAGE',
+        ):
+            value = source.get(key)
+            if value:
+                return str(value).strip()
+    commit_notes = release_notes_from_commits(git_payload.get('commits') or payload.get('commits'))
+    if commit_notes:
+        return commit_notes
+    return DEFAULT_RELEASE_NOTES
+
+
+def release_notes_from_commits(commits, limit=30):
+    """Drafts release notes from a list of commits (strings or {message, sha, author} objects)."""
+    if not isinstance(commits, list):
+        return ''
+    lines = []
+    seen = set()
+    for commit in commits:
+        if isinstance(commit, dict):
+            message = commit.get('message') or commit.get('title') or ''
+            sha = str(commit.get('sha') or commit.get('id') or '')[:7]
+        else:
+            message, sha = commit, ''
+        title = str(message or '').strip().splitlines()[0].strip() if str(message or '').strip() else ''
+        if not title or title.lower().startswith('merge ') or title in seen:
+            continue
+        seen.add(title)
+        lines.append(f'- {title}' + (f' ({sha})' if sha else ''))
+        if len(lines) >= limit:
+            lines.append(f'- …and {len(commits) - limit} more commits')
+            break
+    return '\n'.join(lines)
+
+
+def normalize_version_part(value):
+    version_part = str(value or '').strip().lower()
+    return version_part if version_part in ('major', 'minor', 'patch') else None
+
+
+def generate_api_key():
+    return f'{API_KEY_PREFIX}_{secrets.token_urlsafe(32)}'
+
+
+def api_key_hash(raw_key):
+    return hashlib.sha256(str(raw_key or '').encode('utf-8')).hexdigest()
+
+
+def api_key_crypto_key():
+    secret = str(app.secret_key or app.config.get('SECRET_KEY') or '').encode('utf-8')
+    return hmac.new(secret, b'vermicelli-api-key-encryption-v1', hashlib.sha256).digest()
+
+
+def api_key_b64encode(value):
+    return base64.urlsafe_b64encode(value).decode('ascii')
+
+
+def api_key_b64decode(value):
+    return base64.urlsafe_b64decode(str(value or '').encode('ascii'))
+
+
+def protect_api_key(raw_key):
+    nonce = os.urandom(16)
+    key = api_key_crypto_key()
+    ciphertext = hmac_stream_xor(str(raw_key).encode('utf-8'), key, nonce)
+    tag = hmac.new(key, nonce + ciphertext, hashlib.sha256).digest()
+    return api_key_b64encode(nonce), api_key_b64encode(ciphertext), api_key_b64encode(tag)
+
+
+def unprotect_api_key(increment):
+    if not increment or not increment.api_key_nonce or not increment.api_key_ciphertext or not increment.api_key_tag:
+        return None
+    try:
+        nonce = api_key_b64decode(increment.api_key_nonce)
+        ciphertext = api_key_b64decode(increment.api_key_ciphertext)
+        supplied_tag = api_key_b64decode(increment.api_key_tag)
+    except (TypeError, ValueError):
+        return None
+
+    key = api_key_crypto_key()
+    expected_tag = hmac.new(key, nonce + ciphertext, hashlib.sha256).digest()
+    if not hmac.compare_digest(expected_tag, supplied_tag):
+        return None
+    try:
+        return hmac_stream_xor(ciphertext, key, nonce).decode('utf-8')
+    except UnicodeDecodeError:
+        return None
+
+
+def store_increment_api_key(increment, raw_key):
+    nonce, ciphertext, tag = protect_api_key(raw_key)
+    increment.api_key_hash = api_key_hash(raw_key)
+    increment.api_key_prefix = raw_key[:12]
+    increment.api_key_last4 = raw_key[-4:]
+    increment.api_key_nonce = nonce
+    increment.api_key_ciphertext = ciphertext
+    increment.api_key_tag = tag
+
+
+def masked_api_key(increment):
+    prefix = increment.api_key_prefix or f'{API_KEY_PREFIX}_'
+    last4 = increment.api_key_last4 or '****'
+    return f'{prefix}...{last4}'
+
+
+def normalize_versioning_type(value):
+    versioning_type = (value or VERSIONING_SEMVER).strip()
+    return versioning_type if versioning_type in VERSIONING_TYPES else VERSIONING_SEMVER
+
+
+def normalize_prerelease_pattern(value):
+    prerelease_pattern = (value or VERSION_PRERELEASE_PATTERN_DEFAULT).strip()
+    return prerelease_pattern if prerelease_pattern in VERSION_PRERELEASE_PATTERNS else VERSION_PRERELEASE_PATTERN_DEFAULT
+
+
+def prerelease_pattern_label(value):
+    labels = {
+        VERSION_PRERELEASE_PATTERN_HYPHEN: 'Hyphen (-label)',
+        VERSION_PRERELEASE_PATTERN_SPACE: 'Space label',
+        VERSION_PRERELEASE_PATTERN_PARENTHESES: 'Parentheses (label)',
+    }
+    return labels[normalize_prerelease_pattern(value)]
+
+
+def normalize_build_pattern(value):
+    build_pattern = (value or VERSION_BUILD_PATTERN_DEFAULT).strip()
+    return build_pattern if build_pattern in VERSION_BUILD_PATTERNS else VERSION_BUILD_PATTERN_DEFAULT
+
+
+def build_pattern_label(value):
+    labels = {
+        VERSION_BUILD_PATTERN_STANDARD: 'Standard (.0)',
+        VERSION_BUILD_PATTERN_DOT_PADDED: 'Build 0',
+        VERSION_BUILD_PATTERN_PARENTHESES: 'Parentheses (000)',
+    }
+    return labels[normalize_build_pattern(value)]
+
+
+def versioning_uses_prerelease(value):
+    return normalize_versioning_type(value) in (
+        VERSIONING_SEMVER_PRERELEASE,
+        VERSIONING_SEMVER_PRERELEASE_BUILD,
+    )
+
+
+def versioning_uses_build(value):
+    return normalize_versioning_type(value) in (
+        VERSIONING_SEMVER_BUILD,
+        VERSIONING_SEMVER_PRERELEASE_BUILD,
+    )
+
+
+def versioning_type_from_options(enable_prerelease=False, enable_build=False):
+    if enable_prerelease and enable_build:
+        return VERSIONING_SEMVER_PRERELEASE_BUILD
+    if enable_prerelease:
+        return VERSIONING_SEMVER_PRERELEASE
+    if enable_build:
+        return VERSIONING_SEMVER_BUILD
+    return VERSIONING_SEMVER
+
+
+def versioning_type_label(value):
+    versioning_type = normalize_versioning_type(value)
+    labels = {
+        VERSIONING_SEMVER: 'Semantic Versioning (Major.Minor.Patch)',
+        VERSIONING_SEMVER_PRERELEASE: 'Semantic Versioning + Pre-release label',
+        VERSIONING_SEMVER_BUILD: 'Semantic Versioning + Build Number',
+        VERSIONING_SEMVER_PRERELEASE_BUILD: 'Semantic Versioning + Pre-release label + Build Number',
+    }
+    return labels[versioning_type]
+
+
+def versioning_type_short_label(value):
+    versioning_type = normalize_versioning_type(value)
+    labels = {
+        VERSIONING_SEMVER: 'SemVer',
+        VERSIONING_SEMVER_PRERELEASE: 'SemVer + Pre-release',
+        VERSIONING_SEMVER_BUILD: 'SemVer Build',
+        VERSIONING_SEMVER_PRERELEASE_BUILD: 'SemVer Pre-release Build',
+    }
+    return labels[versioning_type]
+
+
+def prerelease_identifier_from_version(version_number):
+    _core, prerelease = split_semver_prerelease(version_number or '')
+    return prerelease
+
+
+def validate_prerelease_identifier(identifier):
+    value = (identifier or '').strip()
+    if not value:
+        return value, None
+    if not re.match(r'^[A-Za-z][A-Za-z0-9]*$', value):
+        return None, 'Pre-release label must start with a letter and contain only letters and numbers.'
+    return value, None
+
+
+def validate_initial_version(versioning_type, version_number):
+    value = (version_number or VERSIONING_INITIAL_DEFAULTS[versioning_type]).strip()
+    if versioning_type == VERSIONING_SEMVER:
+        pattern = r'^\d+\.\d+\.\d+$'
+        message = 'Initial version must use Major.Minor.Patch, for example 0.0.0.'
+    elif versioning_type == VERSIONING_SEMVER_PRERELEASE:
+        pattern = r'^\d+\.\d+\.\d+(?:-[A-Za-z][A-Za-z0-9]*)?$'
+        message = 'Initial version must use Major.Minor.Patch or Major.Minor.Patch-id, for example 0.0.0 or 4.1.2-rc1.'
+    elif versioning_type == VERSIONING_SEMVER_BUILD:
+        pattern = r'^\d+\.\d+\.\d+\.\d+$'
+        message = 'Initial version must use Major.Minor.Patch.Build, for example 0.0.0.0.'
+    else:
+        pattern = r'^\d+\.\d+\.\d+\.\d+(?:-[A-Za-z][A-Za-z0-9]*)?$'
+        message = 'Initial version must use Major.Minor.Patch.Build or Major.Minor.Patch.Build-id, for example 0.0.0.0 or 3.2.1.45-rc1.'
+    if not re.match(pattern, value):
+        return None, message
+    return value, None
+
+
+def split_semver_prerelease(version_number):
+    value = str(version_number or '').strip()
+    parenthesized_match = re.match(r'^(.+?)\s+\(([A-Za-z][A-Za-z0-9]*)\)\s*$', value)
+    if parenthesized_match:
+        return parenthesized_match.group(1), parenthesized_match.group(2)
+    hyphen_match = re.match(r'^(.+)-([A-Za-z][A-Za-z0-9]*)\s*$', value)
+    if hyphen_match:
+        return hyphen_match.group(1), hyphen_match.group(2)
+    space_match = re.match(r'^(.+?)\s+([A-Za-z][A-Za-z0-9]*)\s*$', value)
+    if space_match:
+        return space_match.group(1), space_match.group(2)
+    return value, ''
+
+
+def parse_version_number(version_number):
+    core, prerelease = split_semver_prerelease(version_number or '')
+    named_build_match = re.match(r'^\s*(\d+)\.(\d+)\.(\d+)\s+Build\s+(\d+)\s*$', core, re.IGNORECASE)
+    if named_build_match:
+        major, minor, patch, build = [int(part) for part in named_build_match.groups()]
+        return major, minor, patch, build, prerelease
+    parenthesized_match = re.match(r'^\s*(\d+)\.(\d+)\.(\d+)\s*\((\d+)\)\s*$', core)
+    if parenthesized_match:
+        major, minor, patch, build = [int(part) for part in parenthesized_match.groups()]
+        return major, minor, patch, build, prerelease
+    parts = core.split('.')
+    if len(parts) not in (3, 4):
+        raise ValueError('Latest version is not a supported semantic version.')
+    try:
+        major, minor, patch = [int(part) for part in parts[:3]]
+        build = int(parts[3]) if len(parts) == 4 else None
+    except ValueError as exc:
+        raise ValueError('Latest version contains a non-numeric version segment.') from exc
+    return major, minor, patch, build, prerelease
+
+
+def format_version_number(major, minor, patch, build, prerelease, versioning_type, build_pattern=VERSION_BUILD_PATTERN_DEFAULT, prerelease_pattern=VERSION_PRERELEASE_PATTERN_DEFAULT):
+    if versioning_uses_build(versioning_type):
+        build_value = 0 if build is None else int(build)
+        normalized_pattern = normalize_build_pattern(build_pattern)
+        if normalized_pattern == VERSION_BUILD_PATTERN_DOT_PADDED:
+            version_number = f"{major}.{minor}.{patch} Build {build_value}"
+        elif normalized_pattern == VERSION_BUILD_PATTERN_PARENTHESES:
+            version_number = f"{major}.{minor}.{patch} ({build_value:03d})"
+        else:
+            version_number = f"{major}.{minor}.{patch}.{build_value}"
+    else:
+        version_number = f"{major}.{minor}.{patch}"
+    if versioning_uses_prerelease(versioning_type) and prerelease:
+        normalized_prerelease_pattern = normalize_prerelease_pattern(prerelease_pattern)
+        if normalized_prerelease_pattern == VERSION_PRERELEASE_PATTERN_SPACE:
+            version_number = f"{version_number} {prerelease}"
+        elif normalized_prerelease_pattern == VERSION_PRERELEASE_PATTERN_PARENTHESES:
+            version_number = f"{version_number} ({prerelease})"
+        else:
+            version_number = f"{version_number}-{prerelease}"
+    return version_number
+
+
+def version_build_number(version_number):
+    try:
+        _, _, _, build, _ = parse_version_number(version_number)
+        return build
+    except ValueError:
+        return None
+
+
+def default_build_number_for_application(application_id, latest_number=None):
+    version_count = Version.query.filter_by(application_id=application_id).count()
+    latest_build = version_build_number(latest_number or '')
+    if latest_build is not None:
+        return max(latest_build, version_count)
+    return version_count
+
+
+def normalize_initial_version_for_options(versioning_type, initial_version, prerelease_identifier=None):
+    initial_version_number, version_error = validate_initial_version(versioning_type, initial_version)
+    if version_error:
+        return None, version_error
+    prerelease_value, prerelease_error = validate_prerelease_identifier(prerelease_identifier)
+    if prerelease_error:
+        return None, prerelease_error
+    if versioning_uses_prerelease(versioning_type) and prerelease_value and '-' not in initial_version_number:
+        initial_version_number = f"{initial_version_number}-{prerelease_value}"
+    if versioning_uses_prerelease(versioning_type) and not prerelease_identifier_from_version(initial_version_number):
+        return None, 'A pre-release label is required when Pre-release label is on.'
+    return initial_version_number, None
+
+
+def increment_version_number(latest_number, versioning_type, version_part, prerelease=None, build_pattern=VERSION_BUILD_PATTERN_DEFAULT, prerelease_pattern=VERSION_PRERELEASE_PATTERN_DEFAULT):
+    major, minor, patch, build, existing_prerelease = parse_version_number(latest_number)
+    if version_part == 'major':
+        major += 1
+        minor = 0
+        patch = 0
+    elif version_part == 'minor':
+        minor += 1
+        patch = 0
+    elif version_part == 'patch':
+        patch += 1
+
+    if versioning_uses_build(versioning_type):
+        build = (build or 0) + 1
+
+    prerelease_value = ''
+    if versioning_uses_prerelease(versioning_type):
+        prerelease_value = (prerelease or existing_prerelease or '').strip()
+        if prerelease_value:
+            prerelease_value, prerelease_error = validate_prerelease_identifier(prerelease_value)
+            if prerelease_error:
+                raise ValueError(prerelease_error)
+        if not prerelease_value:
+            raise ValueError('Pre-release label is required for this application versioning mode.')
+    return format_version_number(major, minor, patch, build, prerelease_value, versioning_type, build_pattern, prerelease_pattern)
+
+
+def version_number_for_increment_base(latest_number, increment):
+    versioning_type = normalize_versioning_type(increment.version_type)
+    major, minor, patch, build, existing_prerelease = parse_version_number(latest_number)
+    if versioning_uses_build(versioning_type) and increment.build_number is not None:
+        build = increment.build_number
+    prerelease = increment.prerelease_identifier or existing_prerelease
+    return format_version_number(
+        major,
+        minor,
+        patch,
+        build,
+        prerelease,
+        versioning_type,
+        getattr(increment, 'build_pattern', VERSION_BUILD_PATTERN_DEFAULT),
+        getattr(increment, 'prerelease_pattern', VERSION_PRERELEASE_PATTERN_DEFAULT),
+    )
+
+
+def next_version_for_increment(latest_number, increment):
+    base_number = version_number_for_increment_base(latest_number, increment)
+    return increment_version_number(
+        base_number,
+        normalize_versioning_type(increment.version_type),
+        increment.version_part,
+        prerelease=increment.prerelease_identifier,
+        build_pattern=getattr(increment, 'build_pattern', VERSION_BUILD_PATTERN_DEFAULT),
+        prerelease_pattern=getattr(increment, 'prerelease_pattern', VERSION_PRERELEASE_PATTERN_DEFAULT),
+    )
+
+
+def version_increment_type_from_options(enable_prerelease=False, enable_build=False):
+    return versioning_type_from_options(bool(enable_prerelease), bool(enable_build))
+
+
+def request_boolean(value, default=False):
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in ('1', 'true', 'yes', 'on', 'enabled'):
+            return True
+        if normalized in ('0', 'false', 'no', 'off', 'disabled'):
+            return False
+    return bool(value)
+
+
+def can_manage_version_increment(user, increment):
+    if not user or not increment:
+        return False
+    if increment.user_id == user.id:
+        return True
+    app_obj = increment.application
+    return has_platform_role(user, PLATFORM_ADMIN) or any(is_project_admin(user, project.id) for project in app_obj.projects)
+
+
+def serialize_version_increment(increment, current_user, latest_version=None):
+    versioning_type = normalize_versioning_type(increment.version_type)
+    raw_api_key = unprotect_api_key(increment) if current_user and increment.user_id == current_user.id else None
+    next_release = None
+    next_release_error = None
+    if latest_version:
+        try:
+            next_release = next_version_for_increment(latest_version.number, increment)
+        except ValueError as error:
+            next_release_error = str(error)
+
+    return {
+        'id': increment.id,
+        'application_id': increment.application_id,
+        'name': increment.name,
+        'version_part': increment.version_part,
+        'version_part_label': increment.version_part.title(),
+        'version_type': versioning_type,
+        'version_type_label': versioning_type_label(versioning_type),
+        'uses_prerelease': versioning_uses_prerelease(versioning_type),
+        'uses_build': versioning_uses_build(versioning_type),
+        'prerelease_identifier': increment.prerelease_identifier or '',
+        'prerelease_pattern': normalize_prerelease_pattern(getattr(increment, 'prerelease_pattern', VERSION_PRERELEASE_PATTERN_DEFAULT)),
+        'prerelease_pattern_label': prerelease_pattern_label(getattr(increment, 'prerelease_pattern', VERSION_PRERELEASE_PATTERN_DEFAULT)),
+        'build_number': increment.build_number,
+        'build_pattern': normalize_build_pattern(getattr(increment, 'build_pattern', VERSION_BUILD_PATTERN_DEFAULT)),
+        'build_pattern_label': build_pattern_label(getattr(increment, 'build_pattern', VERSION_BUILD_PATTERN_DEFAULT)),
+        'is_enabled': bool(increment.is_enabled),
+        'next_release': next_release,
+        'next_release_error': next_release_error,
+        'api_key': raw_api_key,
+        'api_key_mask': masked_api_key(increment),
+        'can_copy_key': bool(raw_api_key),
+        'can_manage': can_manage_version_increment(current_user, increment),
+        'generated_by': increment.user.username if increment.user else 'Unknown user',
+        'generated_by_user_id': increment.user_id,
+        'last_used_at': format_datetime_for_user(increment.last_used_at, current_user) if increment.last_used_at else 'Never used',
+        'created_at': format_datetime_for_user(increment.created_at, current_user) if increment.created_at else 'N/A',
+        'updated_at': format_datetime_for_user(increment.updated_at, current_user) if increment.updated_at else 'N/A',
+        'warnings': increment_warnings(increment),
+    }
+
+
+def serialize_version(version, current_user):
+    versioning_type = normalize_versioning_type(version.version_type)
+    app_obj = db.session.get(Application, version.application_id) if version.commit_sha else None
+    return {
+        'number': version.number,
+        'commit_sha': version.commit_sha or '',
+        'commit_short': (version.commit_sha or '')[:8],
+        'commit_url': commit_url(app_obj, version.commit_sha) if app_obj else None,
+        'change_date': format_datetime_for_user(version.change_date, current_user),
+        'notes': version.notes or '',
+        'version_type': versioning_type,
+        'version_type_label': versioning_type_label(versioning_type),
+        'version_type_short_label': versioning_type_short_label(versioning_type),
+        'prerelease_identifier': prerelease_identifier_from_version(version.number),
+        'uses_prerelease': versioning_uses_prerelease(versioning_type),
+        'uses_build': versioning_uses_build(versioning_type),
+        'build_number': version_build_number(version.number),
+    }
+
+
+def application_version_context(app_id, current_user):
+    latest_version = Version.query.filter_by(application_id=app_id).order_by(Version.change_date.desc()).first()
+    initial_version = Version.query.filter_by(application_id=app_id).order_by(Version.change_date.asc(), Version.id.asc()).first()
+    version_count = Version.query.filter_by(application_id=app_id).count()
+    versioning_type = normalize_versioning_type(latest_version.version_type if latest_version else None)
+    return {
+        'latest_version': latest_version,
+        'latest_version_display': format_datetime_for_user(latest_version.change_date, current_user) if latest_version else None,
+        'latest_version_notes': latest_version.notes if latest_version and latest_version.notes else '',
+        'latest_version_type': versioning_type,
+        'latest_version_type_label': versioning_type_label(versioning_type),
+        'latest_version_type_short_label': versioning_type_short_label(versioning_type),
+        'latest_prerelease_identifier': prerelease_identifier_from_version(latest_version.number if latest_version else ''),
+        'latest_uses_prerelease': versioning_uses_prerelease(versioning_type),
+        'latest_uses_build': versioning_uses_build(versioning_type),
+        'latest_build_number': version_build_number(latest_version.number if latest_version else ''),
+        'initial_version_number': initial_version.number if initial_version else VERSIONING_INITIAL_DEFAULTS[versioning_type],
+        'version_count': version_count,
+    }
+
+
+def commit_title(commit_note):
+    title = str(commit_note or '').splitlines()[0].strip()
+    if len(title) > 30:
+        return title[:30].rstrip() + '...'
+    return title
+
+def test_database_connection():
+    """Verifies if the database connection can be successfully established."""
+    with app.app_context():
+        try:
+            db.session.execute(text('SELECT 1'))
+            print("Connection to the database is successfully established")
+        except Exception as e:
+            print("Error in connection to the database:", str(e))
+
+# Many-to-many association table for Projects and Applications
+project_applications = db.Table(
+    'project_applications',
+    db.Column('project_id', db.Integer, db.ForeignKey('project.id'), primary_key=True),
+    db.Column('application_id', db.Integer, db.ForeignKey('application.id'), primary_key=True)
+)
+
+# Avatar backgrounds: ingredients from the palette. New accounts get one at random, older ones
+# get one picked from their id, and everyone can choose their own in Settings or at sign-up.
+# Optional work details shown on a user's profile: (key, label). Each is free text up to 120 characters.
+PROFILE_FIELDS = (('job_title', 'Job title'), ('organization', 'Organization'), ('department', 'Department'), ('location', 'Location'))
+PROFILE_FIELD_MAX = 120
+
+
+def apply_profile_fields(user, data):
+    """Set the optional work details found in data on user. Returns an error message or None."""
+    values = {}
+    for key, label in PROFILE_FIELDS:
+        if key not in data:
+            continue
+        value = data.get(key)
+        value = '' if value is None else str(value).strip()
+        if len(value) > PROFILE_FIELD_MAX:
+            return f'{label} must be at most {PROFILE_FIELD_MAX} characters.'
+        values[key] = value or None
+    for key, value in values.items():
+        setattr(user, key, value)
+    return None
+
+
+AVATAR_COLORS = ('egg', 'tomato', 'spinach', 'beet', 'blueberry', 'paprika', 'basil', 'porcini',
+                 'olive', 'squid', 'saffron', 'wholewheat')
+
+
+def random_avatar_color():
+    return secrets.choice(AVATAR_COLORS)
+
+
+def user_avatar_color(user):
+    if user is None:
+        return AVATAR_COLORS[0]
+    color = getattr(user, 'avatar_color', None)
+    if color in AVATAR_COLORS:
+        return color
+    seed = user.id if getattr(user, 'id', None) else sum(ord(ch) for ch in (getattr(user, 'username', '') or ''))
+    return AVATAR_COLORS[seed % len(AVATAR_COLORS)]
+
+
+def user_initials(user):
+    name = ((getattr(user, 'full_name', None) or getattr(user, 'username', None) or '?').split())
+    return (''.join(part[0] for part in name[:2]) or '?').upper()
+
+
+class User(db.Model):
+    """Represents an authenticated user and their platform role."""
+    __tablename__ = 'users'
+
+    id = db.Column(db.Integer, primary_key=True)
+    username = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    full_name = db.Column(db.String(120))
+    timezone = db.Column(db.String(64), nullable=False, default=DEFAULT_TIMEZONE)
+    datetime_format = db.Column(db.String(32), nullable=False, default=DEFAULT_DATETIME_FORMAT)
+    email = db.Column(db.String(255))
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    can_create_projects = db.Column(db.Boolean, nullable=False, default=False)
+    last_login_at = db.Column(db.DateTime)
+    password_hash = db.Column(db.String(255), nullable=False)
+    platform_role = db.Column(db.String(50), nullable=False, default=PLATFORM_USER, index=True)
+    language = db.Column(db.String(8))
+    start_page = db.Column(db.String(32))
+    table_density = db.Column(db.String(16))
+    overview_hidden = db.Column(db.String(255))
+    feed_seen_at = db.Column(db.DateTime)
+    avatar_color = db.Column(db.String(20), default=random_avatar_color)
+    job_title = db.Column(db.String(120))
+    organization = db.Column(db.String(120))
+    department = db.Column(db.String(120))
+    location = db.Column(db.String(120))
+    created_at = db.Column(db.DateTime, default=utc_now)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now)
+
+    project_memberships = db.relationship('ProjectMembership', back_populates='user', cascade='all, delete-orphan')
+    application_memberships = db.relationship('ApplicationMembership', back_populates='user', cascade='all, delete-orphan')
+    version_increments = db.relationship('VersionIncrement', back_populates='user', cascade='all, delete-orphan')
+    login_sessions = db.relationship('UserSession', cascade='all, delete-orphan', lazy='dynamic')
+    favorites = db.relationship('UserFavorite', cascade='all, delete-orphan')
+
+    def set_password(self, password):
+        self.password_hash = generate_password_hash(password, method='pbkdf2:sha256')
+
+    def check_password(self, password):
+        return check_password_hash(self.password_hash, password)
+
+
+class ProjectMembership(db.Model):
+    """Links users to projects with project-scoped role and access level."""
+    __tablename__ = 'project_memberships'
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'project_id', name='uq_project_membership_user_project'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    project_id = db.Column(db.Integer, db.ForeignKey('project.id', ondelete='CASCADE'), nullable=False)
+    project_role = db.Column(db.String(50), nullable=False, default=PROJECT_USER)
+    access_level = db.Column(db.String(50), nullable=False, default=ACCESS_VIEW_ONLY)
+    created_at = db.Column(db.DateTime, default=utc_now)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now)
+
+    user = db.relationship('User', back_populates='project_memberships')
+    project = db.relationship('Project', back_populates='memberships')
+
+
+class ApplicationMembership(db.Model):
+    """Application-specific access override for a user."""
+    __tablename__ = 'application_memberships'
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'application_id', name='uq_application_membership_user_application'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    application_id = db.Column(db.Integer, db.ForeignKey('application.id', ondelete='CASCADE'), nullable=False)
+    access_level = db.Column(db.String(50), nullable=False, default=ACCESS_VIEW_ONLY)
+    created_at = db.Column(db.DateTime, default=utc_now)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now)
+
+    user = db.relationship('User', back_populates='application_memberships')
+    application = db.relationship('Application', back_populates='memberships')
+
+
+class Application(db.Model):
+    """Represents an application entity."""
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), unique=True, nullable=False)
+    versions = db.relationship('Version', backref='application', lazy=True, cascade="all, delete-orphan")
+    created_at = db.Column(db.DateTime, default=db.func.current_timestamp())
+    updated_at = db.Column(db.DateTime, default=db.func.current_timestamp(), onupdate=db.func.current_timestamp())
+    link = db.Column(db.String(256))
+    label = db.Column(db.String(128))
+    badge_public = db.Column(db.Boolean, nullable=False, default=False)
+    owner_user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    oncall_contact = db.Column(db.String(200))
+
+    owner = db.relationship('User', foreign_keys=[owner_user_id])
+    projects = db.relationship('Project', secondary=project_applications, back_populates='applications')
+    memberships = db.relationship('ApplicationMembership', back_populates='application', cascade='all, delete-orphan')
+    repository_branches = db.relationship('ApplicationRepositoryBranch', back_populates='application', cascade='all, delete-orphan')
+    deployments = db.relationship('ApplicationDeployment', back_populates='application', cascade='all, delete-orphan')
+    version_increments = db.relationship('VersionIncrement', back_populates='application', cascade='all, delete-orphan')
+    favorited_by = db.relationship('UserFavorite', cascade='all, delete-orphan')
+    deployment_version_events = db.relationship('DeploymentVersionEvent', cascade='all, delete-orphan')
+
+
+class ApplicationRepositoryBranch(db.Model):
+    """Cached repository branch metadata for an application link."""
+    __tablename__ = 'application_repository_branches'
+    __table_args__ = (
+        db.UniqueConstraint('application_id', 'branch_name', name='uq_application_repository_branch'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    application_id = db.Column(db.Integer, db.ForeignKey('application.id', ondelete='CASCADE'), nullable=False)
+    provider = db.Column(db.String(50), nullable=False)
+    branch_name = db.Column(db.String(255), nullable=False)
+    branch_url = db.Column(db.String(512))
+    commit_sha = db.Column(db.String(128))
+    commit_note = db.Column(db.Text)
+    last_commit_at = db.Column(db.DateTime)
+    branch_status = db.Column(db.String(50), nullable=False, default='active')
+    build_status = db.Column(db.String(50), nullable=False, default='unknown')
+    is_default = db.Column(db.Boolean, nullable=False, default=False)
+    last_checked_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    application = db.relationship('Application', back_populates='repository_branches')
+
+class ApplicationDeployment(db.Model):
+    """Configured deployment endpoint checks for an application."""
+    __tablename__ = 'application_deployments'
+
+    id = db.Column(db.Integer, primary_key=True)
+    application_id = db.Column(db.Integer, db.ForeignKey('application.id', ondelete='CASCADE'), nullable=False)
+    name = db.Column(db.String(120), nullable=False)
+    deployment_type = db.Column(db.String(50), nullable=False, default='production')
+    base_url = db.Column(db.String(512), nullable=False)
+    base_status_code = db.Column(db.Integer)
+    base_response = db.Column(db.Text)
+    version_status_code = db.Column(db.Integer)
+    version_response = db.Column(db.Text)
+    health_status_code = db.Column(db.Integer)
+    health_response = db.Column(db.Text)
+    health_status = db.Column(db.String(50), nullable=False, default='unknown')
+    last_checked_at = db.Column(db.DateTime)
+    check_interval = db.Column(db.Integer)  # minutes; None = the instance default, 0 = only manual checks
+    created_at = db.Column(db.DateTime, default=utc_now)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now)
+
+    application = db.relationship('Application', back_populates='deployments')
+    version_events = db.relationship('DeploymentVersionEvent', cascade='all, delete-orphan', overlaps='deployment_version_events')
+    checks = db.relationship('DeploymentCheck', cascade='all, delete-orphan', passive_deletes=True)
+
+class Version(db.Model):
+    """Represents a version of an application."""
+    id = db.Column(db.Integer, primary_key=True)
+    application_id = db.Column(db.Integer, db.ForeignKey('application.id', ondelete='CASCADE'), nullable=False)
+    number = db.Column(db.String(20), nullable=False)  # e.g. "1.2.3"
+    version_type = db.Column(db.String(20))
+    change_date = db.Column(db.DateTime, default=utc_now)
+    notes = db.Column(db.Text)
+    actor_username = db.Column(db.String(80))
+    source = db.Column(db.String(120))
+    commit_sha = db.Column(db.String(64))  # the commit CI released, when it sends one
+
+
+class VersionIncrement(db.Model):
+    """Named release automation increment with an API key owned by one user."""
+    __tablename__ = 'version_increments'
+    __table_args__ = (
+        db.UniqueConstraint('application_id', 'user_id', 'name', name='uq_version_increment_app_user_name'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    application_id = db.Column(db.Integer, db.ForeignKey('application.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = db.Column(db.String(120), nullable=False)
+    version_part = db.Column(db.String(20), nullable=False, default='major')
+    version_type = db.Column(db.String(20), nullable=False, default=VERSIONING_SEMVER)
+    prerelease_identifier = db.Column(db.String(40))
+    prerelease_pattern = db.Column(db.String(30), nullable=False, default=VERSION_PRERELEASE_PATTERN_DEFAULT)
+    build_number = db.Column(db.Integer)
+    build_pattern = db.Column(db.String(30), nullable=False, default=VERSION_BUILD_PATTERN_DEFAULT)
+    is_enabled = db.Column(db.Boolean, nullable=False, default=True)
+    api_key_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    api_key_prefix = db.Column(db.String(16), nullable=False)
+    api_key_last4 = db.Column(db.String(8), nullable=False)
+    api_key_nonce = db.Column(db.Text)
+    api_key_ciphertext = db.Column(db.Text)
+    api_key_tag = db.Column(db.Text)
+    last_used_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, default=utc_now)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now)
+
+    application = db.relationship('Application', back_populates='version_increments')
+    user = db.relationship('User', back_populates='version_increments')
+
+class Project(db.Model):
+    """Represents a project entity."""
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), unique=True, nullable=False)
+    description = db.Column(db.Text)
+    source_link = db.Column(db.String(255))
+    status = db.Column(db.String(50), nullable=False, default='Draft')
+    status_set = db.Column(db.String(40))  # key of the status set in System settings; empty = Standard
+    created_at = db.Column(db.DateTime, default=utc_now)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now)
+    start_date = db.Column(db.DateTime, nullable=False, default=utc_now)
+    webhook_url = db.Column(db.String(512))
+    webhook_events = db.Column(db.String(120))
+    status_token = db.Column(db.String(64), unique=True)  # set: the public status page /status/<token> is on
+    applications = db.relationship('Application', secondary=project_applications, back_populates='projects')
+    memberships = db.relationship('ProjectMembership', back_populates='project', cascade='all, delete-orphan')
+
+
+class ChangeLog(db.Model):
+    """System-wide audit log for user-visible data changes."""
+    __tablename__ = 'change_logs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    action = db.Column(db.String(50), nullable=False, index=True)
+    entity_type = db.Column(db.String(80), nullable=False, index=True)
+    entity_id = db.Column(db.Integer)
+    entity_name = db.Column(db.String(255))
+    details = db.Column(db.Text)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'))
+    actor_username = db.Column(db.String(80))
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+
+    actor = db.relationship('User')
+
+
+class SystemSetting(db.Model):
+    """Instance-wide settings that admins edit in System settings (key/value)."""
+    __tablename__ = 'system_settings'
+
+    key = db.Column(db.String(80), primary_key=True)
+    value = db.Column(db.Text)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class UserSession(db.Model):
+    """One signed-in browser. The server-side session stores the token; the row stores its hash."""
+    __tablename__ = 'user_sessions'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    last_seen_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    ip_address = db.Column(db.String(64))
+    user_agent = db.Column(db.String(255))
+
+
+class UserFavorite(db.Model):
+    """An application the user starred for the overview."""
+    __tablename__ = 'user_favorites'
+
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    application_id = db.Column(db.Integer, db.ForeignKey('application.id', ondelete='CASCADE'), primary_key=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+
+class UserProjectPin(db.Model):
+    """A project the user pinned to the top of the Projects page."""
+    __tablename__ = 'user_project_pins'
+
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    project_id = db.Column(db.Integer, db.ForeignKey('project.id', ondelete='CASCADE'), primary_key=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+
+def project_pins_for(user, projects):
+    """{project_id: {'pinned', 'auto', 'starred'}} for the user.
+
+    A project is pinned when the user pinned it, or automatically when it holds an application
+    the user starred (starred: the names of those applications)."""
+    if not user:
+        return {}
+    pinned_ids = {pin.project_id for pin in UserProjectPin.query.filter_by(user_id=user.id).all()}
+    favorite_ids = {favorite.application_id for favorite in user.favorites}
+    result = {}
+    for project in projects:
+        starred = sorted(app_obj.name for app_obj in project.applications if app_obj.id in favorite_ids)
+        manual = project.id in pinned_ids
+        result[project.id] = {'pinned': manual or bool(starred), 'manual': manual, 'auto': bool(starred), 'starred': starred}
+    return result
+
+
+class DeploymentVersionEvent(db.Model):
+    """A version a deployment reported for the first time (used for promotion time)."""
+    __tablename__ = 'deployment_version_events'
+
+    id = db.Column(db.Integer, primary_key=True)
+    deployment_id = db.Column(db.Integer, db.ForeignKey('application_deployments.id', ondelete='CASCADE'), nullable=False)
+    application_id = db.Column(db.Integer, db.ForeignKey('application.id', ondelete='CASCADE'), nullable=False, index=True)
+    deployment_type = db.Column(db.String(50), nullable=False)
+    version = db.Column(db.String(64), nullable=False)
+    observed_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+
+class DeploymentCheck(db.Model):
+    """One health/version check of a deployment, kept for uptime and history."""
+    __tablename__ = 'deployment_checks'
+    __table_args__ = (db.Index('ix_deployment_checks_deployment_time', 'deployment_id', 'checked_at'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    deployment_id = db.Column(db.Integer, db.ForeignKey('application_deployments.id', ondelete='CASCADE'), nullable=False)
+    checked_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    health_status = db.Column(db.String(50), nullable=False)
+    version = db.Column(db.String(64))
+
+
+SETTING_BASE_URL = 'base_url'
+SETTING_GIT_PROVIDERS = 'git_providers'
+SETTING_DEFAULT_LANGUAGE = 'default_language'
+SETTING_SELF_SIGNUP = 'self_signup'
+SIGNUP_MIN_PASSWORD = 8
+GIT_PROVIDERS = {'github': 'GitHub', 'gitlab': 'GitLab', 'bitbucket': 'Bitbucket'}
+
+
+SETTING_PROJECT_STATUSES = 'project_statuses'
+DEFAULT_PROJECT_STATUSES = (
+    {'name': 'Draft', 'color': '#8a876b'},
+    {'name': 'Planned', 'color': '#8b6c52'},
+    {'name': 'In Progress', 'color': '#d89528'},
+    {'name': 'Completed', 'color': '#4f8a4b'},
+)
+HEX_COLOR = re.compile(r'^#[0-9a-fA-F]{6}$')
+
+
+DEFAULT_PROJECT_STATUS_NAMES = {item['name'] for item in DEFAULT_PROJECT_STATUSES}
+OLD_DEFAULT_STATUS_COLORS = {'Draft': '#8a959b', 'Planned': '#6c7ae0', 'In Progress': '#2f80c4', 'Completed': '#2f9a5b'}
+SETTING_PROJECT_STATUS_SETS = 'project_status_sets'
+STANDARD_STATUS_SET = 'standard'
+STANDARD_STATUS_SET_NAME = 'Standard'
+MAX_STATUS_SETS = 12
+STATUS_SET_KEY = re.compile(r'^[a-z0-9_-]{1,40}$')
+
+
+def _clean_status_list(items):
+    cleaned = []
+    for item in items or []:
+        if isinstance(item, dict) and str(item.get('name', '')).strip():
+            color = str(item.get('color', ''))
+            cleaned.append({'name': str(item['name']).strip(), 'color': color if HEX_COLOR.match(color) else '#8a876b'})
+    return cleaned
+
+
+def _legacy_status_sets():
+    """Installs from before status sets kept one flat list: its default statuses become the Standard
+    set, and a list with statuses of its own becomes a "Custom" set as well."""
+    old = []
+    raw = get_system_setting(SETTING_PROJECT_STATUSES)
+    if raw:
+        try:
+            old = _clean_status_list(json.loads(raw))
+        except (ValueError, TypeError):
+            old = []
+    standard = [dict(item) for item in old if item['name'] in DEFAULT_PROJECT_STATUS_NAMES]
+    sets = [{'key': STANDARD_STATUS_SET, 'name': STANDARD_STATUS_SET_NAME, 'statuses': standard}]
+    if any(item['name'] not in DEFAULT_PROJECT_STATUS_NAMES for item in old):
+        sets.append({'key': 'custom', 'name': 'Custom', 'statuses': [dict(item) for item in old]})
+    return sets
+
+
+def project_status_sets():
+    """Cached for the current request; see _load_project_status_sets."""
+    cache = getattr(g, '_vm_status_sets', None) if has_app_context() else None
+    if cache is None:
+        cache = _load_project_status_sets()
+        if has_app_context():
+            g._vm_status_sets = cache
+    return copy.deepcopy(cache)
+
+
+def _load_project_status_sets():
+    """Status sets in display order: [{'key', 'name', 'default', 'statuses': [{'name', 'color', 'default'}]}].
+    The Standard set always comes first and always holds the default statuses (recolour and reorder
+    only). Admins add sets of their own; each project uses one set."""
+    sets = None
+    raw = get_system_setting(SETTING_PROJECT_STATUS_SETS)
+    if raw:
+        try:
+            sets = [
+                {'key': str(item['key']), 'name': str(item.get('name') or '').strip() or str(item['key']), 'statuses': _clean_status_list(item.get('statuses'))}
+                for item in json.loads(raw) if isinstance(item, dict) and STATUS_SET_KEY.match(str(item.get('key', '')))
+            ]
+        except (ValueError, TypeError, KeyError):
+            sets = None
+    if not sets:
+        sets = _legacy_status_sets()
+    standard = next((item for item in sets if item['key'] == STANDARD_STATUS_SET), None)
+    if standard is None:
+        standard = {'key': STANDARD_STATUS_SET, 'statuses': []}
+    sets = [standard] + [item for item in sets if item is not standard]
+    standard['name'] = STANDARD_STATUS_SET_NAME
+    names = {item['name'] for item in standard['statuses']}
+    standard['statuses'] = [item for item in standard['statuses'] if item['name'] in DEFAULT_PROJECT_STATUS_NAMES]
+    standard['statuses'] += [dict(item) for item in DEFAULT_PROJECT_STATUSES if item['name'] not in names]
+    # Colours from before the ingredient palette move to the new defaults unless an admin changed them.
+    new_colors = {item['name']: item['color'] for item in DEFAULT_PROJECT_STATUSES}
+    for item in standard['statuses']:
+        if OLD_DEFAULT_STATUS_COLORS.get(item['name']) == item['color'].lower():
+            item['color'] = new_colors[item['name']]
+    for status_set in sets:
+        status_set['default'] = status_set['key'] == STANDARD_STATUS_SET
+        for item in status_set['statuses']:
+            item['default'] = status_set['default']
+    return [item for item in sets if item['statuses']]
+
+
+def status_set_key(key):
+    """The key of an existing set; anything else (None, removed sets) is the Standard set."""
+    key = str(key or '').strip() or STANDARD_STATUS_SET
+    return key if any(item['key'] == key for item in project_status_sets()) else STANDARD_STATUS_SET
+
+
+def project_statuses(set_key=None):
+    """The statuses of one set (the Standard set by default)."""
+    key = status_set_key(set_key)
+    return next(item['statuses'] for item in project_status_sets() if item['key'] == key)
+
+
+def project_status_names(set_key=None):
+    return [item['name'] for item in project_statuses(set_key)]
+
+
+def project_status_color(set_key, status):
+    for item in project_statuses(set_key):
+        if item['name'] == status:
+            return item['color']
+    for status_set in project_status_sets():
+        for item in status_set['statuses']:
+            if item['name'] == status:
+                return item['color']
+    return '#8a876b'
+
+
+def project_status_usage():
+    """{(set key, status): number of projects}."""
+    usage = {}
+    rows = db.session.query(Project.status_set, Project.status, db.func.count(Project.id)).group_by(Project.status_set, Project.status).all()
+    for set_key, status, count in rows:
+        key = (set_key or STANDARD_STATUS_SET, status)
+        usage[key] = usage.get(key, 0) + count
+    return usage
+
+
+def _validate_statuses(items, set_name, is_standard):
+    if not isinstance(items, list) or not items:
+        raise ValueError(f'"{set_name}" needs at least one status.')
+    if len(items) > 30:
+        raise ValueError('Use at most 30 statuses in a set.')
+    cleaned, seen, renames = [], set(), {}
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError('Each status needs a name and a colour.')
+        name = str(item.get('name') or '').strip()
+        color = str(item.get('color') or '').strip()
+        if not name:
+            raise ValueError('Every status needs a name.')
+        if len(name) > 50:
+            raise ValueError(f'"{name[:20]}…" is longer than 50 characters.')
+        if name.lower() in seen:
+            raise ValueError(f'"{name}" is listed twice.')
+        if not HEX_COLOR.match(color):
+            raise ValueError(f'Pick a colour for "{name}".')
+        seen.add(name.lower())
+        previous = str(item.get('previous') or '').strip()
+        if is_standard and name not in DEFAULT_PROJECT_STATUS_NAMES:
+            if previous in DEFAULT_PROJECT_STATUS_NAMES:
+                raise ValueError(f'"{previous}" is a default status and keeps its name.')
+            raise ValueError('Add statuses of your own in a set of your own: the Standard set keeps its statuses.')
+        if previous and previous != name:
+            renames[previous] = name
+        cleaned.append({'name': name, 'color': color.lower()})
+    if is_standard:
+        missing = [item['name'] for item in DEFAULT_PROJECT_STATUSES if item['name'].lower() not in seen]
+        if missing:
+            raise ValueError(f'"{missing[0]}" is a default status and cannot be removed.')
+    return cleaned, renames
+
+
+def save_project_status_sets(items):
+    """Validate and store the status sets. Items: {'key'?, 'name', 'statuses': [{'name', 'color', 'previous'?}]};
+    a set without a key is new. Renaming a status renames it on the projects of that set.
+    Raises ValueError with a message for the admin."""
+    if not isinstance(items, list) or not items:
+        raise ValueError('Keep the Standard set.')
+    if len(items) > MAX_STATUS_SETS:
+        raise ValueError(f'Use at most {MAX_STATUS_SETS} status sets.')
+    current = {item['key']: item for item in project_status_sets()}
+    usage = project_status_usage()
+    cleaned, set_names, keys, all_renames = [], set(), set(), {}
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError('Each status set needs a name and statuses.')
+        key = str(item.get('key') or '').strip()
+        if key and key not in current:
+            raise ValueError('That status set no longer exists. Reload the page.')
+        if not key:
+            key = 's' + secrets.token_hex(4)
+        if key in keys:
+            raise ValueError('A status set is listed twice.')
+        keys.add(key)
+        is_standard = key == STANDARD_STATUS_SET
+        name = STANDARD_STATUS_SET_NAME if is_standard else str(item.get('name') or '').strip()
+        if not name:
+            raise ValueError('Every status set needs a name.')
+        if len(name) > 40:
+            raise ValueError(f'"{name[:20]}…" is longer than 40 characters.')
+        if name.lower() in set_names:
+            raise ValueError(f'There are two sets called "{name}".')
+        set_names.add(name.lower())
+        statuses, renames = _validate_statuses(item.get('statuses'), name, is_standard)
+        kept = {status['name'] for status in statuses} | set(renames)
+        for old_status in (current[key]['statuses'] if key in current else []):
+            count = usage.get((key, old_status['name']), 0)
+            if old_status['name'] not in kept and count:
+                raise ValueError(f'"{old_status["name"]}" in "{name}" is used by {count} project{"" if count == 1 else "s"}. Move them to another status first.')
+        all_renames[key] = renames
+        cleaned.append({'key': key, 'name': name, 'statuses': statuses})
+    if STANDARD_STATUS_SET not in keys:
+        raise ValueError('Keep the Standard set.')
+    for key, status_set in current.items():
+        if key in keys:
+            continue
+        count = sum(value for (set_key, _), value in usage.items() if set_key == key)
+        if count:
+            raise ValueError(f'"{status_set["name"]}" is used by {count} project{"" if count == 1 else "s"}. Move them to another set first.')
+    for key, renames in all_renames.items():
+        for old, new in renames.items():
+            query = Project.query.filter(Project.status == old)
+            query = query.filter(or_(Project.status_set.is_(None), Project.status_set == key)) if key == STANDARD_STATUS_SET else query.filter(Project.status_set == key)
+            query.update({Project.status: new}, synchronize_session=False)
+    set_system_setting(SETTING_PROJECT_STATUS_SETS, json.dumps(cleaned))
+    if has_app_context():
+        g._vm_status_sets = None
+    return project_status_sets()
+
+
+def get_system_setting(key, default=None):
+    try:
+        setting = db.session.get(SystemSetting, key)
+    except SQLAlchemyError:
+        db.session.rollback()
+        return default
+    return setting.value if setting and setting.value not in (None, '') else default
+
+
+def set_system_setting(key, value):
+    setting = db.session.get(SystemSetting, key)
+    if setting is None:
+        setting = SystemSetting(key=key)
+        db.session.add(setting)
+    setting.value = value
+    return setting
+
+
+def enabled_git_providers():
+    """Git hosts this instance uses. CI snippets are offered only for these. All of them until an admin chooses."""
+    stored = get_system_setting(SETTING_GIT_PROVIDERS)
+    if stored is None:
+        return list(GIT_PROVIDERS)
+    return [code for code in GIT_PROVIDERS if code in stored.split(',')]
+
+
+def git_providers_setting_value(providers):
+    """Stored form of a provider list. 'none' keeps an empty choice apart from 'never chosen'."""
+    return ','.join(providers) or 'none'
+
+
+def normalize_git_providers(values):
+    """A list of known provider codes in canonical order, or None when the input is not a list."""
+    if isinstance(values, str):
+        values = [part for part in values.split(',') if part]
+    if not isinstance(values, (list, tuple)):
+        return None
+    chosen = {str(value).strip().lower() for value in values}
+    return [code for code in GIT_PROVIDERS if code in chosen]
+
+
+USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9]{1,80}$')
+USERNAME_RULE = 'Use only English letters and digits in the username, up to 80 characters.'
+
+
+def is_valid_username(value):
+    return bool(USERNAME_PATTERN.match(value or ''))
+
+
+def self_signup_enabled():
+    """Whether people can create their own (plain user) account from the sign-in page. On until an admin turns it off."""
+    return get_system_setting(SETTING_SELF_SIGNUP, 'on') != 'off'
+
+
+def default_language():
+    code = get_system_setting(SETTING_DEFAULT_LANGUAGE)
+    return code if code in LANGUAGES else None
+
+
+def normalize_base_url(value):
+    """Return 'scheme://host[:port][/path]' without a trailing slash, or None if invalid."""
+    value = (value or '').strip().rstrip('/')
+    if not value:
+        return ''
+    parsed = urlparse(value)
+    if parsed.scheme not in ('http', 'https') or not parsed.netloc or parsed.query or parsed.fragment:
+        return None
+    return value
+
+
+def public_base_url():
+    """The address people and CI use to reach Vermicelli: the System settings value, else this request's host."""
+    configured = get_system_setting(SETTING_BASE_URL)
+    if configured:
+        return configured
+    try:
+        return request.url_root.rstrip('/')
+    except RuntimeError:  # outside a request
+        return ''
+
+
+def public_url(path=''):
+    return f"{public_base_url()}/{path.lstrip('/')}" if path else public_base_url()
+
+
+LANGUAGES = {'en': 'English', 'es': 'Español', 'ru': 'Русский'}
+DEFAULT_LANGUAGE = 'en'
+LANGUAGE_COOKIE = 'vm_lang'
+START_PAGES = {'overview': 'Overview', 'applications': 'Applications', 'projects': 'Projects'}
+DEFAULT_START_PAGE = 'overview'
+TABLE_DENSITIES = {'normal': 'Normal', 'compact': 'Compact'}
+DEFAULT_TABLE_DENSITY = 'normal'
+# Overview cards a user can switch off, in page order.
+OVERVIEW_MODULES = {
+    'stats': 'Summary numbers',
+    'my_apps': 'My applications',
+    'feed': 'Activity',
+    'attention': 'Needs attention',
+    'drift': 'Pipeline',
+    'lead_time': 'Time to production',
+    'heatmap': 'Release activity',
+}
+
+
+def ui_language_for(user=None):
+    """The user's saved language, else the language cookie, else the browser's Accept-Language."""
+    if user is not None and user.language in LANGUAGES:
+        return user.language
+    try:
+        cookie = request.cookies.get(LANGUAGE_COOKIE)
+        if cookie in LANGUAGES:
+            return cookie
+        instance_default = default_language()
+        if instance_default:
+            return instance_default
+        return request.accept_languages.best_match(list(LANGUAGES), default=DEFAULT_LANGUAGE)
+    except RuntimeError:
+        return DEFAULT_LANGUAGE
+
+
+_TRANSLATION_CACHE = {}
+
+
+def ui_translations(language):
+    """English → language dictionary from static/i18n/<language>.json (reloaded when the file changes)."""
+    if language not in LANGUAGES or language == DEFAULT_LANGUAGE:
+        return {}
+    path = BASE_DIR / 'static' / 'i18n' / f'{language}.json'
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return {}
+    cached = _TRANSLATION_CACHE.get(language)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        logging.exception('Could not read translations for %s', language)
+        return {}
+    data = {key: value for key, value in data.items() if isinstance(value, str) and value and not key.startswith('_')}
+    _TRANSLATION_CACHE[language] = (mtime, data)
+    return data
+
+
+def user_start_page(user):
+    page = getattr(user, 'start_page', None)
+    return page if page in START_PAGES else DEFAULT_START_PAGE
+
+
+def user_overview_hidden(user):
+    stored = getattr(user, 'overview_hidden', None) or ''
+    return [key for key in OVERVIEW_MODULES if key in stored.split(',')]
+
+
+def normalize_overview_hidden(value):
+    """A list of module keys from the API; unknown keys raise ValueError."""
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise ValueError('overview_hidden must be a list of module names.')
+    unknown = [item for item in value if item not in OVERVIEW_MODULES]
+    if unknown:
+        raise ValueError(f'Unknown overview module: {unknown[0]}.')
+    return [key for key in OVERVIEW_MODULES if key in value]
+
+
+def user_table_density(user):
+    density = getattr(user, 'table_density', None)
+    return density if density in TABLE_DENSITIES else DEFAULT_TABLE_DENSITY
+
+
+@app.context_processor
+def inject_public_base_url():
+    user = None
+    try:
+        if session.get('user_id'):
+            user = get_current_user()
+    except (RuntimeError, SQLAlchemyError):
+        db.session.rollback()
+    return {
+        'vermicelli_url': public_base_url(),
+        'app_version': APP_VERSION,
+        'ui_language': ui_language_for(user),
+        'ui_languages': LANGUAGES,
+        'avatar_colors': AVATAR_COLORS,
+        'avatar_color': user_avatar_color(user),
+        'ui_translations': ui_translations,
+        'table_density': user_table_density(user),
+        'git_providers': enabled_git_providers(),
+        'git_provider_labels': GIT_PROVIDERS,
+    }
+
+
+def log_change(action, entity_type, entity_id=None, entity_name='', details='', actor=None):
+    actor = actor if actor is not None else get_current_user()
+    db.session.add(ChangeLog(
+        action=action,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        entity_name=str(entity_name or '')[:255],
+        details=str(details or ''),
+        actor_user_id=actor.id if actor else None,
+        actor_username=actor.username if actor else 'system',
+    ))
+
+
+def serialize_change_log(entry, display_user=None):
+    return {
+        'id': entry.id,
+        'action': entry.action,
+        'entity_type': entry.entity_type,
+        'entity_id': entry.entity_id,
+        'entity_name': entry.entity_name or '',
+        'details': entry.details or '',
+        'actor_username': entry.actor_username or 'system',
+        'created_at': entry.created_at.isoformat() if entry.created_at else None,
+        'created_at_display': format_datetime_for_user(entry.created_at, display_user) if entry.created_at else 'N/A',
+    }
+
+
+def touch_project(project):
+    if project is not None:
+        project.updated_at = utc_now()
+
+
+def touch_projects(projects):
+    for project in projects or []:
+        touch_project(project)
+
+### Helper: basic URL validation
+def is_valid_url(url: str) -> bool:
+    """
+    Allows empty or None as 'valid' if optional,
+    otherwise checks if it starts with http:// or https://
+    """
+    if not url:
+        return True  # if we want to allow empty
+    pattern = r'^https?://'
+    return bool(re.match(pattern, url.strip()))
+
+
+def normalized_repository_path(path):
+    path = unquote(path or '').strip('/')
+    if path.endswith('.git'):
+        path = path[:-4]
+    return path
+
+
+def repository_headers(provider):
+    headers = {
+        'Accept': 'application/json',
+        'User-Agent': 'Vermicelli repository metadata sync',
+    }
+    if provider == 'github' and os.environ.get('GITHUB_TOKEN'):
+        headers['Authorization'] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+    elif provider == 'gitlab' and os.environ.get('GITLAB_TOKEN'):
+        headers['PRIVATE-TOKEN'] = os.environ['GITLAB_TOKEN']
+    elif provider == 'gitea' and os.environ.get('GITEA_TOKEN'):
+        headers['Authorization'] = f"token {os.environ['GITEA_TOKEN']}"
+    return headers
+
+
+FEEDBACK_REPOSITORY = 'namig7/vermicelli'
+FEEDBACK_KINDS = {'bug': 'Bug', 'idea': 'Idea', 'question': 'Question'}
+
+
+def feedback_token():
+    """A GitHub token that lets this installation file feedback as an issue directly. Optional: set
+    VERMICELLI_FEEDBACK_TOKEN (a classic token with the public_repo scope; issues are filed under its
+    owner's account). Without it the feedback form opens a prefilled issue on GitHub."""
+    return (os.environ.get('VERMICELLI_FEEDBACK_TOKEN') or '').strip()
+
+
+def create_feedback_issue(kind, summary, details):
+    """File one GitHub issue and return its URL. Raises ValueError for bad input, RuntimeError when
+    GitHub refuses or cannot be reached."""
+    kind = kind if kind in FEEDBACK_KINDS else 'bug'
+    summary = (summary or '').strip()
+    if not summary:
+        raise ValueError('Write a short summary.')
+    if len(summary) > 120 or len(details or '') > 8000:
+        raise ValueError('The feedback is too long.')
+    token = feedback_token()
+    if not token:
+        raise RuntimeError('Direct feedback is not set up on this server.')
+    payload = json.dumps({
+        'title': f'{FEEDBACK_KINDS[kind]}: {summary}',
+        'body': ((details or '').strip() + '\n\n---\nSent from the feedback form in Vermicelli.').strip(),
+    }).encode('utf-8')
+    request_obj = Request(
+        f'https://api.github.com/repos/{FEEDBACK_REPOSITORY}/issues',
+        data=payload,
+        method='POST',
+        headers={
+            'Accept': 'application/vnd.github+json',
+            'Authorization': f'Bearer {token}',
+            'Content-Type': 'application/json',
+            'User-Agent': 'Vermicelli feedback',
+            'X-GitHub-Api-Version': '2022-11-28',
+        },
+    )
+    try:
+        with urlopen(request_obj, timeout=10) as response:
+            return json.loads(response.read().decode('utf-8')).get('html_url') or ''
+    except (HTTPError, URLError, TimeoutError, ValueError) as error:
+        raise RuntimeError('GitHub did not accept the feedback. Try again later or use the link instead.') from error
+
+
+def fetch_repository_json(url, provider):
+    request_obj = Request(url, headers=repository_headers(provider))
+    with urlopen(request_obj, timeout=8) as response:
+        return json.loads(response.read().decode('utf-8'))
+
+
+def parse_repository_datetime(value):
+    if not value:
+        return None
+    try:
+        normalized_value = str(value)
+        if normalized_value.endswith('Z'):
+            normalized_value = normalized_value[:-1] + '+00:00'
+        parsed_value = datetime.fromisoformat(normalized_value)
+        if parsed_value.tzinfo is not None:
+            parsed_value = parsed_value.astimezone(timezone.utc).replace(tzinfo=None)
+        return parsed_value
+    except ValueError:
+        return None
+
+
+def repository_branch_status(branch, default_branch):
+    if branch.get('default') or (branch.get('name') and branch.get('name') == default_branch):
+        return 'default'
+    if branch.get('protected'):
+        return 'protected'
+    return 'active'
+
+
+def repository_build_status_label(build_status):
+    labels = {
+        'success': 'Passing',
+        'failure': 'Failing',
+        'error': 'Error',
+        'pending': 'Pending',
+        'unknown': 'Unknown',
+    }
+    return labels.get(build_status or 'unknown', str(build_status).replace('_', ' ').title())
+
+
+def github_commit_build_status(api_base, commit_sha):
+    if not commit_sha:
+        return 'unknown'
+    try:
+        status_data = fetch_repository_json(f'{api_base}/commits/{quote(commit_sha, safe="")}/status', 'github')
+        return status_data.get('state') or 'unknown'
+    except (HTTPError, URLError, TimeoutError, ValueError, json.JSONDecodeError):
+        return 'unknown'
+
+
+def repository_branch_url(parsed_url, provider, path, branch_name):
+    encoded_branch = quote(branch_name, safe='')
+    if provider == 'github':
+        return f'{parsed_url.scheme}://{parsed_url.netloc}/{path}/tree/{encoded_branch}'
+    if provider == 'gitlab':
+        return f'{parsed_url.scheme}://{parsed_url.netloc}/{path}/-/tree/{encoded_branch}'
+    return f'{parsed_url.scheme}://{parsed_url.netloc}/{path}/src/branch/{encoded_branch}'
+
+
+def github_repository_branches(parsed_url, path, checked_at):
+    parts = path.split('/')
+    if len(parts) < 2:
+        return []
+    owner, repo = parts[0], parts[1]
+    api_base = f'https://api.github.com/repos/{quote(owner)}/{quote(repo)}'
+    repo_data = fetch_repository_json(api_base, 'github')
+    default_branch = repo_data.get('default_branch')
+    branches = fetch_repository_json(f'{api_base}/branches?per_page=100', 'github')
+    results = []
+    for branch in branches:
+        branch_name = branch.get('name')
+        if not branch_name:
+            continue
+        commit_sha = (branch.get('commit') or {}).get('sha') or ''
+        commit_data = fetch_repository_json(f'{api_base}/commits/{quote(commit_sha, safe="")}', 'github') if commit_sha else {}
+        commit_details = commit_data.get('commit') or {}
+        committer = commit_details.get('committer') or {}
+        author = commit_details.get('author') or {}
+        results.append({
+            'provider': 'github',
+            'branch_name': branch_name,
+            'branch_url': repository_branch_url(parsed_url, 'github', path, branch_name),
+            'commit_sha': commit_sha,
+            'commit_note': commit_details.get('message') or '',
+            'last_commit_at': parse_repository_datetime(committer.get('date') or author.get('date')),
+            'branch_status': repository_branch_status(branch, default_branch),
+            'build_status': github_commit_build_status(api_base, commit_sha),
+            'is_default': branch_name == default_branch,
+            'last_checked_at': checked_at,
+        })
+    return results
+
+
+def gitlab_repository_branches(parsed_url, path, checked_at):
+    api_base = f'{parsed_url.scheme}://{parsed_url.netloc}/api/v4'
+    project_id = quote(path, safe='')
+    branches = fetch_repository_json(f'{api_base}/projects/{project_id}/repository/branches?per_page=100', 'gitlab')
+    results = []
+    for branch in branches:
+        branch_name = branch.get('name')
+        if not branch_name:
+            continue
+        commit_data = branch.get('commit') or {}
+        results.append({
+            'provider': 'gitlab',
+            'branch_name': branch_name,
+            'branch_url': repository_branch_url(parsed_url, 'gitlab', path, branch_name),
+            'commit_sha': commit_data.get('id') or '',
+            'commit_note': commit_data.get('message') or commit_data.get('title') or '',
+            'last_commit_at': parse_repository_datetime(commit_data.get('committed_date') or commit_data.get('authored_date')),
+            'branch_status': repository_branch_status(branch, None),
+            'build_status': 'unknown',
+            'is_default': bool(branch.get('default')),
+            'last_checked_at': checked_at,
+        })
+    return results
+
+
+def gitea_repository_branches(parsed_url, path, checked_at):
+    parts = path.split('/')
+    if len(parts) < 2:
+        return []
+    owner, repo = parts[0], parts[1]
+    api_base = f'{parsed_url.scheme}://{parsed_url.netloc}/api/v1/repos/{quote(owner)}/{quote(repo)}'
+    repo_data = fetch_repository_json(api_base, 'gitea')
+    default_branch = repo_data.get('default_branch')
+    branches = fetch_repository_json(f'{api_base}/branches?limit=100', 'gitea')
+    results = []
+    for branch in branches:
+        branch_name = branch.get('name')
+        if not branch_name:
+            continue
+        commit_data = branch.get('commit') or {}
+        commit_details = commit_data.get('commit') or commit_data
+        committer = commit_details.get('committer') or {}
+        author = commit_details.get('author') or {}
+        results.append({
+            'provider': 'gitea',
+            'branch_name': branch_name,
+            'branch_url': repository_branch_url(parsed_url, 'gitea', path, branch_name),
+            'commit_sha': commit_data.get('id') or commit_data.get('sha') or '',
+            'commit_note': commit_details.get('message') or '',
+            'last_commit_at': parse_repository_datetime(
+                commit_data.get('timestamp') or commit_details.get('created') or committer.get('date') or author.get('date')
+            ),
+            'branch_status': repository_branch_status(branch, default_branch),
+            'build_status': 'unknown',
+            'is_default': branch_name == default_branch,
+            'last_checked_at': checked_at,
+        })
+    return results
+
+
+def fetch_repository_branches(repository_url):
+    parsed_url = urlparse(repository_url or '')
+    path = normalized_repository_path(parsed_url.path)
+    if not parsed_url.scheme or not parsed_url.netloc or not path:
+        return []
+
+    checked_at = utc_now()
+    host = parsed_url.netloc.lower()
+    if host == 'github.com':
+        return github_repository_branches(parsed_url, path, checked_at)
+    if 'gitlab' in host:
+        return gitlab_repository_branches(parsed_url, path, checked_at)
+    return gitea_repository_branches(parsed_url, path, checked_at)
+
+
+def sync_application_repository_branches(app_obj):
+    if not app_obj.link:
+        if app_obj.id is not None:
+            ApplicationRepositoryBranch.query.filter_by(application_id=app_obj.id).delete(synchronize_session='fetch')
+            db.session.flush()
+            db.session.expire(app_obj, ['repository_branches'])
+        else:
+            app_obj.repository_branches.clear()
+        return True, None
+
+    try:
+        branches = fetch_repository_branches(app_obj.link)
+    except (HTTPError, URLError, TimeoutError, ValueError, json.JSONDecodeError) as error:
+        logging.warning("Could not fetch repository metadata for application %s: %s", app_obj.id, error)
+        return False, str(error)
+
+    if app_obj.id is not None:
+        ApplicationRepositoryBranch.query.filter_by(application_id=app_obj.id).delete(synchronize_session='fetch')
+        db.session.flush()
+        db.session.expire(app_obj, ['repository_branches'])
+    else:
+        app_obj.repository_branches.clear()
+
+    seen_branch_names = set()
+    for branch in branches:
+        branch_name = branch['branch_name']
+        if branch_name in seen_branch_names:
+            continue
+        seen_branch_names.add(branch_name)
+        app_obj.repository_branches.append(ApplicationRepositoryBranch(
+            provider=branch['provider'],
+            branch_name=branch_name,
+            branch_url=branch.get('branch_url') or '',
+            commit_sha=branch['commit_sha'],
+            commit_note=branch.get('commit_note') or '',
+            last_commit_at=branch.get('last_commit_at'),
+            branch_status=branch['branch_status'],
+            build_status=branch.get('build_status') or 'unknown',
+            is_default=branch['is_default'],
+            last_checked_at=branch['last_checked_at'],
+        ))
+    return True, None
+
+
+def serialize_repository_branch(branch, user=None):
+    return {
+        'provider': branch.provider,
+        'branch_name': branch.branch_name,
+        'branch_url': branch.branch_url or '',
+        'commit_sha': branch.commit_sha or '',
+        'short_commit_sha': (branch.commit_sha or '')[:12],
+        'commit_note': commit_title(branch.commit_note),
+        'full_commit_note': branch.commit_note or '',
+        'last_commit_at': branch.last_commit_at.isoformat() if branch.last_commit_at else None,
+        'last_commit_display': format_datetime_for_user(branch.last_commit_at, user) if branch.last_commit_at else 'N/A',
+        'branch_status': branch.branch_status or 'active',
+        'build_status': branch.build_status or 'unknown',
+        'build_status_label': repository_build_status_label(branch.build_status),
+        'is_default': bool(branch.is_default),
+        'last_checked_at': branch.last_checked_at.isoformat() if branch.last_checked_at else None,
+        'last_checked_display': format_datetime_for_user(branch.last_checked_at, user) if branch.last_checked_at else 'N/A',
+    }
+
+
+def deployment_type_label(deployment_type):
+    labels = {
+        'development': 'Development',
+        'testing': 'Testing',
+        'staging': 'Staging',
+        'production': 'Production',
+        'other': 'Other',
+    }
+    return labels.get(normalize_deployment_type(deployment_type), labels['other'])
+
+
+def normalize_deployment_type(deployment_type):
+    value = str(deployment_type or '').strip().lower()
+    value = DEPLOYMENT_TYPE_ALIASES.get(value, value)
+    return value if value in DEPLOYMENT_TYPES else 'other'
+
+
+def normalize_deployment_url(url):
+    return (url or '').strip().rstrip('/')
+
+
+def deployment_check_url(base_url, path=''):
+    base = normalize_deployment_url(base_url)
+    if not path:
+        return base
+    return f'{base}/{path.lstrip("/")}'
+
+
+def truncate_deployment_response(value, limit=6000):
+    value = value or ''
+    if len(value) <= limit:
+        return value
+    return value[:limit] + '\n... response truncated ...'
+
+
+def parse_deployment_json(value):
+    try:
+        return json.loads(value) if value else None
+    except json.JSONDecodeError:
+        return None
+
+
+def deployment_health_status(status_code, response_text):
+    parsed = parse_deployment_json(response_text)
+    if isinstance(parsed, dict):
+        status_value = str(parsed.get('status') or parsed.get('health') or '').lower()
+        if status_value in ('ok', 'healthy', 'up', 'pass', 'passing'):
+            return 'healthy'
+        if status_value:
+            return 'unhealthy'
+    if status_code and 200 <= status_code < 300:
+        return 'reachable'
+    return 'unhealthy'
+
+
+def deployment_type_from_version_response(response_text, current_type):
+    # A type chosen by hand wins; /version only fills in deployments left on "Auto-detect" ('other').
+    if current_type and current_type != 'other':
+        return current_type
+    parsed = parse_deployment_json(response_text)
+    if isinstance(parsed, dict):
+        candidate = (
+            parsed.get('environment')
+            or parsed.get('deployment_type')
+            or parsed.get('deploymentType')
+            or parsed.get('type')
+        )
+        normalized = normalize_deployment_type(str(candidate or '').strip().lower())
+        if normalized != 'other':
+            return normalized
+    return current_type or 'other'
+
+
+def fetch_deployment_endpoint(url):
+    request_obj = Request(url, headers={'User-Agent': 'Vermicelli deployment check'})
+    try:
+        with urlopen(request_obj, timeout=8) as response:
+            body = response.read(65536).decode('utf-8', errors='replace')
+            return response.getcode(), truncate_deployment_response(body), None
+    except HTTPError as error:
+        body = error.read(65536).decode('utf-8', errors='replace')
+        return error.code, truncate_deployment_response(body), None
+    except (URLError, TimeoutError, ValueError) as error:
+        return None, '', str(error)
+
+
+def check_application_deployment(deployment):
+    checked_at = utc_now()
+    endpoints = {
+        'base': deployment_check_url(deployment.base_url),
+        'version': deployment_check_url(deployment.base_url, 'version'),
+        'health': deployment_check_url(deployment.base_url, 'health'),
+    }
+    results = {}
+    errors = []
+    for key, url in endpoints.items():
+        status_code, response_text, error = fetch_deployment_endpoint(url)
+        results[key] = {
+            'url': url,
+            'status_code': status_code,
+            'response': response_text,
+            'error': error,
+        }
+        if error:
+            errors.append(f'{key}: {error}')
+
+    deployment.base_status_code = results['base']['status_code']
+    deployment.base_response = results['base']['response'] or results['base']['error'] or ''
+    deployment.version_status_code = results['version']['status_code']
+    deployment.version_response = results['version']['response'] or results['version']['error'] or ''
+    deployment.health_status_code = results['health']['status_code']
+    deployment.health_response = results['health']['response'] or results['health']['error'] or ''
+    previous_health = deployment.health_status
+    deployment.health_status = deployment_health_status(deployment.health_status_code, deployment.health_response)
+    if deployment.health_status == 'unhealthy' and previous_health != 'unhealthy' and deployment.application:
+        notify_health_failure(deployment)
+    deployment.deployment_type = deployment_type_from_version_response(
+        deployment.version_response,
+        deployment.deployment_type,
+    )
+    deployment.last_checked_at = checked_at
+    record_deployment_version(deployment, checked_at)
+    if deployment.id:
+        reported = reported_deployment_version(deployment.version_response)
+        db.session.add(DeploymentCheck(
+            deployment_id=deployment.id, checked_at=checked_at,
+            health_status=deployment.health_status or 'unknown', version=(reported or '')[:64] or None,
+        ))
+    return not errors, '; '.join(errors) if errors else None
+
+
+# --- Scheduled deployment checks ------------------------------------------------------------
+SETTING_CHECK_INTERVAL = 'deployment_check_interval'
+DEFAULT_CHECK_INTERVAL = 15          # minutes; 0 turns scheduled checks off
+CHECK_INTERVAL_CHOICES = (0, 5, 15, 30, 60, 180, 720, 1440)
+SETTING_CHECKS_LAST_RUN = 'deployment_checks_last_run'
+CHECK_HISTORY_DAYS = 90
+_scheduler_started = False
+_scheduler_lock = threading.Lock()
+
+
+def deployment_check_interval():
+    try:
+        value = int(get_system_setting(SETTING_CHECK_INTERVAL, DEFAULT_CHECK_INTERVAL))
+    except (TypeError, ValueError):
+        value = DEFAULT_CHECK_INTERVAL
+    return value if value in CHECK_INTERVAL_CHOICES else DEFAULT_CHECK_INTERVAL
+
+
+def normalize_check_interval(value):
+    """A deployment's own interval from user input: None for the default, else one of the choices. Raises ValueError."""
+    if value in (None, '', 'default'):
+        return None
+    minutes = int(value)
+    if minutes not in CHECK_INTERVAL_CHOICES:
+        raise ValueError(minutes)
+    return minutes
+
+
+def effective_check_interval(deployment, default=None):
+    default = deployment_check_interval() if default is None else default
+    return default if deployment.check_interval is None else deployment.check_interval
+
+
+def run_scheduled_checks(now=None, force=False):
+    """Check every deployment that is due, each on its own interval or the instance default. Several
+    workers may call this: the last-run marker lets only one of them run per tick (the shortest interval
+    in use). Returns how many were checked."""
+    now = now or utc_now()
+    default = deployment_check_interval()
+    in_use = {default} | {row[0] for row in db.session.query(ApplicationDeployment.check_interval).filter(ApplicationDeployment.check_interval.isnot(None)).distinct()}
+    active = [minutes for minutes in in_use if minutes]
+    if not active and not force:
+        return 0
+    tick = min(active) if active else DEFAULT_CHECK_INTERVAL
+    last_run = get_system_setting(SETTING_CHECKS_LAST_RUN)
+    if last_run and not force:
+        try:
+            if now - datetime.fromisoformat(last_run) < timedelta(minutes=tick) * 0.9:
+                return 0
+        except ValueError:
+            pass
+    set_system_setting(SETTING_CHECKS_LAST_RUN, now.isoformat())
+    db.session.commit()
+    deployments = []
+    for deployment in ApplicationDeployment.query.all():
+        if force:
+            deployments.append(deployment)
+            continue
+        minutes = effective_check_interval(deployment, default)
+        if not minutes:
+            continue
+        if deployment.last_checked_at is None or deployment.last_checked_at < now - timedelta(minutes=minutes) * 0.9:
+            deployments.append(deployment)
+    for deployment in deployments:
+        try:
+            check_application_deployment(deployment)
+            db.session.commit()
+        except Exception:  # one broken deployment must not stop the rest
+            db.session.rollback()
+            logging.getLogger(__name__).exception('Scheduled check of deployment %s failed', deployment.id)
+    DeploymentCheck.query.filter(DeploymentCheck.checked_at < now - timedelta(days=CHECK_HISTORY_DAYS)).delete(synchronize_session=False)
+    db.session.commit()
+    return len(deployments)
+
+
+def start_check_scheduler():
+    """Run scheduled checks in a background thread of this process (once). Off in tests and
+    when VERMICELLI_SCHEDULER=0, for example when cron runs scripts/check_deployments.py instead."""
+    global _scheduler_started
+    if app.config.get('TESTING') or os.environ.get('VERMICELLI_SCHEDULER', '1').strip() == '0':
+        return False
+    with _scheduler_lock:
+        if _scheduler_started:
+            return False
+        _scheduler_started = True
+
+    def loop():
+        import time
+        time.sleep(20)
+        while True:
+            try:
+                with app.app_context():
+                    run_scheduled_checks()
+            except Exception:
+                logging.getLogger(__name__).exception('Scheduled deployment checks failed')
+            finally:
+                try:
+                    with app.app_context():
+                        db.session.remove()
+                except Exception:
+                    pass
+            time.sleep(60)
+
+    threading.Thread(target=loop, name='vermicelli-checks', daemon=True).start()
+    return True
+
+
+@app.before_request
+def ensure_check_scheduler():
+    if not _scheduler_started:
+        start_check_scheduler()
+
+
+def record_deployment_version(deployment, observed_at=None):
+    """Store the first time a deployment reports a version, so promotion time can be measured."""
+    version = reported_deployment_version(deployment.version_response)
+    if not version or not deployment.application_id or not deployment.id:
+        return None
+    version = version[:64]
+    exists = DeploymentVersionEvent.query.filter_by(deployment_id=deployment.id, version=version).first()
+    if exists:
+        return exists
+    event = DeploymentVersionEvent(
+        deployment_id=deployment.id,
+        application_id=deployment.application_id,
+        deployment_type=normalize_deployment_type(deployment.deployment_type),
+        version=version,
+        observed_at=observed_at or utc_now(),
+    )
+    db.session.add(event)
+    return event
+
+
+def serialize_deployment_response(response_text):
+    parsed = parse_deployment_json(response_text)
+    return {
+        'raw': response_text or '',
+        'json': parsed if isinstance(parsed, (dict, list)) else None,
+    }
+
+
+UPTIME_DAYS = 30
+
+
+def deployment_uptime(deployment, days=UPTIME_DAYS, now=None):
+    """Share of passing checks over the last `days` days, and one cell per day:
+    up (every check passed), down (every check failed), partial, or none (not checked)."""
+    now = now or utc_now()
+    start = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    checks = []
+    if deployment.id:
+        checks = DeploymentCheck.query.filter(
+            DeploymentCheck.deployment_id == deployment.id, DeploymentCheck.checked_at >= start,
+        ).with_entities(DeploymentCheck.checked_at, DeploymentCheck.health_status).all()
+    per_day = {}
+    passed = 0
+    for checked_at, health in checks:
+        ok = health in ('healthy', 'reachable')
+        passed += ok
+        day = per_day.setdefault(checked_at.date(), [0, 0])
+        day[0 if ok else 1] += 1
+    cells = []
+    for offset in range(days):
+        day = (start + timedelta(days=offset)).date()
+        up, down = per_day.get(day, (0, 0))
+        state = 'none' if not up and not down else ('up' if not down else ('down' if not up else 'partial'))
+        cells.append({'date': day.isoformat(), 'state': state, 'up': up, 'down': down})
+    return {
+        'days': days,
+        'checks': len(checks),
+        'percent': round(passed * 100 / len(checks), 2) if checks else None,
+        'cells': cells,
+    }
+
+
+def serialize_application_deployment(deployment, user=None):
+    return {
+        'uptime': deployment_uptime(deployment),
+        'id': deployment.id,
+        'application_id': deployment.application_id,
+        'name': deployment.name,
+        'deployment_type': normalize_deployment_type(deployment.deployment_type),
+        'deployment_type_label': deployment_type_label(deployment.deployment_type),
+        'base_url': deployment.base_url,
+        'base_check_url': deployment_check_url(deployment.base_url),
+        'version_check_url': deployment_check_url(deployment.base_url, 'version'),
+        'health_check_url': deployment_check_url(deployment.base_url, 'health'),
+        'base_status_code': deployment.base_status_code,
+        'version_status_code': deployment.version_status_code,
+        'health_status_code': deployment.health_status_code,
+        'health_status': deployment.health_status or 'unknown',
+        'health_status_label': (deployment.health_status or 'unknown').replace('_', ' ').title(),
+        'base_response': serialize_deployment_response(deployment.base_response),
+        'version_response': serialize_deployment_response(deployment.version_response),
+        'health_response': serialize_deployment_response(deployment.health_response),
+        'last_checked_at': deployment.last_checked_at.isoformat() if deployment.last_checked_at else None,
+        'last_checked_display': format_datetime_for_user(deployment.last_checked_at, user) if deployment.last_checked_at else 'Never checked',
+        'check_interval': deployment.check_interval,
+        'effective_check_interval': effective_check_interval(deployment),
+    }
+
+
+def backup_datetime(value):
+    return value.isoformat() if value else None
+
+
+def backup_b64encode(value):
+    return base64.b64encode(value).decode('ascii')
+
+
+def backup_b64decode(value):
+    return base64.b64decode(str(value).encode('ascii'), validate=True)
+
+
+def canonical_backup_bytes(payload):
+    return json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('utf-8')
+
+
+def derive_backup_keys(password, salt, iterations):
+    key_material = hashlib.pbkdf2_hmac(
+        'sha256',
+        str(password).encode('utf-8'),
+        salt,
+        iterations,
+        dklen=64
+    )
+    return key_material[:32], key_material[32:]
+
+
+def hmac_stream_xor(data, key, nonce):
+    output = bytearray()
+    counter = 0
+    for index in range(0, len(data), 32):
+        counter_bytes = counter.to_bytes(8, 'big')
+        block_key = hmac.new(key, nonce + counter_bytes, hashlib.sha256).digest()
+        block = data[index:index + 32]
+        output.extend(byte ^ block_key[offset] for offset, byte in enumerate(block))
+        counter += 1
+    return bytes(output)
+
+
+def encrypt_backup_payload(payload, password):
+    if not password:
+        return None, 'Backup encryption password is required.'
+
+    salt = os.urandom(16)
+    nonce = os.urandom(16)
+    encryption_key, mac_key = derive_backup_keys(password, salt, BACKUP_KDF_ITERATIONS)
+    ciphertext = hmac_stream_xor(canonical_backup_bytes(payload), encryption_key, nonce)
+    encrypted_payload = {
+        'format': ENCRYPTED_BACKUP_FORMAT,
+        'version': BACKUP_VERSION,
+        'algorithm': BACKUP_ENCRYPTION_ALGORITHM,
+        'kdf': 'pbkdf2-hmac-sha256',
+        'iterations': BACKUP_KDF_ITERATIONS,
+        'salt': backup_b64encode(salt),
+        'nonce': backup_b64encode(nonce),
+        'ciphertext': backup_b64encode(ciphertext),
+    }
+    encrypted_payload['tag'] = backup_b64encode(
+        hmac.new(mac_key, canonical_backup_bytes(encrypted_payload), hashlib.sha256).digest()
+    )
+    return encrypted_payload, None
+
+
+def decrypt_backup_payload(encrypted_payload, password):
+    if not password:
+        return None, 'Backup encryption password is required.'
+    if not isinstance(encrypted_payload, dict):
+        return None, 'Backup file must contain a JSON object.'
+    if encrypted_payload.get('format') != ENCRYPTED_BACKUP_FORMAT:
+        return None, 'Backup file must be an encrypted Vermicelli backup.'
+    if encrypted_payload.get('version') != BACKUP_VERSION:
+        return None, 'This encrypted backup version is not supported.'
+    if encrypted_payload.get('algorithm') != BACKUP_ENCRYPTION_ALGORITHM:
+        return None, 'This encrypted backup algorithm is not supported.'
+    if encrypted_payload.get('kdf') != 'pbkdf2-hmac-sha256':
+        return None, 'This encrypted backup key derivation method is not supported.'
+
+    try:
+        iterations = int(encrypted_payload.get('iterations', 0))
+        salt = backup_b64decode(encrypted_payload.get('salt', ''))
+        nonce = backup_b64decode(encrypted_payload.get('nonce', ''))
+        ciphertext = backup_b64decode(encrypted_payload.get('ciphertext', ''))
+        supplied_tag = backup_b64decode(encrypted_payload.get('tag', ''))
+    except (TypeError, ValueError):
+        return None, 'Encrypted backup file is malformed.'
+
+    if iterations <= 0 or not salt or not nonce or not ciphertext or not supplied_tag:
+        return None, 'Encrypted backup file is malformed.'
+
+    encryption_key, mac_key = derive_backup_keys(password, salt, iterations)
+    authenticated_payload = {
+        key: encrypted_payload[key]
+        for key in ('format', 'version', 'algorithm', 'kdf', 'iterations', 'salt', 'nonce', 'ciphertext')
+        if key in encrypted_payload
+    }
+    expected_tag = hmac.new(mac_key, canonical_backup_bytes(authenticated_payload), hashlib.sha256).digest()
+    if not hmac.compare_digest(expected_tag, supplied_tag):
+        return None, 'Backup password is incorrect or the backup file is corrupted.'
+
+    plaintext = hmac_stream_xor(ciphertext, encryption_key, nonce)
+    try:
+        return json.loads(plaintext.decode('utf-8')), None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None, 'Backup password is incorrect or the backup file is corrupted.'
+
+
+def parse_backup_datetime(value):
+    if not value:
+        return None
+    try:
+        normalized_value = str(value)
+        if normalized_value.endswith('Z'):
+            normalized_value = normalized_value[:-1] + '+00:00'
+        parsed = datetime.fromisoformat(normalized_value)
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(ZoneInfo(DEFAULT_TIMEZONE)).replace(tzinfo=None)
+        return parsed
+    except ValueError:
+        return None
+
+
+def database_has_any_data():
+    model_counts = [
+        User.query.count(),
+        Project.query.count(),
+        Application.query.count(),
+        Version.query.count(),
+        VersionIncrement.query.count(),
+        ApplicationRepositoryBranch.query.count(),
+        ProjectMembership.query.count(),
+        ApplicationMembership.query.count(),
+    ]
+    association_count = db.session.query(project_applications).count()
+    return any(count > 0 for count in model_counts) or association_count > 0
+
+
+def serialize_backup_payload():
+    return {
+        'format': BACKUP_FORMAT,
+        'version': BACKUP_VERSION,
+        'exported_at': utc_now().isoformat() + 'Z',
+        'data': {
+            'users': [
+                {
+                    'id': user.id,
+                    'username': user.username,
+                    'full_name': user.full_name or '',
+                    'timezone': user.timezone or DEFAULT_TIMEZONE,
+                    'datetime_format': normalize_datetime_format(getattr(user, 'datetime_format', DEFAULT_DATETIME_FORMAT)),
+                    'email': user.email or '',
+                    'is_active': bool(user.is_active),
+                    'can_create_projects': bool(user.can_create_projects),
+                    'last_login_at': backup_datetime(user.last_login_at),
+                    'password_hash': user.password_hash,
+                    'platform_role': user.platform_role,
+                    'created_at': backup_datetime(user.created_at),
+                    'updated_at': backup_datetime(user.updated_at),
+                }
+                for user in User.query.order_by(User.id).all()
+            ],
+            'projects': [
+                {
+                    'id': project.id,
+                    'name': project.name,
+                    'description': project.description or '',
+                    'source_link': project.source_link or '',
+                    'status': project.status,
+                    'created_at': backup_datetime(project.created_at),
+                    'updated_at': backup_datetime(project.updated_at),
+                    'start_date': backup_datetime(project.start_date),
+                    'webhook_url': project.webhook_url or '',
+                    'webhook_events': project.webhook_events or '',
+                }
+                for project in Project.query.order_by(Project.id).all()
+            ],
+            'applications': [
+                {
+                    'id': app_obj.id,
+                    'name': app_obj.name,
+                    'created_at': backup_datetime(app_obj.created_at),
+                    'updated_at': backup_datetime(app_obj.updated_at),
+                    'link': app_obj.link or '',
+                    'label': app_obj.label or '',
+                    'badge_public': bool(app_obj.badge_public),
+                    'owner_user_id': app_obj.owner_user_id,
+                    'oncall_contact': app_obj.oncall_contact or '',
+                }
+                for app_obj in Application.query.order_by(Application.id).all()
+            ],
+            'versions': [
+                {
+                    'id': version.id,
+                    'application_id': version.application_id,
+                    'number': version.number,
+                    'version_type': version.version_type or '',
+                    'change_date': backup_datetime(version.change_date),
+                    'notes': version.notes or '',
+                    'actor_username': version.actor_username or '',
+                    'source': version.source or '',
+                }
+                for version in Version.query.order_by(Version.id).all()
+            ],
+            'version_increments': [
+                {
+                    'id': increment.id,
+                    'application_id': increment.application_id,
+                    'user_id': increment.user_id,
+                    'name': increment.name,
+                    'version_part': increment.version_part,
+                    'version_type': increment.version_type,
+                    'prerelease_identifier': increment.prerelease_identifier or '',
+                    'prerelease_pattern': normalize_prerelease_pattern(getattr(increment, 'prerelease_pattern', VERSION_PRERELEASE_PATTERN_DEFAULT)),
+                    'build_number': increment.build_number,
+                    'build_pattern': normalize_build_pattern(getattr(increment, 'build_pattern', VERSION_BUILD_PATTERN_DEFAULT)),
+                    'is_enabled': bool(increment.is_enabled),
+                    'api_key_hash': increment.api_key_hash,
+                    'api_key_prefix': increment.api_key_prefix,
+                    'api_key_last4': increment.api_key_last4,
+                    'api_key_nonce': increment.api_key_nonce or '',
+                    'api_key_ciphertext': increment.api_key_ciphertext or '',
+                    'api_key_tag': increment.api_key_tag or '',
+                    'last_used_at': backup_datetime(increment.last_used_at),
+                    'created_at': backup_datetime(increment.created_at),
+                    'updated_at': backup_datetime(increment.updated_at),
+                }
+                for increment in VersionIncrement.query.order_by(VersionIncrement.id).all()
+            ],
+            'application_repository_branches': [
+                {
+                    'id': branch.id,
+                    'application_id': branch.application_id,
+                    'provider': branch.provider,
+                    'branch_name': branch.branch_name,
+                    'branch_url': branch.branch_url or '',
+                    'commit_sha': branch.commit_sha or '',
+                    'commit_note': branch.commit_note or '',
+                    'last_commit_at': backup_datetime(branch.last_commit_at),
+                    'branch_status': branch.branch_status or 'active',
+                    'build_status': branch.build_status or 'unknown',
+                    'is_default': bool(branch.is_default),
+                    'last_checked_at': backup_datetime(branch.last_checked_at),
+                }
+                for branch in ApplicationRepositoryBranch.query.order_by(ApplicationRepositoryBranch.id).all()
+            ],
+            'application_deployments': [
+                {
+                    'id': deployment.id,
+                    'application_id': deployment.application_id,
+                    'name': deployment.name,
+                    'deployment_type': normalize_deployment_type(deployment.deployment_type),
+                    'base_url': deployment.base_url,
+                    'base_status_code': deployment.base_status_code,
+                    'base_response': deployment.base_response or '',
+                    'version_status_code': deployment.version_status_code,
+                    'version_response': deployment.version_response or '',
+                    'health_status_code': deployment.health_status_code,
+                    'health_response': deployment.health_response or '',
+                    'health_status': deployment.health_status or 'unknown',
+                    'check_interval': deployment.check_interval,
+                    'last_checked_at': backup_datetime(deployment.last_checked_at),
+                    'created_at': backup_datetime(deployment.created_at),
+                    'updated_at': backup_datetime(deployment.updated_at),
+                }
+                for deployment in ApplicationDeployment.query.order_by(ApplicationDeployment.id).all()
+            ],
+            'project_applications': [
+                {
+                    'project_id': row.project_id,
+                    'application_id': row.application_id,
+                }
+                for row in db.session.query(project_applications).order_by(
+                    project_applications.c.project_id,
+                    project_applications.c.application_id
+                ).all()
+            ],
+            'project_memberships': [
+                {
+                    'id': membership.id,
+                    'user_id': membership.user_id,
+                    'project_id': membership.project_id,
+                    'project_role': membership.project_role,
+                    'access_level': membership.access_level,
+                    'created_at': backup_datetime(membership.created_at),
+                    'updated_at': backup_datetime(membership.updated_at),
+                }
+                for membership in ProjectMembership.query.order_by(ProjectMembership.id).all()
+            ],
+            'application_memberships': [
+                {
+                    'id': membership.id,
+                    'user_id': membership.user_id,
+                    'application_id': membership.application_id,
+                    'access_level': membership.access_level,
+                    'created_at': backup_datetime(membership.created_at),
+                    'updated_at': backup_datetime(membership.updated_at),
+                }
+                for membership in ApplicationMembership.query.order_by(ApplicationMembership.id).all()
+            ],
+            'change_logs': [
+                {
+                    'id': entry.id,
+                    'action': entry.action,
+                    'entity_type': entry.entity_type,
+                    'entity_id': entry.entity_id,
+                    'entity_name': entry.entity_name or '',
+                    'details': entry.details or '',
+                    'actor_user_id': entry.actor_user_id,
+                    'actor_username': entry.actor_username or 'system',
+                    'created_at': backup_datetime(entry.created_at),
+                }
+                for entry in ChangeLog.query.order_by(ChangeLog.id).all()
+            ],
+            'system_settings': [
+                {'key': setting.key, 'value': setting.value or ''}
+                for setting in SystemSetting.query.order_by(SystemSetting.key).all()
+            ],
+        }
+    }
+
+
+def backup_payload_from_request():
+    if 'backup' in request.files:
+        raw_payload = request.files['backup'].read()
+    elif request.is_json:
+        payload = request.get_json(silent=True)
+        return payload, None if payload is not None else 'Backup JSON is required.'
+    else:
+        raw_payload = request.get_data()
+
+    if not raw_payload:
+        return None, 'Backup file is required.'
+
+    try:
+        return json.loads(raw_payload.decode('utf-8')), None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None, 'Backup file must be valid JSON.'
+
+
+def encrypted_backup_payload_from_request():
+    if request.is_json:
+        payload = request.get_json(silent=True)
+        if isinstance(payload, dict) and isinstance(payload.get('backup'), dict):
+            return payload['backup'], None
+        if isinstance(payload, dict) and payload.get('format') == ENCRYPTED_BACKUP_FORMAT:
+            return payload, None
+        return None, 'Encrypted backup JSON is required.'
+    return backup_payload_from_request()
+
+
+def backup_request_value(name):
+    if request.is_json:
+        payload = request.get_json(silent=True) or {}
+        return payload.get(name, '')
+    return request.form.get(name, '')
+
+
+def get_backup_data(payload):
+    if not isinstance(payload, dict):
+        return None, 'Backup file must contain a JSON object.'
+    if payload.get('format') != BACKUP_FORMAT:
+        return None, 'This is not a Vermicelli backup file.'
+    if payload.get('version') != BACKUP_VERSION:
+        return None, 'This backup version is not supported.'
+    data = payload.get('data')
+    if not isinstance(data, dict):
+        return None, 'Backup data is missing.'
+    expected_sections = (
+        'users',
+        'projects',
+        'applications',
+        'versions',
+        'version_increments',
+        'application_repository_branches',
+        'application_deployments',
+        'project_applications',
+        'project_memberships',
+        'application_memberships',
+        'change_logs',
+    )
+    for section in expected_sections:
+        if section not in data:
+            data[section] = []
+        if not isinstance(data[section], list):
+            return None, f'Backup section {section} must be a list.'
+    return data, None
+
+
+def backup_section_ids(rows, section_name):
+    ids = []
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get('id'), int):
+            return None, f'Backup section {section_name} contains an invalid id.'
+        ids.append(row['id'])
+    if len(ids) != len(set(ids)):
+        return None, f'Backup section {section_name} contains duplicate ids.'
+    return set(ids), None
+
+
+def validate_backup_data(data):
+    user_ids, error = backup_section_ids(data['users'], 'users')
+    if error:
+        return error
+    project_ids, error = backup_section_ids(data['projects'], 'projects')
+    if error:
+        return error
+    application_ids, error = backup_section_ids(data['applications'], 'applications')
+    if error:
+        return error
+    _, error = backup_section_ids(data['versions'], 'versions')
+    if error:
+        return error
+    _, error = backup_section_ids(data['version_increments'], 'version_increments')
+    if error:
+        return error
+    _, error = backup_section_ids(data['application_repository_branches'], 'application_repository_branches')
+    if error:
+        return error
+    _, error = backup_section_ids(data['application_deployments'], 'application_deployments')
+    if error:
+        return error
+    _, error = backup_section_ids(data['project_memberships'], 'project_memberships')
+    if error:
+        return error
+    _, error = backup_section_ids(data['application_memberships'], 'application_memberships')
+    if error:
+        return error
+    _, error = backup_section_ids(data['change_logs'], 'change_logs')
+    if error:
+        return error
+
+    if not data['users']:
+        return 'Backup must contain at least one admin user.'
+    if not any(user.get('platform_role') == PLATFORM_ADMIN for user in data['users']):
+        return 'Backup must contain at least one admin user.'
+    for user in data['users']:
+        if not user.get('username') or not user.get('password_hash'):
+            return 'Backup contains an invalid user record.'
+        if user.get('platform_role') not in PLATFORM_ROLES:
+            return 'Backup contains an unsupported user role.'
+
+    for version in data['versions']:
+        if version.get('application_id') not in application_ids:
+            return 'Backup contains a version for an unknown application.'
+    for increment in data['version_increments']:
+        if increment.get('application_id') not in application_ids or increment.get('user_id') not in user_ids:
+            return 'Backup contains a version increment for an unknown user or application.'
+    for branch in data['application_repository_branches']:
+        if branch.get('application_id') not in application_ids:
+            return 'Backup contains repository metadata for an unknown application.'
+    for deployment in data['application_deployments']:
+        if deployment.get('application_id') not in application_ids:
+            return 'Backup contains deployment checks for an unknown application.'
+    for link in data['project_applications']:
+        if link.get('project_id') not in project_ids or link.get('application_id') not in application_ids:
+            return 'Backup contains an invalid project/application link.'
+    for membership in data['project_memberships']:
+        if membership.get('user_id') not in user_ids or membership.get('project_id') not in project_ids:
+            return 'Backup contains an invalid project membership.'
+    for membership in data['application_memberships']:
+        if membership.get('user_id') not in user_ids or membership.get('application_id') not in application_ids:
+            return 'Backup contains an invalid application membership.'
+
+    return None
+
+
+def clear_application_data():
+    ChangeLog.query.delete(synchronize_session=False)
+    db.session.execute(project_applications.delete())
+    ApplicationMembership.query.delete(synchronize_session=False)
+    ProjectMembership.query.delete(synchronize_session=False)
+    ApplicationDeployment.query.delete(synchronize_session=False)
+    ApplicationRepositoryBranch.query.delete(synchronize_session=False)
+    VersionIncrement.query.delete(synchronize_session=False)
+    Version.query.delete(synchronize_session=False)
+    Application.query.delete(synchronize_session=False)
+    Project.query.delete(synchronize_session=False)
+    User.query.delete(synchronize_session=False)
+    db.session.flush()
+    db.session.expunge_all()
+
+
+def reset_primary_key_sequences():
+    if db.engine.dialect.name != 'postgresql':
+        return
+    for table_name in ('users', 'project', 'application', 'version', 'version_increments', 'application_repository_branches', 'application_deployments', 'project_memberships', 'application_memberships', 'change_logs'):
+        quoted_table_name = f'"{table_name}"'
+        db.session.execute(text(
+            f"SELECT setval(pg_get_serial_sequence('{quoted_table_name}', 'id'), "
+            f"COALESCE((SELECT MAX(id) FROM {quoted_table_name}), 1), "
+            f"(SELECT COUNT(*) FROM {quoted_table_name}) > 0)"
+        ))
+
+
+def import_backup_payload(payload):
+    data, error = get_backup_data(payload)
+    if error:
+        return False, error
+
+    error = validate_backup_data(data)
+    if error:
+        return False, error
+
+    try:
+        clear_application_data()
+
+        for row in data['users']:
+            db.session.add(User(
+                id=row['id'],
+                username=str(row.get('username', '')).strip(),
+                full_name=row.get('full_name') or '',
+                timezone=row.get('timezone') or DEFAULT_TIMEZONE,
+                datetime_format=normalize_datetime_format(row.get('datetime_format') or DEFAULT_DATETIME_FORMAT),
+                email=row.get('email') or '',
+                is_active=bool(row.get('is_active', True)),
+                can_create_projects=bool(row.get('can_create_projects', False)),
+                last_login_at=parse_backup_datetime(row.get('last_login_at')),
+                password_hash=row.get('password_hash'),
+                platform_role=row.get('platform_role') if row.get('platform_role') in PLATFORM_ROLES else PLATFORM_USER,
+                created_at=parse_backup_datetime(row.get('created_at')) or utc_now(),
+                updated_at=parse_backup_datetime(row.get('updated_at')) or utc_now(),
+            ))
+
+        restored_user_ids = {row['id'] for row in data['users']}
+
+        for row in data['projects']:
+            db.session.add(Project(
+                id=row['id'],
+                name=str(row.get('name', '')).strip(),
+                description=row.get('description') or '',
+                source_link=row.get('source_link') or '',
+                status=row.get('status') or 'Draft',
+                created_at=parse_backup_datetime(row.get('created_at')) or utc_now(),
+                updated_at=parse_backup_datetime(row.get('updated_at')) or parse_backup_datetime(row.get('created_at')) or utc_now(),
+                start_date=parse_backup_datetime(row.get('start_date')) or utc_now(),
+                webhook_url=row.get('webhook_url') or None,
+                webhook_events=row.get('webhook_events') or None,
+            ))
+
+        for row in data['applications']:
+            db.session.add(Application(
+                id=row['id'],
+                name=str(row.get('name', '')).strip(),
+                created_at=parse_backup_datetime(row.get('created_at')) or utc_now(),
+                updated_at=parse_backup_datetime(row.get('updated_at')) or utc_now(),
+                link=row.get('link') or '',
+                label=row.get('label') or '',
+                badge_public=bool(row.get('badge_public')),
+                owner_user_id=row.get('owner_user_id') if row.get('owner_user_id') in restored_user_ids else None,
+                oncall_contact=(row.get('oncall_contact') or '')[:200] or None,
+            ))
+
+        db.session.flush()
+
+        if data['project_applications']:
+            db.session.execute(project_applications.insert(), [
+                {
+                    'project_id': row['project_id'],
+                    'application_id': row['application_id'],
+                }
+                for row in data['project_applications']
+            ])
+
+        for row in data['versions']:
+            db.session.add(Version(
+                id=row['id'],
+                application_id=row['application_id'],
+                number=row.get('number') or '0.0.0',
+                version_type=row.get('version_type') or '',
+                change_date=parse_backup_datetime(row.get('change_date')) or utc_now(),
+                notes=row.get('notes') or '',
+                actor_username=row.get('actor_username') or None,
+                source=row.get('source') or None,
+            ))
+
+        for row in data['version_increments']:
+            increment = VersionIncrement(
+                id=row['id'],
+                application_id=row['application_id'],
+                user_id=row['user_id'],
+                name=row.get('name') or 'Release increment',
+                version_part=normalize_version_part(row.get('version_part')) or 'major',
+                version_type=normalize_versioning_type(row.get('version_type')),
+                prerelease_identifier=row.get('prerelease_identifier') or None,
+                prerelease_pattern=normalize_prerelease_pattern(row.get('prerelease_pattern')),
+                build_number=row.get('build_number'),
+                build_pattern=normalize_build_pattern(row.get('build_pattern')),
+                is_enabled=request_boolean(row.get('is_enabled'), True),
+                api_key_hash=row.get('api_key_hash') or api_key_hash(generate_api_key()),
+                api_key_prefix=row.get('api_key_prefix') or f'{API_KEY_PREFIX}_',
+                api_key_last4=row.get('api_key_last4') or '****',
+                api_key_nonce=row.get('api_key_nonce') or '',
+                api_key_ciphertext=row.get('api_key_ciphertext') or '',
+                api_key_tag=row.get('api_key_tag') or '',
+                last_used_at=parse_backup_datetime(row.get('last_used_at')),
+                created_at=parse_backup_datetime(row.get('created_at')) or utc_now(),
+                updated_at=parse_backup_datetime(row.get('updated_at')) or utc_now(),
+            )
+            db.session.add(increment)
+
+        for row in data['application_repository_branches']:
+            db.session.add(ApplicationRepositoryBranch(
+                id=row['id'],
+                application_id=row['application_id'],
+                provider=row.get('provider') or 'unknown',
+                branch_name=row.get('branch_name') or '',
+                branch_url=row.get('branch_url') or '',
+                commit_sha=row.get('commit_sha') or '',
+                commit_note=row.get('commit_note') or '',
+                last_commit_at=parse_backup_datetime(row.get('last_commit_at')),
+                branch_status=row.get('branch_status') or 'active',
+                build_status=row.get('build_status') or 'unknown',
+                is_default=bool(row.get('is_default', False)),
+                last_checked_at=parse_backup_datetime(row.get('last_checked_at')) or utc_now(),
+            ))
+
+        for row in data['application_deployments']:
+            db.session.add(ApplicationDeployment(
+                id=row['id'],
+                application_id=row['application_id'],
+                name=row.get('name') or 'Deployment',
+                deployment_type=normalize_deployment_type(row.get('deployment_type')),
+                base_url=normalize_deployment_url(row.get('base_url')),
+                base_status_code=row.get('base_status_code'),
+                base_response=row.get('base_response') or '',
+                version_status_code=row.get('version_status_code'),
+                version_response=row.get('version_response') or '',
+                health_status_code=row.get('health_status_code'),
+                health_response=row.get('health_response') or '',
+                health_status=row.get('health_status') or 'unknown',
+                last_checked_at=parse_backup_datetime(row.get('last_checked_at')),
+                check_interval=row.get('check_interval') if row.get('check_interval') in CHECK_INTERVAL_CHOICES else None,
+                created_at=parse_backup_datetime(row.get('created_at')) or utc_now(),
+                updated_at=parse_backup_datetime(row.get('updated_at')) or utc_now(),
+            ))
+
+        for row in data['project_memberships']:
+            db.session.add(ProjectMembership(
+                id=row['id'],
+                user_id=row['user_id'],
+                project_id=row['project_id'],
+                project_role=row.get('project_role') if row.get('project_role') in PROJECT_ROLES else PROJECT_USER,
+                access_level=row.get('access_level') if row.get('access_level') in PROJECT_ACCESS_LEVELS else ACCESS_VIEW_ONLY,
+                created_at=parse_backup_datetime(row.get('created_at')) or utc_now(),
+                updated_at=parse_backup_datetime(row.get('updated_at')) or utc_now(),
+            ))
+
+        for row in data['application_memberships']:
+            db.session.add(ApplicationMembership(
+                id=row['id'],
+                user_id=row['user_id'],
+                application_id=row['application_id'],
+                access_level=row.get('access_level') if row.get('access_level') in APPLICATION_ACCESS_LEVELS else ACCESS_VIEW_ONLY,
+                created_at=parse_backup_datetime(row.get('created_at')) or utc_now(),
+                updated_at=parse_backup_datetime(row.get('updated_at')) or utc_now(),
+            ))
+
+        for row in data['change_logs']:
+            db.session.add(ChangeLog(
+                id=row['id'],
+                action=row.get('action') or 'changed',
+                entity_type=row.get('entity_type') or 'system',
+                entity_id=row.get('entity_id'),
+                entity_name=row.get('entity_name') or '',
+                details=row.get('details') or '',
+                actor_user_id=row.get('actor_user_id') if row.get('actor_user_id') in {user['id'] for user in data['users']} else None,
+                actor_username=row.get('actor_username') or 'system',
+                created_at=parse_backup_datetime(row.get('created_at')) or utc_now(),
+            ))
+
+        # Settings are merged, not cleared: an older backup without them keeps the current values.
+        for row in data.get('system_settings') or []:
+            if isinstance(row, dict) and row.get('key') == SETTING_BASE_URL and normalize_base_url(row.get('value')) is not None:
+                set_system_setting(SETTING_BASE_URL, normalize_base_url(row.get('value')))
+
+        db.session.flush()
+        reset_primary_key_sequences()
+        db.session.commit()
+        return True, None
+    except (IntegrityError, SQLAlchemyError) as error:
+        db.session.rollback()
+        logging.error("Backup import failed: %s", error)
+        return False, 'Backup could not be imported because it conflicts with the database schema.'
+    except Exception as error:
+        db.session.rollback()
+        logging.error("Backup import failed: %s", error)
+        return False, 'Backup could not be imported.'
+
+
+### Overview dashboard
+OVERVIEW_MATRIX_TYPES = DEPLOYMENT_TYPES
+
+
+def visible_applications_for_user(user):
+    """Applications the user can view, mirroring fetch_applications_data's scoping."""
+    query = Application.query
+    project_ids = accessible_project_ids(user)
+    if project_ids is not None:
+        application_ids = [membership.application_id for membership in user.application_memberships] if user else []
+        if not project_ids and not application_ids:
+            return []
+        project_application_ids = db.session.query(project_applications.c.application_id).filter(
+            project_applications.c.project_id.in_(project_ids)
+        ) if project_ids else []
+        query = query.filter(or_(
+            Application.id.in_(project_application_ids),
+            Application.id.in_(application_ids)
+        )).distinct()
+    return [app_obj for app_obj in query.order_by(Application.name).all() if can_view_application(user, app_obj)]
+
+
+def reported_deployment_version(response_text):
+    parsed = parse_deployment_json(response_text)
+    if isinstance(parsed, dict):
+        for key in ('version', 'app_version', 'appVersion', 'build_version'):
+            if parsed.get(key):
+                return str(parsed[key]).strip()
+        return None
+    if isinstance(parsed, (str, int, float)):
+        return str(parsed).strip() or None
+    text = (response_text or '').strip()
+    if text and len(text) <= 40 and '\n' not in text and '<' not in text:
+        return text
+    return None
+
+
+def safe_version_tuple(number):
+    try:
+        major, minor, patch, build, prerelease = parse_version_number(number)
+    except (ValueError, TypeError):
+        return None
+    # A release (no prerelease) sorts above its prereleases.
+    return (major, minor, patch, build or 0, 0 if prerelease else 1, prerelease or '')
+
+
+def changed_version_segment(previous, current):
+    before, after = safe_version_tuple(previous), safe_version_tuple(current)
+    if not before or not after:
+        return None
+    for index, name in enumerate(('major', 'minor', 'patch', 'build')):
+        if before[index] != after[index]:
+            return name
+    return 'prerelease' if before[4:] != after[4:] else None
+
+
+def relative_time_label(value, now=None):
+    if not value:
+        return ''
+    now = now or utc_now()
+    if value.tzinfo is not None:
+        value = value.astimezone(timezone.utc).replace(tzinfo=None)
+    seconds = max(0, int((now - value).total_seconds()))
+    if seconds < 60:
+        return 'just now'
+    for unit_seconds, unit in ((86400 * 30, 'mo'), (86400, 'd'), (3600, 'h'), (60, 'm')):
+        if seconds >= unit_seconds:
+            return f'{seconds // unit_seconds}{unit} ago'
+    return 'just now'
+
+
+class OverviewProjectNotFound(Exception):
+    """The requested project filter is unknown or not visible to the user."""
+
+
+def overview_projects_for_user(user, applications):
+    """Projects the overview can be filtered by: admins see every project with a visible app,
+    everyone else only projects they are a member of."""
+    member_ids = accessible_project_ids(user)
+    projects = {}
+    for app_obj in applications:
+        for project in app_obj.projects:
+            if member_ids is None or project.id in member_ids:
+                projects[project.id] = project
+    return sorted(projects.values(), key=lambda project: project.name.lower())
+
+
+def overview_scope(user, project_id=None):
+    """Applications the overview covers (optionally one project), the filterable projects,
+    the selected project and every version per application, newest first."""
+    applications = visible_applications_for_user(user)
+    projects = overview_projects_for_user(user, applications)
+    selected_project = None
+    if project_id is not None:
+        selected_project = next((project for project in projects if project.id == project_id), None)
+        if selected_project is None:
+            raise OverviewProjectNotFound()
+        applications = [app_obj for app_obj in applications if any(project.id == project_id for project in app_obj.projects)]
+    app_ids = [app_obj.id for app_obj in applications]
+    versions_by_app = {app_id: [] for app_id in app_ids}
+    if app_ids:
+        for version in Version.query.filter(Version.application_id.in_(app_ids)).order_by(Version.change_date.desc(), Version.id.desc()).all():
+            versions_by_app[version.application_id].append(version)
+    return applications, projects, selected_project, versions_by_app
+
+
+DRIFT_STATE_RANK = {'down': 4, 'behind': 3, 'unknown': 2, 'unchecked': 1, 'current': 0}
+NEST_STATE = {'down': 'down', 'behind': 'behind', 'current': 'ok'}
+
+
+def application_nest_state(app_obj, latest):
+    """One word for an application in a project nest: down, behind, ok, or none (nothing checked)."""
+    latest_tuple = safe_version_tuple(latest) if latest else None
+    states = [deployment_drift_state(deployment, latest, latest_tuple)[0] for deployment in app_obj.deployments]
+    if not states:
+        return 'none'
+    return NEST_STATE.get(max(states, key=lambda state: DRIFT_STATE_RANK[state]), 'none')
+
+
+def application_environment_states(app_obj, latest):
+    """One entry per environment type, development → production, with the worst state of its
+    deployments (down, behind, ok or none) and each deployment's own state, for per-environment badges."""
+    latest_tuple = safe_version_tuple(latest) if latest else None
+    groups = {}
+    for deployment in app_obj.deployments:
+        deployment_type = normalize_deployment_type(deployment.deployment_type)
+        state = deployment_drift_state(deployment, latest, latest_tuple)[0]
+        groups.setdefault(deployment_type, []).append((deployment.name, state))
+    order = {deployment_type: index for index, deployment_type in enumerate(DEPLOYMENT_TYPES)}
+    result = []
+    for deployment_type in sorted(groups, key=lambda item: order.get(item, 99)):
+        items = groups[deployment_type]
+        worst = max((state for _, state in items), key=lambda state: DRIFT_STATE_RANK[state])
+        result.append({
+            'type': deployment_type,
+            'label': deployment_type_label(deployment_type),
+            'state': NEST_STATE.get(worst, 'none'),
+            'deployments': [{'name': name, 'state': NEST_STATE.get(state, 'none')} for name, state in sorted(items)],
+        })
+    return result
+
+
+def project_nest_states(projects, user):
+    """{project id: [state of each visible application, by name]} for drawing project nests."""
+    applications = visible_applications_for_user(user)
+    app_ids = [app_obj.id for app_obj in applications]
+    latest = {}
+    if app_ids:
+        for version in Version.query.filter(Version.application_id.in_(app_ids)).order_by(Version.change_date.desc(), Version.id.desc()).all():
+            latest.setdefault(version.application_id, version.number)
+    wanted = {project.id for project in projects}
+    nests = {project_id: [] for project_id in wanted}
+    for app_obj in sorted(applications, key=lambda item: item.name.lower()):
+        state = None
+        for project in app_obj.projects:
+            if project.id in wanted:
+                if state is None:
+                    state = application_nest_state(app_obj, latest.get(app_obj.id))
+                nests[project.id].append(state)
+    return nests
+
+
+
+def deployment_drift_state(deployment, latest, latest_tuple=None):
+    """(state, reported version) of one deployment against the application's latest release.
+    state: down, unchecked, unknown, current or behind."""
+    if latest_tuple is None and latest:
+        latest_tuple = safe_version_tuple(latest)
+    reported = reported_deployment_version(deployment.version_response)
+    if (deployment.health_status or 'unknown') == 'unhealthy':
+        return 'down', reported
+    if not deployment.last_checked_at:
+        return 'unchecked', reported
+    if not reported or not latest:
+        return 'unknown', reported
+    reported_tuple = safe_version_tuple(reported)
+    if reported == latest or (reported_tuple and latest_tuple and reported_tuple >= latest_tuple):
+        return 'current', reported
+    if reported_tuple and latest_tuple:
+        return 'behind', reported
+    return 'unknown', reported
+
+
+def application_deployment_states(app_obj, latest, now=None):
+    """Every deployment of an application with its drift state, ordered production → staging → …"""
+    now = now or utc_now()
+    latest_tuple = safe_version_tuple(latest) if latest else None
+    type_order = {deployment_type: index for index, deployment_type in enumerate(OVERVIEW_MATRIX_TYPES)}
+    items = []
+    for deployment in app_obj.deployments:
+        deployment_type = normalize_deployment_type(deployment.deployment_type)
+        state, reported = deployment_drift_state(deployment, latest, latest_tuple)
+        items.append({
+            'id': deployment.id,
+            'name': deployment.name,
+            'type': deployment_type,
+            'type_label': deployment_type_label(deployment_type),
+            'state': state,
+            'version': reported,
+            'checked': relative_time_label(deployment.last_checked_at, now) if deployment.last_checked_at else 'Never checked',
+        })
+    items.sort(key=lambda item: (type_order.get(item['type'], len(type_order)), (item['name'] or '').lower()))
+    return items
+
+
+def application_rollout(app_obj, version, now=None):
+    """How far one version has rolled out: which deployments run it (or something newer) and which
+    still run an older version. relation: exact, newer, older or unknown (no version reported)."""
+    now = now or utc_now()
+    target = safe_version_tuple(version)
+    deployments = []
+    for item in application_deployment_states(app_obj, version, now):
+        reported = item['version']
+        reported_tuple = safe_version_tuple(reported) if reported else None
+        if not reported:
+            relation = 'unknown'
+        elif reported == version:
+            relation = 'exact'
+        elif reported_tuple and target:
+            relation = 'newer' if reported_tuple > target else 'exact' if reported_tuple == target else 'older'
+        else:
+            relation = 'unknown'
+        deployments.append({
+            'id': item['id'], 'name': item['name'], 'type': item['type'], 'type_label': item['type_label'],
+            'version': reported, 'relation': relation, 'down': item['state'] == 'down', 'checked': item['checked'],
+        })
+    reached = sum(1 for item in deployments if item['relation'] in ('exact', 'newer'))
+    return {
+        'version': version,
+        'total': len(deployments),
+        'reached': reached,
+        'older': sum(1 for item in deployments if item['relation'] == 'older'),
+        'unknown': sum(1 for item in deployments if item['relation'] == 'unknown'),
+        'deployments': deployments,
+    }
+
+
+SEGMENT_LABELS = {'major': 'Major', 'minor': 'Minor', 'patch': 'Patch', 'build': 'Build', 'prerelease': 'Pre-release', 'initial': 'First release'}
+COMMIT_SHA = re.compile(r'^[0-9a-fA-F]{7,64}$')
+
+
+def normalize_commit_sha(value):
+    value = str(value or '').strip()
+    return value.lower() if COMMIT_SHA.match(value) else None
+
+
+def repository_url(app_obj):
+    link = (getattr(app_obj, 'link', None) or '').strip().rstrip('/')
+    if link.endswith('.git'):
+        link = link[:-4]
+    return link if link.startswith(('http://', 'https://')) else None
+
+
+def commit_url(app_obj, sha):
+    """Link to a commit on GitHub, GitLab, Gitea/Forgejo or Bitbucket, from the application's repository link."""
+    repo = repository_url(app_obj)
+    if not repo or not sha:
+        return None
+    host = urlparse(repo).netloc.lower()
+    if 'gitlab' in host:
+        return f'{repo}/-/commit/{sha}'
+    if 'bitbucket' in host:
+        return f'{repo}/commits/{sha}'
+    return f'{repo}/commit/{sha}'
+
+
+def compare_url(app_obj, from_sha, to_sha):
+    repo = repository_url(app_obj)
+    if not repo or not from_sha or not to_sha:
+        return None
+    host = urlparse(repo).netloc.lower()
+    if 'gitlab' in host:
+        return f'{repo}/-/compare/{from_sha}...{to_sha}'
+    if 'bitbucket' in host:
+        return f'{repo}/branches/compare/{to_sha}%0D{from_sha}'
+    return f'{repo}/compare/{from_sha}...{to_sha}'
+
+
+def application_changes(app_obj, from_number, to_number, user=None):
+    """Releases after `from_number` up to `to_number` (default: latest), newest first, plus Markdown."""
+    versions = Version.query.filter_by(application_id=app_obj.id).order_by(Version.change_date.desc(), Version.id.desc()).all()
+    if not versions:
+        return {'versions': [], 'markdown': '', 'compare_url': None, 'from': from_number, 'to': to_number}
+    by_number = {version.number: version for version in versions}
+    to_version = by_number.get(to_number) if to_number else versions[0]
+    if to_version is None:
+        raise ValueError(f'Version {to_number} was not found.')
+    from_version = by_number.get(from_number) if from_number else None
+    from_tuple = safe_version_tuple(from_number) if from_number else None
+    picked = []
+    for version in versions:
+        if version.change_date and to_version.change_date and version.change_date > to_version.change_date:
+            continue
+        if from_version is not None:
+            if version.id == from_version.id or (version.change_date and from_version.change_date and version.change_date <= from_version.change_date):
+                break
+        elif from_tuple is not None:
+            own = safe_version_tuple(version.number)
+            if own is not None and own <= from_tuple:
+                break
+        picked.append(version)
+        if len(picked) >= 200:
+            break
+    items = []
+    for index, version in enumerate(picked):
+        previous = picked[index + 1].number if index + 1 < len(picked) else (from_number or None)
+        segment = changed_version_segment(previous, version.number) if previous else 'initial'
+        items.append({
+            'number': version.number,
+            'date': format_datetime_for_user(version.change_date, user) if version.change_date else '',
+            'actor': version.actor_username or '',
+            'notes': version.notes or '',
+            'segment': segment,
+            'segment_label': SEGMENT_LABELS.get(segment, segment.title()),
+            'commit_short': (version.commit_sha or '')[:8],
+            'commit_url': commit_url(app_obj, version.commit_sha),
+        })
+    title = f'{app_obj.name} {from_number or ""} → {to_version.number}'.replace('  ', ' ')
+    lines = [f'## {title}', '']
+    for item in items:
+        meta = ', '.join(filter(None, [item['segment_label'], item['date'], item['actor'], item['commit_short']]))
+        lines.append(f"- **{item['number']}** ({meta})")
+        for note_line in (item['notes'] or '').strip().splitlines():
+            if note_line.strip():
+                lines.append(f'  {note_line.strip()}')
+    from_sha = from_version.commit_sha if from_version else None
+    return {
+        'from': from_number,
+        'to': to_version.number,
+        'versions': items,
+        'markdown': '\n'.join(lines).strip() + '\n' if items else '',
+        'compare_url': compare_url(app_obj, from_sha, to_version.commit_sha),
+    }
+
+
+def application_timeline(app_obj, days=90, now=None, user=None):
+    """Releases and, per deployment, which version it ran when — for the environment timeline."""
+    now = now or utc_now()
+    days = max(7, min(int(days or 90), 365))
+    start = now - timedelta(days=days)
+    releases = Version.query.filter(Version.application_id == app_obj.id, Version.change_date >= start).order_by(Version.change_date).all()
+    latest = latest_version_for_app(app_obj.id)
+    lanes = []
+    for item in application_deployment_states(app_obj, latest.number if latest else None, now):
+        events = DeploymentVersionEvent.query.filter_by(deployment_id=item['id']).order_by(DeploymentVersionEvent.observed_at).all()
+        before = [event for event in events if event.observed_at < start]
+        inside = [event for event in events if event.observed_at >= start]
+        segments = []
+        if before:
+            segments.append({'version': before[-1].version, 'at': start.isoformat() + 'Z', 'carried': True})
+        for event in inside:
+            segments.append({'version': event.version, 'at': event.observed_at.isoformat() + 'Z', 'carried': False})
+        # What it reports now, when no recorded change covers it (e.g. history started after the deploy).
+        reported = item.get('version')
+        if reported and (not segments or segments[-1]['version'] != reported):
+            deployment = db.session.get(ApplicationDeployment, item['id'])
+            seen = deployment.last_checked_at if deployment and deployment.last_checked_at else now
+            if not segments or seen < start:
+                segments.append({'version': reported, 'at': start.isoformat() + 'Z', 'carried': True})
+            else:
+                segments.append({'version': reported, 'at': max(seen, start).isoformat() + 'Z', 'carried': False})
+        lanes.append(dict(item, segments=segments))
+    return {
+        'start': start.isoformat() + 'Z',
+        'end': now.isoformat() + 'Z',
+        'days': days,
+        'latest': latest.number if latest else None,
+        'releases': [{
+            'version': version.number,
+            'at': version.change_date.isoformat() + 'Z',
+            'date': format_datetime_for_user(version.change_date, user),
+        } for version in releases if version.change_date],
+        'lanes': lanes,
+    }
+
+
+FEED_DAYS = 7
+FEED_LIMIT = 40
+FEED_LIMIT_ALL = 100
+
+
+def update_feed(user, days=FEED_DAYS, now=None, limit=FEED_LIMIT, everything=False, application=None):
+    """What happened recently to the applications a user follows: starred ones, else the ones they can change
+    (or every visible application with `everything`).
+    Events: releases, a deployment reporting a new version, and health turning failing or recovering."""
+    now = now or utc_now()
+    since = now - timedelta(days=days)
+    visible = visible_applications_for_user(user)
+    favorite_ids = {favorite.application_id for favorite in user.favorites}
+    scope = 'starred'
+    apps = [] if everything else [app_obj for app_obj in visible if app_obj.id in favorite_ids]
+    if everything:
+        scope = 'all'
+        apps = visible
+    if not apps and not everything:
+        scope = 'writable'
+        apps = [app_obj for app_obj in visible if can_write_application(user, app_obj)]
+    if not apps:
+        scope = 'visible'
+        apps = visible
+    if application is not None:
+        scope = 'application'
+        apps = [application]
+    by_id = {app_obj.id: app_obj for app_obj in apps}
+    events = []
+    if by_id:
+        app_ids = list(by_id)
+        released_at = {}
+        history = {}
+        for version in Version.query.filter(Version.application_id.in_(app_ids)).order_by(Version.change_date, Version.id).all():
+            released_at.setdefault((version.application_id, version.number), version.change_date)
+            previous = history.get(version.application_id)
+            history[version.application_id] = version.number
+            if version.change_date and version.change_date >= since:
+                events.append({'kind': 'release', 'at': version.change_date, 'application_id': version.application_id,
+                               'version': version.number, 'actor': version.actor_username or '', 'previous': previous,
+                               'segment': changed_version_segment(previous, version.number) if previous else 'initial',
+                               'notes': (version.notes or '').strip()[:400],
+                               'commit_short': version.commit_sha[:8] if version.commit_sha else None,
+                               'commit_url': commit_url(by_id[version.application_id], version.commit_sha) if version.commit_sha else None})
+        deployments = {deployment.id: deployment for deployment in ApplicationDeployment.query.filter(ApplicationDeployment.application_id.in_(app_ids)).all()}
+        if deployments:
+            for event in DeploymentVersionEvent.query.filter(DeploymentVersionEvent.deployment_id.in_(list(deployments)), DeploymentVersionEvent.observed_at >= since).all():
+                deployment = deployments[event.deployment_id]
+                released = released_at.get((deployment.application_id, event.version))
+                events.append({'kind': 'deployed', 'at': event.observed_at, 'application_id': deployment.application_id,
+                               'version': event.version, 'deployment': deployment.name,
+                               'environment': deployment_type_label(deployment.deployment_type),
+                               'after_release_hours': round((event.observed_at - released).total_seconds() / 3600, 1) if released and event.observed_at >= released else None})
+            checks = DeploymentCheck.query.filter(DeploymentCheck.deployment_id.in_(list(deployments)), DeploymentCheck.checked_at >= since) \
+                .order_by(DeploymentCheck.deployment_id, DeploymentCheck.checked_at).all()
+            previous = {}
+            went_down = {}
+            for check in checks:
+                ok = check.health_status in ('healthy', 'reachable')
+                before = previous.get(check.deployment_id)
+                previous[check.deployment_id] = ok
+                if before is None and ok or before == ok:
+                    continue
+                deployment = deployments[check.deployment_id]
+                down_since = went_down.pop(check.deployment_id, None) if ok else None
+                if not ok:
+                    went_down[check.deployment_id] = check.checked_at
+                events.append({'kind': 'recovered' if ok else 'down', 'at': check.checked_at, 'application_id': deployment.application_id,
+                               'deployment': deployment.name, 'environment': deployment_type_label(deployment.deployment_type),
+                               'down_hours': round((check.checked_at - down_since).total_seconds() / 3600, 1) if down_since else None})
+    events.sort(key=lambda item: item['at'], reverse=True)
+    seen_at = user.feed_seen_at
+    items = []
+    for event in events[:limit]:
+        app_obj = by_id[event['application_id']]
+        items.append(dict(event,
+                          at=event['at'].isoformat() + 'Z',
+                          when=relative_time_label(event['at'], now),
+                          when_full=format_datetime_for_user(event['at'], user),
+                          application_name=app_obj.name,
+                          project_name=application_project_name(app_obj),
+                          new=seen_at is None or event['at'] > seen_at))
+    return {'scope': scope, 'days': days, 'items': items, 'unseen': sum(1 for item in items if item['new']),
+            'has_starred': bool(favorite_ids)}
+
+
+def overview_uptime(applications, now, days=UPTIME_DAYS):
+    """Share of passing health checks across every deployment in scope, overall and per day."""
+    deployment_types = {
+        deployment.id: normalize_deployment_type(deployment.deployment_type)
+        for app_obj in applications for deployment in app_obj.deployments
+    }
+    deployment_ids = list(deployment_types)
+    start = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    per_day = {}
+    per_type = {}
+    if deployment_ids:
+        for deployment_id, checked_at, health in DeploymentCheck.query.filter(
+            DeploymentCheck.deployment_id.in_(deployment_ids), DeploymentCheck.checked_at >= start,
+        ).with_entities(DeploymentCheck.deployment_id, DeploymentCheck.checked_at, DeploymentCheck.health_status):
+            index = 0 if health in ('healthy', 'reachable') else 1
+            per_day.setdefault(checked_at.date(), [0, 0])[index] += 1
+            per_type.setdefault(deployment_types[deployment_id], [0, 0])[index] += 1
+    passed = sum(day[0] for day in per_day.values())
+    total = passed + sum(day[1] for day in per_day.values())
+    daily = []
+    for offset in range(days):
+        day = (start + timedelta(days=offset)).date()
+        up, down = per_day.get(day, (0, 0))
+        daily.append({'date': day.isoformat(), 'percent': round(up * 100 / (up + down), 2) if up + down else None})
+    # Per environment type, Production first: what the uptime rings show (outer ring = production).
+    ring_order = {deployment_type: index for index, deployment_type in enumerate(('production', 'staging', 'testing', 'development'))}
+    environments = [
+        {
+            'type': deployment_type, 'type_label': deployment_type_label(deployment_type),
+            'checks': up + down, 'percent': round(up * 100 / (up + down), 2),
+        }
+        for deployment_type, (up, down) in sorted(per_type.items(), key=lambda item: ring_order.get(item[0], len(ring_order)))
+        if up + down
+    ]
+    return {
+        'days': days, 'checks': total, 'percent': round(passed * 100 / total, 2) if total else None,
+        'daily': daily, 'environments': environments,
+    }
+
+
+def application_project_name(app_obj):
+    """The project shown next to an application's name (its first project, as on the details page)."""
+    return app_obj.projects[0].name if app_obj.projects else None
+
+
+def build_overview_data(user, project_id=None, heatmap_start=None, heatmap_end=None):
+    now = utc_now()
+    applications, projects, selected_project, versions_by_app = overview_scope(user, project_id)
+    app_by_id = {app_obj.id: app_obj for app_obj in applications}
+    nests = project_nest_states(projects, user)
+
+    # Releases: this week vs last week, plus a 7-day sparkline.
+    today = now.date()
+    daily = [0] * 7
+    this_week = last_week = 0
+    for versions in versions_by_app.values():
+        for version in versions:
+            if not version.change_date:
+                continue
+            age_days = (today - version.change_date.date()).days
+            if 0 <= age_days < 7:
+                this_week += 1
+                daily[6 - age_days] += 1
+            elif 7 <= age_days < 14:
+                last_week += 1
+
+    recent = []
+    all_versions = sorted(
+        (version for versions in versions_by_app.values() for version in versions),
+        key=lambda version: (version.change_date or datetime.min, version.id),
+        reverse=True,
+    )[:OVERVIEW_RECENT_LIMIT]
+    for version in all_versions:
+        history = versions_by_app[version.application_id]
+        index = history.index(version)
+        previous = history[index + 1].number if index + 1 < len(history) else None
+        recent.append({
+            'application_id': version.application_id,
+            'application_name': app_by_id[version.application_id].name,
+            'previous': previous,
+            'version': version.number,
+            'segment': changed_version_segment(previous, version.number) if previous else 'initial',
+            'when': relative_time_label(version.change_date, now),
+            'when_full': format_datetime_for_user(version.change_date, user) if version.change_date else '',
+            'actor': version.actor_username,
+            'notes': (version.notes or '').strip()[:400],
+            'commit_short': version.commit_sha[:8] if version.commit_sha else None,
+            'commit_url': commit_url(app_by_id[version.application_id], version.commit_sha) if version.commit_sha else None,
+        })
+
+    # Drift: every deployment of every application, compared with the latest release.
+    rows = []
+    healthy = total_deployments = down = behind = 0
+    type_order = {deployment_type: index for index, deployment_type in enumerate(OVERVIEW_MATRIX_TYPES)}
+    state_rank = {'down': 4, 'behind': 3, 'unknown': 2, 'unchecked': 1, 'current': 0}
+    for app_obj in applications:
+        history = versions_by_app[app_obj.id]
+        latest = history[0].number if history else None
+        latest_tuple = safe_version_tuple(latest) if latest else None
+        deployments = []
+        for deployment in app_obj.deployments:
+            deployment_type = normalize_deployment_type(deployment.deployment_type)
+            total_deployments += 1
+            health = deployment.health_status or 'unknown'
+            if health in ('healthy', 'reachable'):
+                healthy += 1
+            state, reported = deployment_drift_state(deployment, latest, latest_tuple)
+            if state == 'down':
+                down += 1
+            if state == 'behind':
+                behind += 1
+            deployments.append({
+                'id': deployment.id,
+                'name': deployment.name,
+                'type': deployment_type,
+                'type_label': deployment_type_label(deployment_type),
+                'state': state,
+                'version': reported,
+                'behind_by': releases_behind(history, reported),
+                'checked': relative_time_label(deployment.last_checked_at, now) if deployment.last_checked_at else 'Never checked',
+            })
+        if deployments:
+            deployments.sort(key=lambda item: (type_order.get(item['type'], len(type_order)), (item['name'] or '').lower()))
+            current = sum(1 for item in deployments if item['state'] == 'current')
+            worst = max(deployments, key=lambda item: state_rank[item['state']])['state']
+            rows.append({
+                'application_id': app_obj.id, 'application_name': app_obj.name, 'latest': latest,
+                'deployments': deployments, 'current': current, 'total': len(deployments), 'worst': worst,
+            })
+    # Applications that drift (down, behind) first, then unknown, then fully current.
+    rows.sort(key=lambda row: (-state_rank[row['worst']], row['application_name'].lower()))
+
+    failing_branches = 0
+    branch_total = 0
+    for app_obj in applications:
+        for branch in app_obj.repository_branches:
+            if branch.is_default:
+                branch_total += 1
+                if (branch.build_status or '').lower() in ('failure', 'failed', 'error'):
+                    failing_branches += 1
+
+    writable = {app_obj.id for app_obj in applications if can_write_application(user, app_obj)}
+    return {
+        'generated_at': now.isoformat() + 'Z',
+        'application_count': len(applications),
+        'app_projects': {str(app_obj.id): application_project_name(app_obj) for app_obj in applications},
+        'projects': [{'id': project.id, 'name': project.name, 'nest': nests.get(project.id, [])} for project in projects],
+        'project_id': selected_project.id if selected_project else None,
+        'project_name': selected_project.name if selected_project else None,
+        'my_applications': overview_my_applications(user, applications, versions_by_app, writable, now),
+        'heatmap': overview_release_heatmap(applications, versions_by_app, now, heatmap_start, heatmap_end),
+        'attention': overview_attention(user, applications, writable, now),
+        'promotion': overview_promotion_times(applications),
+        'promotion_pairs': overview_promotion_pairs(applications),
+        'uptime': overview_uptime(applications, now),
+        'totals': {
+            'projects': 1 if selected_project else len(projects),
+            'applications': len(applications),
+            'deployments': sum(len(app_obj.deployments) for app_obj in applications),
+            'releases': sum(len(versions) for versions in versions_by_app.values()),
+        },
+        'stats': {
+            'releases_this_week': this_week,
+            'releases_last_week': last_week,
+            'releases_daily': daily,
+            'deployments_total': total_deployments,
+            'deployments_healthy': healthy,
+            'deployments_down': down,
+            'deployments_unknown': max(0, total_deployments - healthy - down),
+            'environments_behind': behind,
+            'failing_builds': failing_branches,
+            'tracked_branches': branch_total,
+        },
+        'recent_releases': recent,
+        'drift': {
+            'rows': rows,
+            'drifting': sum(1 for row in rows if row['worst'] in ('down', 'behind')),
+        },
+    }
+
+
+OVERVIEW_MY_APPS_LIMIT = 12
+OVERVIEW_RECENT_LIMIT = 30
+OVERVIEW_HEATMAP_DAYS = 90
+OVERVIEW_HEATMAP_PRESETS = (30, 90, 180, 365)
+OVERVIEW_HEATMAP_MAX_DAYS = 731
+OVERVIEW_HEATMAP_DAILY_LIMIT = 120  # longer periods are shown one square per week
+STALE_KEY_DAYS = 90
+
+
+def application_list_deployments(app_obj, latest):
+    """Compact per-deployment signals for the Applications table: health and whether the deployment
+    runs the latest release. health: up, down or unknown; on_latest: True, False or None (not known)."""
+    latest_tuple = safe_version_tuple(latest) if latest else None
+    items = []
+    for deployment in app_obj.deployments:
+        deployment_type = normalize_deployment_type(deployment.deployment_type)
+        state, reported = deployment_drift_state(deployment, latest, latest_tuple)
+        health = deployment.health_status or 'unknown'
+        items.append({
+            'name': deployment.name,
+            'type': deployment_type,
+            'type_label': deployment_type_label(deployment_type),
+            'health': 'down' if health == 'unhealthy' else 'up' if health in ('healthy', 'reachable') else 'unknown',
+            'version': reported,
+            'on_latest': True if state == 'current' else False if state == 'behind' else None,
+        })
+    return items
+
+
+def application_health_summary(app_obj):
+    """Worst health across an application's deployments: down, unknown, healthy or none."""
+    states = [deployment.health_status or 'unknown' for deployment in app_obj.deployments]
+    if not states:
+        return 'none'
+    if 'unhealthy' in states:
+        return 'down'
+    if all(state in ('healthy', 'reachable') for state in states):
+        return 'healthy'
+    return 'unknown'
+
+
+def overview_my_applications(user, applications, versions_by_app, writable, now):
+    """Starred applications first, then every other application the user can open (read-only
+    included), most recently released first."""
+    favorite_ids = {favorite.application_id for favorite in (user.favorites if user else [])}
+    mine = list(applications)
+
+    def sort_key(app_obj):
+        history = versions_by_app.get(app_obj.id) or []
+        last = history[0].change_date if history and history[0].change_date else datetime.min
+        return (app_obj.id not in favorite_ids, -last.timestamp() if last != datetime.min else 0, app_obj.name.lower())
+
+    mine.sort(key=sort_key)
+    items = []
+    for app_obj in mine[:OVERVIEW_MY_APPS_LIMIT]:
+        history = versions_by_app.get(app_obj.id) or []
+        latest = history[0] if history else None
+        items.append({
+            'application_id': app_obj.id,
+            'application_name': app_obj.name,
+            'favorite': app_obj.id in favorite_ids,
+            'can_write': app_obj.id in writable,
+            'latest': latest.number if latest else None,
+            'released': relative_time_label(latest.change_date, now) if latest and latest.change_date else '',
+            'health': application_health_summary(app_obj),
+            'deployments': len(app_obj.deployments),
+        })
+    return {'items': items, 'total': len(mine), 'favorite_ids': sorted(favorite_ids)}
+
+
+def overview_heatmap_range(days=None, start=None, end=None, now=None):
+    """Resolve the heatmap period to (first_day, last_day). Accepts a preset length in days
+    or an explicit ISO date range; raises ValueError on anything else."""
+    today = (now or utc_now()).date()
+    if start or end:
+        if not (start and end):
+            raise ValueError('Choose both a start and an end date.')
+        try:
+            first = date.fromisoformat(start)
+            last = date.fromisoformat(end)
+        except (TypeError, ValueError):
+            raise ValueError('Dates must look like 2026-01-31.')
+        if first > last:
+            raise ValueError('The start date must be before the end date.')
+        if last > today:
+            last = today
+        if first > today:
+            raise ValueError('The start date is in the future.')
+        if (last - first).days + 1 > OVERVIEW_HEATMAP_MAX_DAYS:
+            raise ValueError('Choose a period of two years or less.')
+        return first, last
+    try:
+        days = int(days or OVERVIEW_HEATMAP_DAYS)
+    except (TypeError, ValueError):
+        raise ValueError('Unknown period.')
+    if days not in OVERVIEW_HEATMAP_PRESETS:
+        raise ValueError('Unknown period.')
+    return today - timedelta(days=days - 1), today
+
+
+def releases_behind(history, reported):
+    """How many releases are newer than the version a deployment reports (history is newest
+    first). None when the deployment reports nothing usable."""
+    if not reported or not history:
+        return None
+    for index, version in enumerate(history):
+        if version.number == reported:
+            return index
+    reported_tuple = safe_version_tuple(reported)
+    if reported_tuple is None:
+        return None
+    return sum(1 for version in history if (safe_version_tuple(version.number) or ()) > reported_tuple)
+
+
+OVERVIEW_STRAND_MARKS = 80
+
+
+def overview_release_heatmap(applications, versions_by_app, now, start=None, end=None):
+    """Releases per application for a period (default: the last 90 days), busiest applications
+    first. Up to 120 days one square is a day; longer periods use one square per week."""
+    if start is None or end is None:
+        start, end = overview_heatmap_range(now=now)
+    span = (end - start).days + 1
+    bucket_days = 1 if span <= OVERVIEW_HEATMAP_DAILY_LIMIT else 7
+    buckets = -(-span // bucket_days)
+    totals = [0] * buckets
+    # Columns of the chart: days up to a month, weeks after that; each split by the kind of bump.
+    chart_days = 1 if span <= 31 else 7
+    chart_buckets = -(-span // chart_days)
+    chart = {segment: [0] * chart_buckets for segment in ('major', 'minor', 'patch', 'other')}
+    previous_total = 0
+    previous_start = start - timedelta(days=span)
+    rows = []
+    for app_obj in applications:
+        counts = [0] * buckets
+        marks = []
+        history = versions_by_app.get(app_obj.id) or []
+        for index, version in enumerate(history):
+            if not version.change_date:
+                continue
+            day = version.change_date.date()
+            offset = (day - start).days
+            if 0 <= offset < span:
+                counts[offset // bucket_days] += 1
+                totals[offset // bucket_days] += 1
+                older = history[index + 1].number if index + 1 < len(history) else None
+                segment = changed_version_segment(older, version.number) if older else 'other'
+                chart[segment if segment in chart else 'other'][offset // chart_days] += 1
+                marks.append([offset, segment if segment in chart else 'other'])
+            elif previous_start <= day < start:
+                previous_total += 1
+        total = sum(counts)
+        if total:
+            # Each release as (day offset, kind of bump), oldest first, for the release strand.
+            marks.sort()
+            rows.append({'application_id': app_obj.id, 'application_name': app_obj.name, 'counts': counts, 'total': total,
+                         'marks': marks[-OVERVIEW_STRAND_MARKS:]})
+    rows.sort(key=lambda row: (-row['total'], row['application_name'].lower()))
+    return {
+        'start': start.isoformat(),
+        'end': end.isoformat(),
+        'days': span,
+        'bucket_days': bucket_days,
+        'buckets': buckets,
+        'rows': rows,
+        'more': 0,
+        'totals': totals,
+        'chart_days': chart_days,
+        'chart': chart,
+        'previous_total': previous_total,
+        'application_count': len(applications),
+        'max': max([count for row in rows for count in row['counts']] or [0]),
+    }
+
+
+def increment_warnings(increment, app_obj=None, now=None):
+    """Problems with a release key (increment) that do not stop the application itself:
+    - owner: the person the key belongs to is disabled, removed or can no longer change the
+      application, so releases sent with this key will be refused;
+    - stale: an enabled key unused for more than STALE_KEY_DAYS days, probably safe to turn off.
+    A key without an active owner is not also reported as stale."""
+    now = now or utc_now()
+    app_obj = app_obj or increment.application
+    owner = increment.user
+    if not (owner and owner.is_active and can_write_application(owner, app_obj)):
+        reason = ('disabled' if not owner.is_active else 'no_access') if owner else 'removed'
+        text = {
+            'disabled': f'{owner.username} is disabled' if owner else '',
+            'no_access': f'{owner.username} can no longer release this application' if owner else '',
+            'removed': 'The owner was removed',
+        }[reason]
+        return [{'code': 'owner', 'reason': reason, 'owner': owner.username if owner else None,
+                 'text': text + '. Releases sent with this key will be refused.'}]
+    if not increment.is_enabled:
+        return []
+    last_used = increment.last_used_at or increment.created_at
+    if last_used and (now - last_used).days > STALE_KEY_DAYS:
+        days = (now - last_used).days
+        used = relative_time_label(increment.last_used_at, now) if increment.last_used_at else None
+        return [{'code': 'stale', 'days': days, 'used': used,
+                 'text': ('Never used since it was created' if not increment.last_used_at else f'Last used {used}')
+                         + f'. Keys unused for more than {STALE_KEY_DAYS} days are worth turning off.'}]
+    return []
+
+
+def overview_attention(user, applications, writable, now):
+    """Things a person who can change the application should fix. Only writable applications are listed."""
+    items = []
+    for app_obj in applications:
+        if app_obj.id not in writable:
+            continue
+        for deployment in app_obj.deployments:
+            if deployment.health_status == 'unhealthy':
+                items.append({
+                    'type': 'health', 'severity': 'danger', 'deployment_id': deployment.id,
+                    'deployment': deployment.name,
+                    'environment': deployment_type_label(normalize_deployment_type(deployment.deployment_type)),
+                    'checked': relative_time_label(deployment.last_checked_at, now) if deployment.last_checked_at else None,
+                    'application_id': app_obj.id, 'application_name': app_obj.name,
+                    'app_owner': app_obj.owner.username if app_obj.owner_user_id and app_obj.owner else None,
+                    'oncall': app_obj.oncall_contact or None,
+                    'title': f'{deployment.name} is failing its health check',
+                    'detail': f'Last checked {relative_time_label(deployment.last_checked_at, now)}' if deployment.last_checked_at else 'Never checked',
+                })
+        for increment in app_obj.version_increments:
+            for warning in increment_warnings(increment, app_obj, now):
+                if warning['code'] == 'owner':
+                    items.append({
+                        'type': 'owner', 'severity': 'warning', 'increment': increment.name,
+                        'owner': warning['owner'], 'reason': warning['reason'],
+                        'application_id': app_obj.id, 'application_name': app_obj.name,
+                        'title': f'Increment "{increment.name}" has no active owner',
+                        'detail': warning['text'],
+                    })
+                else:
+                    items.append({
+                        'type': 'key', 'severity': 'warning', 'increment': increment.name,
+                        'days': warning['days'], 'used': warning['used'],
+                        'application_id': app_obj.id, 'application_name': app_obj.name,
+                        'title': f'Key "{increment.name}" unused for {warning["days"]} days',
+                        'detail': warning['text'],
+                    })
+    # Environments behind the latest release are shown in the Pipeline card, not here.
+    order = {'health': 0, 'behind': 1, 'owner': 2, 'key': 3}
+    items.sort(key=lambda item: (order[item['type']], item['application_name'].lower()))
+    counts = {kind: sum(1 for item in items if item['type'] == kind) for kind in order}
+    return {'items': items, 'counts': counts, 'writable_count': len(writable)}
+
+
+PROMOTION_STAGES = ('development', 'testing', 'staging', 'production')
+PROMOTION_PAIRS = tuple((source, target) for i, source in enumerate(PROMOTION_STAGES) for target in PROMOTION_STAGES[i + 1:])
+
+
+def _first_seen_versions(app_ids, deployment_types):
+    first_seen = {}
+    events = DeploymentVersionEvent.query.filter(
+        DeploymentVersionEvent.application_id.in_(app_ids),
+        DeploymentVersionEvent.deployment_type.in_(tuple(deployment_types)),
+    ).all()
+    for event in events:
+        key = (event.application_id, event.version, event.deployment_type)
+        if key not in first_seen or event.observed_at < first_seen[key]:
+            first_seen[key] = event.observed_at
+    return first_seen
+
+
+def _promotion_rows(first_seen, names, source, target):
+    samples = {}
+    for (app_id, version, deployment_type), seen in first_seen.items():
+        if deployment_type != target:
+            continue
+        started = first_seen.get((app_id, version, source))
+        if started and seen >= started:
+            samples.setdefault(app_id, []).append((seen, (seen - started).total_seconds() / 3600, version))
+    rows = []
+    for app_id, values in samples.items():
+        values.sort(reverse=True)
+        recent = values[:10]
+        rows.append({
+            'application_id': app_id,
+            'application_name': names[app_id],
+            'average_hours': round(sum(hours for _, hours, _ in recent) / len(recent), 1),
+            'last_hours': round(recent[0][1], 1),
+            'last_version': recent[0][2],
+            'samples': len(recent),
+        })
+    rows.sort(key=lambda row: row['average_hours'], reverse=True)
+    return rows
+
+
+def overview_promotion_times(applications, source='staging', target='production'):
+    """Average time between a version first appearing on one environment and first appearing on a later one."""
+    app_ids = [app_obj.id for app_obj in applications]
+    if not app_ids:
+        return {'rows': [], 'source': source, 'target': target}
+    names = {app_obj.id: app_obj.name for app_obj in applications}
+    first_seen = _first_seen_versions(app_ids, (source, target))
+    return {'rows': _promotion_rows(first_seen, names, source, target), 'source': source, 'target': target}
+
+
+def overview_promotion_pairs(applications):
+    """Promotion times for every earlier → later pair of environments, keyed "source>target".
+    Pairs without any measured version are left out."""
+    app_ids = [app_obj.id for app_obj in applications]
+    if not app_ids:
+        return {}
+    names = {app_obj.id: app_obj.name for app_obj in applications}
+    first_seen = _first_seen_versions(app_ids, PROMOTION_STAGES)
+    pairs = {}
+    for source, target in PROMOTION_PAIRS:
+        rows = _promotion_rows(first_seen, names, source, target)
+        if rows:
+            pairs[f'{source}>{target}'] = {'rows': rows, 'source': source, 'target': target}
+    return pairs
+
+
+SUMMARY_WEEKS = 12
+SUMMARY_RECENT = 5
+SUMMARY_VERSION_CHOICES = 500
+APP_EVENT_DAYS = 30
+APP_EVENT_LIMIT = 300
+INCIDENT_DAYS = 30
+INCIDENT_LIST_LIMIT = 20
+
+
+def application_summary(app_obj, user=None, now=None):
+    """Everything the application page's Overview tab shows at a glance: where each version runs,
+    uptime, staging → production time, release rhythm, recent releases and the default branch build."""
+    now = now or utc_now()
+    versions = sorted((version for version in app_obj.versions if version.change_date), key=lambda version: version.change_date)
+    latest = versions[-1] if versions else None
+    latest_number = latest.number if latest else None
+
+    deployments = application_deployment_states(app_obj, latest_number, now)
+    pipeline = []
+    for item in deployments:
+        if not pipeline or pipeline[-1]['type'] != item['type']:
+            pipeline.append({'type': item['type'], 'type_label': item['type_label'], 'deployments': []})
+        pipeline[-1]['deployments'].append(item)
+    current = sum(1 for item in deployments if item['state'] == 'current')
+
+    promotion_rows = overview_promotion_times([app_obj])['rows']
+    promotion = promotion_rows[0] if promotion_rows else None
+
+    today = now.date()
+    weekly = [0] * SUMMARY_WEEKS
+    last_90 = previous_90 = 0
+    for version in versions:
+        age = (today - version.change_date.date()).days
+        if 0 <= age < SUMMARY_WEEKS * 7:
+            weekly[SUMMARY_WEEKS - 1 - age // 7] += 1
+        if 0 <= age < 90:
+            last_90 += 1
+        elif 90 <= age < 180:
+            previous_90 += 1
+    recent_dates = [version.change_date for version in versions[-11:]]
+    gaps = [(later - earlier).total_seconds() / 86400 for earlier, later in zip(recent_dates, recent_dates[1:])]
+
+    recent = []
+    for index in range(len(versions) - 1, max(-1, len(versions) - 1 - SUMMARY_RECENT), -1):
+        version = versions[index]
+        previous = versions[index - 1].number if index > 0 else None
+        recent.append({
+            'version': version.number,
+            'previous': previous,
+            'segment': changed_version_segment(previous, version.number) if previous else 'initial',
+            'when': relative_time_label(version.change_date, now),
+            'date': format_datetime_for_user(version.change_date, user),
+            'notes': version.notes or '',
+            'actor': version.actor_username or '',
+            'source': version.source or '',
+            'commit_short': (version.commit_sha or '')[:8],
+            'commit_url': commit_url(app_obj, version.commit_sha),
+            'running_on': [item['type_label'] for item in deployments if item['version'] == version.number],
+        })
+
+    branch = next((item for item in app_obj.repository_branches if item.is_default), None) or (app_obj.repository_branches[0] if app_obj.repository_branches else None)
+    build = None
+    if branch:
+        build = {
+            'branch': branch.branch_name,
+            'status': branch.build_status or 'unknown',
+            'commit_short': (branch.commit_sha or '')[:8],
+            'commit_note': branch.commit_note or '',
+            'when': relative_time_label(branch.last_commit_at, now) if branch.last_commit_at else None,
+            'url': branch.branch_url,
+        }
+
+    return {
+        'latest': {
+            'version': latest_number,
+            'when': relative_time_label(latest.change_date, now) if latest else None,
+            'segment': recent[0]['segment'] if recent else None,
+        },
+        'releases': {
+            'total': len(versions),
+            'last_90_days': last_90,
+            'previous_90_days': previous_90,
+            'weekly': weekly,
+            'average_gap_days': round(sum(gaps) / len(gaps), 1) if gaps else None,
+            'first': format_datetime_for_user(versions[0].change_date, user) if versions else None,
+        },
+        'deployments': {'total': len(deployments), 'current': current, 'pipeline': pipeline},
+        'uptime': overview_uptime([app_obj], now),
+        'promotion': promotion,
+        'recent': recent,
+        'build': build,
+        'versions': [version.number for version in reversed(versions)][:SUMMARY_VERSION_CHOICES],
+        'incidents': application_incidents(app_obj, user, now),
+        'ownership': application_ownership(app_obj, user),
+    }
+
+
+def application_incidents(app_obj, user=None, now=None, days=INCIDENT_DAYS):
+    """Outages in the last `days` days: each run of consecutive failing checks on a deployment is one incident.
+    It starts at the first failing check and ends at the next passing one; with no passing check yet it is ongoing.
+    MTTR is the mean duration of the resolved incidents, per environment type."""
+    now = now or utc_now()
+    since = now - timedelta(days=days)
+    deployments = {deployment.id: deployment for deployment in app_obj.deployments}
+    items = []
+    if deployments:
+        checks = (DeploymentCheck.query
+                  .filter(DeploymentCheck.deployment_id.in_(list(deployments)), DeploymentCheck.checked_at >= since)
+                  .order_by(DeploymentCheck.deployment_id, DeploymentCheck.checked_at)
+                  .with_entities(DeploymentCheck.deployment_id, DeploymentCheck.checked_at, DeploymentCheck.health_status)
+                  .all())
+        open_runs = {}
+        for deployment_id, checked_at, status in checks:
+            if status == 'unhealthy':
+                open_runs.setdefault(deployment_id, checked_at)
+            elif status == 'healthy' and deployment_id in open_runs:
+                items.append((deployment_id, open_runs.pop(deployment_id), checked_at))
+        for deployment_id, started in open_runs.items():
+            items.append((deployment_id, started, None))
+
+    rows = []
+    by_type = {}
+    for deployment_id, started, ended in items:
+        deployment = deployments[deployment_id]
+        kind = normalize_deployment_type(deployment.deployment_type)
+        hours = ((ended or now) - started).total_seconds() / 3600
+        rows.append({
+            'deployment': deployment.name,
+            'type': kind,
+            'type_label': deployment_type_label(kind),
+            'started': format_datetime_for_user(started, user),
+            'when': relative_time_label(started, now),
+            'duration_hours': round(hours, 2),
+            'ongoing': ended is None,
+            '_started': started,
+        })
+        bucket = by_type.setdefault(kind, {'type': kind, 'type_label': deployment_type_label(kind), 'count': 0, 'resolved': [], 'downtime_hours': 0.0})
+        bucket['count'] += 1
+        bucket['downtime_hours'] += hours
+        if ended is not None:
+            bucket['resolved'].append(hours)
+    rows.sort(key=lambda row: row['_started'], reverse=True)
+    for row in rows:
+        del row['_started']
+    environments = []
+    for kind in DEPLOYMENT_TYPES:
+        bucket = by_type.get(kind)
+        if not bucket:
+            continue
+        resolved = bucket.pop('resolved')
+        bucket['mttr_hours'] = round(sum(resolved) / len(resolved), 2) if resolved else None
+        bucket['downtime_hours'] = round(bucket['downtime_hours'], 2)
+        environments.append(bucket)
+    resolved_all = [row['duration_hours'] for row in rows if not row['ongoing']]
+    return {
+        'days': days,
+        'total': len(rows),
+        'ongoing': sum(1 for row in rows if row['ongoing']),
+        'mttr_hours': round(sum(resolved_all) / len(resolved_all), 2) if resolved_all else None,
+        'environments': environments,
+        'items': rows[:INCIDENT_LIST_LIMIT],
+    }
+
+
+def application_ownership_candidates(app_obj):
+    users = User.query.filter_by(is_active=True).order_by(db.func.lower(User.username)).all()
+    return [user for user in users if can_view_application(user, app_obj)]
+
+
+def new_application_owner_candidates(project):
+    """People who will see a new application in this project, by the same rule as can_view_application."""
+    from types import SimpleNamespace
+    stand_in = SimpleNamespace(id=None, projects=[project])
+    users = User.query.filter_by(is_active=True).order_by(db.func.lower(User.username)).all()
+    return [user for user in users if can_view_application(user, stand_in)]
+
+
+def application_ownership(app_obj, user=None):
+    owner = app_obj.owner if app_obj.owner_user_id else None
+    data = {
+        'owner': {'id': owner.id, 'username': owner.username, 'full_name': owner.full_name or '', 'active': bool(owner.is_active)} if owner else None,
+        'oncall': app_obj.oncall_contact or '',
+        'can_edit': bool(user and can_write_application(user, app_obj)),
+    }
+    if data['can_edit']:
+        data['candidates'] = [
+            {'id': candidate.id, 'username': candidate.username, 'full_name': candidate.full_name or ''}
+            for candidate in application_ownership_candidates(app_obj)
+        ]
+    return data
+
+
+def set_application_ownership(app_obj, owner_user_id, oncall_contact):
+    """Owner must be an active user who can see the application; the on-call contact is free text."""
+    if owner_user_id in (None, '', 0, '0'):
+        owner = None
+    else:
+        try:
+            owner = db.session.get(User, int(owner_user_id))
+        except (TypeError, ValueError):
+            owner = None
+        if owner is None or not owner.is_active or not can_view_application(owner, app_obj):
+            raise ValueError('Choose an active user who can see this application.')
+    contact = (oncall_contact or '').strip()
+    if len(contact) > 200:
+        raise ValueError('The on-call contact must be 200 characters or fewer.')
+    app_obj.owner_user_id = owner.id if owner else None
+    app_obj.oncall_contact = contact or None
+    db.session.commit()
+    return application_ownership(app_obj)
+
+
+### Release features: notifications, timeline, activity, badges
+WEBHOOK_EVENTS = ('release', 'health')
+
+
+def project_webhook_events(project):
+    return [event for event in (project.webhook_events or '').split(',') if event in WEBHOOK_EVENTS]
+
+
+def post_webhook(url, payload):
+    body = json.dumps(payload).encode('utf-8')
+    request_obj = Request(url, data=body, headers={'Content-Type': 'application/json', 'User-Agent': 'Vermicelli webhook'}, method='POST')
+    try:
+        with urlopen(request_obj, timeout=6) as response:
+            return response.getcode(), None
+    except HTTPError as error:
+        return error.code, str(error)
+    except Exception as error:  # network errors must never break a release
+        return None, str(error)
+
+
+def dispatch_webhooks(app_obj, event, text_message, data):
+    targets = [
+        (project.webhook_url, project.name)
+        for project in app_obj.projects
+        if project.webhook_url and event in project_webhook_events(project)
+    ]
+    if not targets or app.config.get('TESTING'):
+        return len(targets)
+    payload_base = {
+        'text': text_message, 'event': event, 'application': app_obj.name, 'application_id': app_obj.id,
+        'url': public_url(f'application/{app_obj.id}'), **data,
+    }
+
+    def send():
+        for url, project_name in targets:
+            status, error = post_webhook(url, {**payload_base, 'project': project_name})
+            if error:
+                logging.warning('Webhook for project %s failed: %s', project_name, error)
+
+    threading.Thread(target=send, daemon=True).start()
+    return len(targets)
+
+
+def notify_release(app_obj, previous, new_version, notes, actor_username, source):
+    first_note = (notes or '').strip().splitlines()[0] if notes and notes != DEFAULT_RELEASE_NOTES else ''
+    message = f'{app_obj.name} {previous} → {new_version} released by {actor_username}' + (f': {first_note}' if first_note else '')
+    return dispatch_webhooks(app_obj, 'release', message, {
+        'previous_version': previous,
+        'version': new_version,
+        'notes': notes or '',
+        'actor': actor_username,
+        'source': source,
+    })
+
+
+def notify_health_failure(deployment):
+    app_obj = deployment.application
+    message = f'{app_obj.name}: deployment "{deployment.name}" ({deployment_type_label(deployment.deployment_type)}) is unhealthy'
+    return dispatch_webhooks(app_obj, 'health', message, {
+        'deployment': deployment.name,
+        'deployment_type': normalize_deployment_type(deployment.deployment_type),
+        'url': deployment.base_url,
+        'health_status': deployment.health_status,
+    })
+
+
+def latest_version_for_app(application_id):
+    return Version.query.filter_by(application_id=application_id).order_by(Version.change_date.desc(), Version.id.desc()).first()
+
+
+def deployed_versions_by_number(app_obj):
+    deployed = {}
+    for deployment in app_obj.deployments:
+        reported = reported_deployment_version(deployment.version_response)
+        if reported and deployment.health_status != 'unhealthy':
+            deployed.setdefault(reported, []).append({
+                'name': deployment.name,
+                'type': normalize_deployment_type(deployment.deployment_type),
+                'label': deployment_type_label(normalize_deployment_type(deployment.deployment_type)),
+            })
+    return deployed
+
+
+BADGE_COLOURS = {
+    'latest': ('#f59e0b', '#1c1917'),
+    'current': ('#15803d', '#ffffff'),
+    'behind': ('#b45309', '#ffffff'),
+    'down': ('#b91c1c', '#ffffff'),
+    'unknown': ('#6b7280', '#ffffff'),
+}
+
+
+def badge_text_width(value, mono=False):
+    return int(len(value) * (7.2 if mono else 6.4)) + 12
+
+
+def render_badge_svg(label, value, state):
+    fill, ink = BADGE_COLOURS.get(state, BADGE_COLOURS['unknown'])
+    label_width = badge_text_width(label)
+    value_width = badge_text_width(value, mono=True)
+    width = label_width + value_width
+    label_esc, value_esc = html_escape(label), html_escape(value)
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="20" role="img" aria-label="{label_esc}: {value_esc}">
+<title>{label_esc}: {value_esc}</title>
+<clipPath id="r"><rect width="{width}" height="20" rx="4"/></clipPath>
+<g clip-path="url(#r)"><rect width="{label_width}" height="20" fill="#374151"/><rect x="{label_width}" width="{value_width}" height="20" fill="{fill}"/></g>
+<g text-anchor="middle" font-size="11">
+<text x="{label_width / 2}" y="14" fill="#ffffff" font-family="Outfit,Verdana,DejaVu Sans,sans-serif">{label_esc}</text>
+<text x="{label_width + value_width / 2}" y="14" fill="{ink}" font-family="JetBrains Mono,Menlo,Consolas,monospace" font-weight="600">{value_esc}</text>
+</g></svg>'''
+
+
+def api_key_from_request():
+    header_value = (request.headers.get('X-API-Key') or '').strip()
+    if header_value:
+        return header_value
+    authorization = (request.headers.get('Authorization') or '').strip()
+    for scheme in ('ApiKey ', 'Api-Key ', 'Bearer '):
+        if authorization.lower().startswith(scheme.lower()):
+            return authorization[len(scheme):].strip()
+    payload = request.get_json(silent=True) or {}
+    return str(payload.get('api_key') or '').strip()
+
+
+def version_increment_from_request_key(application_id):
+    raw_api_key = api_key_from_request()
+    if not raw_api_key:
+        return None, None, ('API key is required for version updates.', 401)
+    increment = VersionIncrement.query.filter_by(api_key_hash=api_key_hash(raw_api_key)).first()
+    if not increment or increment.application_id != application_id:
+        return None, None, ('Invalid API key.', 401)
+    if not increment.is_enabled:
+        return None, None, ('This release increment is disabled.', 403)
+    user = increment.user
+    if not user or not user.is_active:
+        return None, None, ('The API key owner is disabled or missing.', 403)
+    return increment, user, None
+
+
+def serialize_project_application_option(app_obj, current):
+    latest_version = Version.query.filter_by(application_id=app_obj.id).order_by(Version.change_date.desc()).first()
+    return {
+        'id': app_obj.id,
+        'name': app_obj.name,
+        'current_version': latest_version.number if latest_version else 'No versions available',
+        'access_label': access_label(application_access_level_for_user(current, app_obj)),
+        'access_code': access_code(application_access_level_for_user(current, app_obj)),
+    }
+
+### User and project membership routes
+def serialize_user(user, display_user=None):
+    display_user = display_user or user
+    return {
+        'id': user.id,
+        'username': user.username,
+        'full_name': user.full_name or '',
+        'email': user.email or '',
+        'timezone': user.timezone or DEFAULT_TIMEZONE,
+        'datetime_format': normalize_datetime_format(getattr(user, 'datetime_format', DEFAULT_DATETIME_FORMAT)),
+        'datetime_format_label': DATETIME_FORMAT_OPTIONS[normalize_datetime_format(getattr(user, 'datetime_format', DEFAULT_DATETIME_FORMAT))]['label'],
+        'platform_role': user.platform_role,
+        'platform_role_label': PLATFORM_ROLE_LABELS.get(user.platform_role, user.platform_role),
+        'is_active': bool(user.is_active),
+        'can_create_projects': bool(user.can_create_projects),
+        'status': 'Active' if user.is_active else 'Disabled',
+        'created_at': user.created_at.isoformat() if user.created_at else None,
+        'created_at_display': format_datetime_for_user(user.created_at, display_user) if user.created_at else 'N/A',
+        'last_login_at': user.last_login_at.isoformat() if user.last_login_at else None,
+        'last_login_display': format_datetime_for_user(user.last_login_at, display_user) if user.last_login_at else 'Never',
+        'language': user.language if user.language in LANGUAGES else '',
+        'start_page': user_start_page(user),
+        'table_density': user_table_density(user),
+        'overview_hidden': user_overview_hidden(user),
+        'avatar_color': user_avatar_color(user),
+        'initials': user_initials(user),
+        'job_title': user.job_title or '',
+        'organization': user.organization or '',
+        'department': user.department or '',
+        'location': user.location or '',
+    }
+
+
+def serialize_user_details(user, display_user=None):
+    data = serialize_user(user, display_user)
+    explicit_application_access = {
+        membership.application_id: membership
+        for membership in user.application_memberships
+        if membership.application is not None
+    }
+    applications = {}
+    project_map = {}
+
+    for membership in user.project_memberships:
+        if membership.project is None:
+            continue
+        project_map[membership.project_id] = {
+            'id': membership.project_id,
+            'name': membership.project.name,
+            'project_role': membership.project_role,
+            'project_role_label': project_role_label(membership.project_role),
+            'project_role_code': project_role_code(membership.project_role),
+            'access_level': membership.access_level,
+            'access_code': project_role_code(membership.project_role),
+            'access_label': project_role_label(membership.project_role),
+            'sort_updated_at': (membership.updated_at or membership.created_at or datetime.min).isoformat(),
+            'applications': []
+        }
+        for app_obj in membership.project.applications:
+            explicit_membership = explicit_application_access.get(app_obj.id)
+            app_access = (
+                explicit_membership.access_level
+                if explicit_membership is not None
+                else ACCESS_READ_WRITE if membership.project_role == PROJECT_ADMIN else ACCESS_NO_ACCESS
+            )
+            app_data = {
+                'id': app_obj.id,
+                'name': app_obj.name,
+                'project_id': membership.project_id,
+                'project_name': membership.project.name,
+                'access_level': app_access,
+                'access_code': access_code(app_access),
+                'access_label': access_label(app_access),
+                'sort_updated_at': (
+                    (explicit_membership.updated_at or explicit_membership.created_at)
+                    if explicit_membership is not None
+                    else (app_obj.updated_at or app_obj.created_at or membership.updated_at or membership.created_at or datetime.min)
+                ).isoformat()
+            }
+            applications[app_obj.id] = app_data
+            project_map[membership.project_id]['applications'].append(app_data)
+
+    for membership in user.application_memberships:
+        if membership.application is None:
+            continue
+        project = membership.application.projects[0] if membership.application.projects else None
+        if project is None:
+            continue
+        project_id = project.id if project else None
+        project_name = project.name if project else 'No project'
+        app_data = {
+            'id': membership.application_id,
+            'name': membership.application.name,
+            'project_id': project_id,
+            'project_name': project_name,
+            'access_level': membership.access_level,
+            'access_code': access_code(membership.access_level),
+            'access_label': access_label(membership.access_level),
+            'sort_updated_at': (membership.updated_at or membership.created_at or datetime.min).isoformat()
+        }
+        applications[membership.application_id] = app_data
+        if project_id is not None and project_id in project_map:
+            existing_items = {
+                item['id']: item
+                for item in project_map[project_id]['applications']
+            }
+            existing_items[membership.application_id] = app_data
+            project_map[project_id]['applications'] = list(existing_items.values())
+        elif project_id is not None:
+            project_map[project_id] = {
+                'id': project_id,
+                'name': project_name,
+                'project_role': None,
+                'project_role_label': 'No Project Membership',
+                'project_role_code': 'No Access',
+                'access_level': None,
+                'access_code': 'No Access',
+                'access_label': 'No Project Membership',
+                'sort_updated_at': (membership.updated_at or membership.created_at or datetime.min).isoformat(),
+                'applications': [app_data]
+            }
+
+    data['assigned_applications'] = sorted(
+        applications.values(),
+        key=lambda item: item.get('sort_updated_at') or '',
+        reverse=True
+    )
+    assigned_projects = sorted(
+        project_map.values(),
+        key=lambda item: item.get('sort_updated_at') or '',
+        reverse=True
+    )
+    for project in assigned_projects:
+        project['applications'] = sorted(
+            project['applications'],
+            key=lambda item: item.get('sort_updated_at') or '',
+            reverse=True
+        )
+    data['assigned_projects'] = assigned_projects
+    return data
+
+
+def serialize_membership(membership):
+    return {
+        'id': membership.id,
+        'user_id': membership.user_id,
+        'username': membership.user.username,
+        'full_name': membership.user.full_name or '',
+        'project_id': membership.project_id,
+        'project_name': membership.project.name,
+        'project_role': membership.project_role,
+        'project_role_label': project_role_label(membership.project_role),
+        'access_level': membership.access_level
+    }
+
+
+def serialize_application_membership(membership):
+    project = membership.application.projects[0] if membership.application.projects else None
+    return {
+        'id': membership.id,
+        'user_id': membership.user_id,
+        'username': membership.user.username,
+        'application_id': membership.application_id,
+        'application_name': membership.application.name,
+        'project_id': project.id if project else None,
+        'project_name': project.name if project else 'No project',
+        'access_level': membership.access_level,
+        'access_code': access_code(membership.access_level),
+        'access_label': access_label(membership.access_level)
+    }
+
+
+def serialize_application_access_summary(app_obj, viewer=None):
+    project = app_obj.projects[0] if app_obj.projects else None
+    can_manage_access = can_manage_application_membership(viewer, app_obj, project_id=project.id) if project else has_platform_role(viewer, PLATFORM_ADMIN)
+    project_memberships = []
+    if project:
+        project_memberships = ProjectMembership.query.join(User).filter(
+            ProjectMembership.project_id == project.id
+        ).order_by(User.username).all()
+
+    project_managers = []
+    project_operators = []
+    for membership in project_memberships:
+        user_data = {
+            'membership_id': membership.id,
+            'can_remove_access': can_manage_project_membership(viewer, project.id, membership.user),
+            'user_id': membership.user_id,
+            'username': membership.user.username,
+            'full_name': membership.user.full_name or '',
+            'is_active': bool(membership.user.is_active),
+            'project_role': membership.project_role,
+            'project_role_label': project_role_label(membership.project_role),
+            'access_level': membership.access_level,
+            'access_label': access_label(membership.access_level),
+        }
+        if membership.project_role == PROJECT_ADMIN:
+            project_managers.append(user_data)
+        elif membership.project_role == PROJECT_USER:
+            project_operators.append(user_data)
+
+    include_platform_admins = has_platform_role(viewer, PLATFORM_ADMIN)
+    platform_admins = []
+    if include_platform_admins:
+        platform_admins = [
+            {
+                'user_id': user.id,
+                'username': user.username,
+                'full_name': user.full_name or '',
+                'is_active': bool(user.is_active),
+                'platform_role': user.platform_role,
+                'platform_role_label': PLATFORM_ROLE_LABELS.get(user.platform_role, user.platform_role),
+            }
+            for user in User.query.filter_by(is_active=True, platform_role=PLATFORM_ADMIN).order_by(User.username).all()
+        ]
+
+    effective_read_write = []
+    effective_read_only = []
+    for user in User.query.filter_by(is_active=True).order_by(User.username).all():
+        if user.platform_role == PLATFORM_ADMIN:
+            continue
+        effective_access = application_access_level_for_user(user, app_obj)
+        if effective_access not in (ACCESS_READ_WRITE, ACCESS_VIEW_ONLY):
+            continue
+        project_membership = get_project_membership(user, project.id) if project else None
+        application_membership = get_application_membership(user, app_obj.id)
+        user_data = {
+            'membership_id': application_membership.id if application_membership else None,
+            'project_membership_id': project_membership.id if project_membership else None,
+            'can_remove_access': can_manage_application_membership(viewer, app_obj, user, project_id=project.id if project else None),
+            'user_id': user.id,
+            'username': user.username,
+            'full_name': user.full_name or '',
+            'is_active': bool(user.is_active),
+            'platform_role': user.platform_role,
+            'platform_role_label': PLATFORM_ROLE_LABELS.get(user.platform_role, user.platform_role),
+            'project_role': project_membership.project_role if project_membership else None,
+            'project_role_label': project_role_label(project_membership.project_role) if project_membership else 'No Project Membership',
+            'access_level': effective_access,
+            'access_label': access_label(effective_access),
+            'is_project_manager': bool(project_membership and project_membership.project_role == PROJECT_ADMIN),
+        }
+        if effective_access == ACCESS_READ_WRITE:
+            effective_read_write.append(user_data)
+        else:
+            effective_read_only.append(user_data)
+
+    return {
+        'project_name': project.name if project else 'No project',
+        'can_manage_access': can_manage_access,
+        'platform_admins': platform_admins,
+        'show_platform_admin_names': include_platform_admins,
+        'project_managers': project_managers,
+        'project_operators': project_operators,
+        'application_read_write': effective_read_write,
+        'application_read_only': effective_read_only,
+    }
+
+
+def serialize_project_access_summary(project, viewer=None):
+    project_memberships = ProjectMembership.query.join(User).filter(
+        ProjectMembership.project_id == project.id
+    ).order_by(User.username).all()
+
+    managers = []
+    operators = []
+    for membership in project_memberships:
+        user_data = {
+            'membership_id': membership.id,
+            'can_remove_access': can_manage_project_membership(viewer, project.id, membership.user),
+            'user_id': membership.user_id,
+            'username': membership.user.username,
+            'full_name': membership.user.full_name or '',
+            'is_active': bool(membership.user.is_active),
+            'project_role': membership.project_role,
+            'project_role_label': project_role_label(membership.project_role),
+            'access_level': membership.access_level,
+            'access_label': access_label(membership.access_level),
+        }
+        if membership.project_role == PROJECT_ADMIN:
+            managers.append(user_data)
+        elif membership.project_role == PROJECT_USER:
+            operators.append(user_data)
+
+    include_platform_admins = has_platform_role(viewer, PLATFORM_ADMIN)
+    platform_admins = []
+    if include_platform_admins:
+        platform_admins = [
+            {
+                'user_id': user.id,
+                'username': user.username,
+                'full_name': user.full_name or '',
+                'is_active': bool(user.is_active),
+                'platform_role': user.platform_role,
+                'platform_role_label': PLATFORM_ROLE_LABELS.get(user.platform_role, user.platform_role),
+            }
+            for user in User.query.filter_by(is_active=True, platform_role=PLATFORM_ADMIN).order_by(User.username).all()
+        ]
+
+    return {
+        'platform_admins': platform_admins,
+        'show_platform_admin_names': include_platform_admins,
+        'managers': managers,
+        'operators': operators,
+    }
+
+
+def ensure_project_applications_read_write_access(user_id, project):
+    """Give a user explicit read-write access to every application in a project."""
+    updated_memberships = []
+    for app_obj in project.applications:
+        app_membership = ApplicationMembership.query.filter_by(
+            user_id=user_id,
+            application_id=app_obj.id,
+        ).first()
+        if app_membership:
+            app_membership.access_level = ACCESS_READ_WRITE
+        else:
+            app_membership = ApplicationMembership(
+                user_id=user_id,
+                application_id=app_obj.id,
+                access_level=ACCESS_READ_WRITE,
+            )
+            db.session.add(app_membership)
+        updated_memberships.append(app_membership)
+    return updated_memberships
+
+
+def project_membership_application_access(membership):
+    project_applications = sorted(membership.project.applications, key=lambda app_obj: app_obj.name.lower())
+    project_application_ids = [app_obj.id for app_obj in project_applications]
+    if not project_application_ids:
+        return []
+    memberships = ApplicationMembership.query.join(Application).filter(
+        ApplicationMembership.user_id == membership.user_id,
+        ApplicationMembership.application_id.in_(project_application_ids)
+    ).order_by(Application.name).all()
+    memberships_by_application = {
+        app_membership.application_id: app_membership
+        for app_membership in memberships
+    }
+    if membership.project_role == PROJECT_ADMIN:
+        return [
+            {
+                'membership_id': memberships_by_application.get(app_obj.id).id if memberships_by_application.get(app_obj.id) else None,
+                'application_id': app_obj.id,
+                'application_name': app_obj.name,
+                'access_level': ACCESS_READ_WRITE,
+                'access_code': access_code(ACCESS_READ_WRITE),
+                'access_label': access_label(ACCESS_READ_WRITE),
+            }
+            for app_obj in project_applications
+        ]
+    return [
+        {
+            'membership_id': app_membership.id,
+            'application_id': app_membership.application_id,
+            'application_name': app_membership.application.name,
+            'access_level': app_membership.access_level,
+            'access_code': access_code(app_membership.access_level),
+            'access_label': access_label(app_membership.access_level),
+        }
+        for app_membership in memberships
+        if app_membership.access_level in (ACCESS_READ_WRITE, ACCESS_VIEW_ONLY)
+    ]
+
+
+def create_application_membership():
+    current = get_current_user()
+    data = request.get_json() or {}
+    user_id = data.get('user_id')
+    application_id = data.get('application_id')
+    project_id = data.get('project_id')
+    access_level = data.get('access_level', ACCESS_VIEW_ONLY)
+
+    target_user = db.get_or_404(User, user_id)
+    app_obj = db.get_or_404(Application, application_id)
+    if target_user.platform_role == PLATFORM_ADMIN:
+        return json_error('Admin accounts already have platform-wide access.', 400)
+    if access_level not in APPLICATION_ACCESS_LEVELS:
+        return json_error('Invalid application access level.', 400)
+    if project_id:
+        project = db.get_or_404(Project, project_id)
+        if app_obj not in project.applications:
+            return json_error('Application must belong to the selected project.', 400)
+    if not can_manage_application_membership(current, app_obj, target_user, project_id):
+        return json_error('You do not have permission to create this application membership.', 403)
+    if ApplicationMembership.query.filter_by(user_id=user_id, application_id=application_id).first():
+        return json_error('User is already assigned to this application.', 400)
+
+    membership = ApplicationMembership(
+        user_id=user_id,
+        application_id=application_id,
+        access_level=access_level
+    )
+    db.session.add(membership)
+    if project_id:
+        touch_project(project)
+    else:
+        touch_projects(app_obj.projects)
+    log_change('created', 'application access', None, app_obj.name, f'Granted {access_label(access_level)} application access to {target_user.username}.', current)
+    db.session.commit()
+    return jsonify(serialize_application_membership(membership)), 201

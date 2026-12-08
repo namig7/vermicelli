@@ -1,108 +1,13 @@
 <!-- applications.html -->
 <div class="resource-page">
     {% include '_resource_page_styles.html' %}
-    <style>
-        .resource-page .app-details-link.table-action-button .size-6 {
-            width: 1.5rem;
-            height: 1.5rem;
-            flex: 0 0 1.5rem;
-        }
-
-        .resource-page .app-row .app-row-name,
-        .resource-page .app-row .app-row-version {
-            transition: color 0.2s ease;
-        }
-
-        .resource-page .app-row:hover .app-row-name,
-        .resource-page .app-row:hover .app-row-version {
-            color: #b45309;
-        }
-
-        html[data-theme="dark"] .resource-page .app-row:hover .app-row-name,
-        html[data-theme="dark"] .resource-page .app-row:hover .app-row-version {
-            color: #fbbf24 !important;
-        }
-
-        html[data-theme="dark"] .resource-page #myModal .bg-white {
-            background-color: #1f2937 !important;
-            color: #e5e7eb !important;
-        }
-
-        html[data-theme="dark"] .resource-page #myModal .bg-gray-100,
-        html[data-theme="dark"] .resource-page #myModal .bg-gray-50 {
-            background-color: #111827 !important;
-            color: #e5e7eb !important;
-        }
-
-        html[data-theme="dark"] .resource-page #myModal .border-gray-200 {
-            border-color: #374151 !important;
-        }
-
-        html[data-theme="dark"] .resource-page #myModal .text-gray-700,
-        html[data-theme="dark"] .resource-page #myModal .text-gray-500 {
-            color: #e5e7eb !important;
-        }
-
-        html[data-theme="dark"] .resource-page #myModal input,
-        html[data-theme="dark"] .resource-page #myModal select,
-        html[data-theme="dark"] .resource-page #myModal button[aria-haspopup="listbox"] {
-            border-color: #4b5563 !important;
-            background-color: #111827 !important;
-            color: #f9fafb !important;
-        }
-
-        html[data-theme="dark"] .resource-page #myModal input:focus,
-        html[data-theme="dark"] .resource-page #myModal select:focus,
-        html[data-theme="dark"] .resource-page #myModal button[aria-haspopup="listbox"]:focus {
-            border-color: #f59e0b !important;
-            box-shadow: 0 0 0 1px #f59e0b !important;
-        }
-
-        html[data-theme="dark"] .resource-page #projectDropdownPanel,
-        html[data-theme="dark"] .resource-page #versioningTypeDropdownPanel {
-            background-color: #111827 !important;
-            border: 1px solid #374151;
-            color: #e5e7eb;
-        }
-
-        html[data-theme="dark"] .resource-page #projectList li,
-        html[data-theme="dark"] .resource-page #versioningTypeList li {
-            color: #e5e7eb !important;
-        }
-
-        html[data-theme="dark"] .resource-page #projectList li:hover,
-        html[data-theme="dark"] .resource-page #versioningTypeList li:hover {
-            background-color: #374151 !important;
-        }
-
-        html[data-theme="dark"] .resource-page #myModalCreateButton {
-            background-color: #f59e0b !important;
-            color: #111827 !important;
-            box-shadow: 0 1px 2px rgba(245, 158, 11, 0.18) !important;
-        }
-
-        html[data-theme="dark"] .resource-page #myModalCreateButton:hover {
-            background-color: #fbbf24 !important;
-            color: #111827 !important;
-        }
-    </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/applications.css') }}">
     <!-- Header for Applications -->
     <header class="page-toolbar flex justify-between items-center mb-4">
-        <!-- Navigation Tabs -->
-        <nav class="flex flex-wrap gap-3 text-gray-700">
-            <a href="/applications" data-page="applications" class="tab-link primary-action btn btn-primary group active justify-start py-3 text-left">
-                <svg class="h-5 w-5 flex-shrink-0 text-yellow-500 group-hover:text-yellow-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="m21 7.5-2.25-1.313M21 7.5v2.25m0-2.25-2.25 1.313M3 7.5l2.25-1.313M3 7.5l2.25 1.313M3 7.5v2.25m9 3 2.25-1.313M12 12.75l-2.25-1.313M12 12.75V15m0 6.75 2.25-1.313M12 21.75V19.5m0 2.25-2.25-1.313m0-16.875L12 2.25l2.25 1.313M21 14.25v2.25l-2.25 1.313m-13.5 0L3 16.5v-2.25" />
-                </svg>
-                Applications
-            </a>
-            <a href="/projects" data-page="projects" class="tab-link primary-action btn btn-secondary group justify-start py-3 text-left">
-                <svg class="h-5 w-5 flex-shrink-0 text-yellow-500 group-hover:text-yellow-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 9.776c.112-.017.227-.026.344-.026h15.812c.117 0 .232.009.344.026m-16.5 0a2.25 2.25 0 0 0-1.883 2.542l.857 6a2.25 2.25 0 0 0 2.227 1.932H19.05a2.25 2.25 0 0 0 2.227-1.932l.857-6a2.25 2.25 0 0 0-1.883-2.542m-16.5 0V6A2.25 2.25 0 0 1 6 3.75h3.879a1.5 1.5 0 0 1 1.06.44l2.122 2.12a1.5 1.5 0 0 0 1.06.44H18A2.25 2.25 0 0 1 20.25 9v.776" />
-                </svg>
-                Projects
-            </a>
-        </nav>
+        <div class="vm-page-head-text">
+            <h1 class="vm-page-title">Applications</h1>
+            <p class="vm-page-sub">Every application you can access, with its latest version.</p>
+        </div>
         <div class="toolbar-actions flex items-center space-x-4">
             <form id="searchForm" class="toolbar-search relative">
                 <input
@@ -114,44 +19,15 @@
                     placeholder="Search applications..."
                     value=""
                 />
-                <svg
-                    width="20"
-                    height="20"
-                    fill="currentColor"
-                    class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"
-                >
-                    <path
-                        fill-rule="evenodd"
-                        clip-rule="evenodd"
-                        d="M8 4a4 4 0 100 8 4 4 0 000-8zM2
-                           8a6 6 0 1110.89 3.476l4.817
-                           4.817a1 1 0 01-1.414
-                           1.414l-4.816-4.816A6
-                           6 0 012 8z"
-                    />
-                </svg>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="search" class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" aria-hidden="true"><circle cx="6.87" cy="6.87" r="5.61"/><path d="M11.14 11.14 L14.06 14.06"/></svg>
             </form>
             {% if can_create_application %}
                 <button
                     onclick="openModal()"
                     class="primary-action btn btn-primary group"
                 >
-                    <svg
-                        class="flex-shrink-0 text-current"
-                        width="12"
-                        height="20"
-                        fill="currentColor"
-                    >
-                        <path
-                            fill-rule="evenodd"
-                            clip-rule="evenodd"
-                            d="M6 5a1 1 0 011 1v3h3a1 1 0 110
-                               2H7v3a1 1 0 11-2
-                               0v-3H2a1 1 0 110-2h3V6a1 1
-                               0 011-1z"
-                        />
-                    </svg>
-                    New Application
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="plus" class="flex-shrink-0 text-current" aria-hidden="true"><path d="M8.25 3.25 L8.25 13.24 M3.25 8.25 L13.24 8.25"/></svg>
+                    New application
                 </button>
             {% endif %}
         </div>
@@ -159,1112 +35,109 @@
 
     <!-- Application List -->
     <div class="flex flex-col" style="min-height: 500px;">
+        <div id="appBulkBar" class="vm-bulk-float" role="region" aria-label="Bulk actions" hidden>
+            <span class="vm-bulk-count" id="appBulkCount" aria-live="polite"></span>
+            <span class="vm-bulk-sep" aria-hidden="true"></span>
+            <button type="button" class="vm-bulk-action" data-bulk="add_label">Add label</button>
+            <button type="button" class="vm-bulk-action" data-bulk="remove_label">Remove label</button>
+            {% if can_move_projects %}<button type="button" class="vm-bulk-action" data-bulk="move_project">Move to project</button>{% endif %}
+            <button type="button" class="vm-bulk-action vm-bulk-danger" data-bulk="delete">Delete</button>
+            <button type="button" class="vm-bulk-close" data-bulk="clear" aria-label="Clear selection" title="Clear selection">×</button>
+        </div>
+        <script type="application/json" id="appBulkProjects">{{ bulk_projects | tojson }}</script>
         <div id="appListContainer" class="flex-grow">
             <!-- Application list will be loaded here via AJAX -->
         </div>
 
-        <!-- Pagination Controls -->
-        <div id="paginationControls" class="flex flex-wrap justify-between items-center mt-4">
-            <button
-                id="prevPage"
-                class="pagination-button btn btn-secondary"
-            >
-                ← Previous
-            </button>
-            <div id="pageNumbers" class="flex items-center space-x-1">
-                <!-- Page numbers will be inserted here -->
-            </div>
-            <button
-                id="nextPage"
-                class="pagination-button btn btn-secondary"
-            >
-                Next →
-            </button>
-        </div>
+        <div id="paginationControls"></div>
     </div>
 
-    <!-- New Application Modal -->
-    <div
-        id="myModal"
-        class="hidden fixed inset-0 z-50 overflow-y-auto bg-gray-800 bg-opacity-75 flex justify-center items-center p-4"
-    >
-        <div class="bg-white rounded-lg shadow-lg w-full max-w-md mx-auto max-h-[calc(100vh-2rem)] overflow-y-auto relative">
-            <!-- Modal Header -->
-            <div class="rounded-t-md shadow-sm flex justify-between items-center p-4 border-b border-gray-200 bg-gray-100">
-                <h3 class="text-lg font-bold text-gray-800">Create Application</h3>
-                <button
-                    class="close-modal text-gray-400 hover:text-gray-600 focus:outline-none"
-                    onclick="closeModal()"
-                >
-                    <svg
-                        class="w-6 h-6"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                    >
-                        <path
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                            stroke-width="2"
-                            d="M6 18L18 6M6 6l12
-                               12"
-                        />
-                    </svg>
-                </button>
+    <!-- New application -->
+    <dialog id="myModal" class="vm-modal vm-modal-wide vm-create-modal" aria-labelledby="createAppTitle">
+        <form id="createForm" novalidate>
+            <div class="vm-modal-head">
+                <div class="vm-modal-titles">
+                    <h2 id="createAppTitle">Create application</h2>
+                    <p class="vm-modal-subtitle">It starts at the initial version; pipelines release the next ones.</p>
+                </div>
+                <button type="button" class="vm-icon-btn" onclick="closeModal()" aria-label="Close"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="x" class="vm-icon" aria-hidden="true"><path d="M3.84 3.84 L12.16 12.16 M12.16 3.84 L3.84 12.16"/></svg></button>
             </div>
-
-            <!-- Modal Body -->
-            <div class="p-6 space-y-4">
-                <form id="createForm">
-                    <div class="mb-4">
-                        <label
-                            for="name"
-                            class="block text-sm font-medium text-gray-700"
-                        >
-                            Application Name
-                        </label>
-                        <input
-                            type="text"
-                            name="name"
-                            id="name"
-                            class="form-input mt-1 block w-full focus:border-yellow-500 focus:outline-none focus:ring-1 focus:ring-yellow-500"
-                            required
-                        />
-                    </div>
-
-                    <!-- Dropdown for Project, with filter -->
-                    <div class="mb-4">
-                        <label
-                            id="projectDropdownLabel"
-                            class="block text-sm font-medium text-gray-700"
-                        >
-                            Project
-                        </label>
-                        <div class="relative mt-1">
-                            <button
-                                type="button"
-                                id="projectDropdownButton"
-                                class="relative w-full cursor-default rounded-md border
-                                       border-gray-300 bg-white py-2 pl-3 pr-10 text-left
-                                       shadow-sm focus:border-yellow-500 focus:outline-none
-                                       focus:ring-1 focus:ring-yellow-500 sm:text-sm"
-                                aria-haspopup="listbox"
-                                aria-expanded="false"
-                            >
-                                <span
-                                    class="block truncate"
-                                    id="projectDropdownSelected"
-                                >
-                                    Select Project
-                                </span>
-                                <span
-                                    class="pointer-events-none absolute inset-y-0 right-0 flex
-                                           items-center pr-2"
-                                >
-                                    <svg
-                                        class="h-5 w-5 text-gray-400"
-                                        viewBox="0 0 20 20"
-                                        fill="currentColor"
-                                        aria-hidden="true"
-                                    >
-                                        <path
-                                            fill-rule="evenodd"
-                                            d="M5.23 7.21a.75.75
-                                               0 011.06.02L10 10.94l3.71-3.71a.75.75
-                                               0 111.06
-                                               1.06l-4.24
-                                               4.24a.75.75
-                                               0
-                                               01-1.06
-                                               0L5.23
-                                               8.27a.75.75
-                                               0
-                                               01.02-1.06z"
-                                            clip-rule="evenodd"
-                                        />
-                                    </svg>
-                                </span>
-                            </button>
-
-                            <!-- Dropdown Panel -->
-                            <div
-                                id="projectDropdownPanel"
-                                class="absolute z-50 mt-1 w-full hidden rounded-md bg-white
-                                       shadow-lg ring-1 ring-black ring-opacity-5
-                                       focus:outline-none"
-                                role="listbox"
-                                aria-labelledby="projectDropdownLabel"
-                            >
-                                <!-- Filter box -->
-                                <div class="p-2 border-b border-gray-200">
-                                    <input
-                                        type="text"
-                                        id="projectSearchInput"
-                                        class="w-full rounded-md border border-gray-300 px-2 py-1
-                                               text-sm focus:border-yellow-500 focus:ring-1
-                                               focus:ring-yellow-500"
-                                        placeholder="Type to filter..."
-                                    />
-                                </div>
-                                <ul
-                                    id="projectList"
-                                    class="max-h-48 overflow-auto py-1 text-base sm:text-sm"
-                                >
-                                </ul>
-                            </div>
+            <div class="vm-modal-body">
+                <fieldset class="vm-form-section">
+                    <legend class="vm-form-section-title">Basics</legend>
+                    <div class="vm-form-grid">
+                        <div class="vm-field">
+                            <label for="name" class="vm-label">Application name <span class="vm-required" aria-hidden="true">*</span></label>
+                            <input type="text" name="name" id="name" class="vm-input" maxlength="120" autocomplete="off" required>
                         </div>
-                        <input
-                            type="hidden"
-                            id="selectedProjectId"
-                            name="project_ids"
-                            value=""
-                        />
-                        <p id="projectRequiredNote" class="mt-2 hidden text-sm text-gray-500">
-                            Create a project first, then add applications to it.
-                        </p>
-                    </div>
-
-                    <div class="mb-4">
-                        <label
-                            for="link"
-                            class="block text-sm font-medium text-gray-700"
-                        >
-                            Git Repository URL:
-                        </label>
-                        <input
-                            type="url"
-                            name="link"
-                            id="link"
-                            class="form-input mt-1 block w-full focus:border-yellow-500 focus:outline-none focus:ring-1 focus:ring-yellow-500"
-                        />
-                    </div>
-                    <div class="mb-4">
-                        <label
-                            id="versioningTypeDropdownLabel"
-                            class="block text-sm font-medium text-gray-700"
-                        >
-                            Versioning Type
-                        </label>
-                        <div class="relative mt-1">
-                            <button
-                                type="button"
-                                id="versioningTypeDropdownButton"
-                                class="relative w-full cursor-default rounded-md border
-                                       border-gray-300 bg-white py-2 pl-3 pr-10 text-left
-                                       shadow-sm focus:border-yellow-500 focus:outline-none
-                                       focus:ring-1 focus:ring-yellow-500 sm:text-sm"
-                                aria-haspopup="listbox"
-                                aria-expanded="false"
-                            >
-                                <span
-                                    class="block truncate"
-                                    id="versioningTypeDropdownSelected"
-                                >
-                                    Semantic Versioning (Major.Minor.Patch)
-                                </span>
-                                <span
-                                    class="pointer-events-none absolute inset-y-0 right-0 flex
-                                           items-center pr-2"
-                                >
-                                    <svg
-                                        class="h-5 w-5 text-gray-400"
-                                        viewBox="0 0 20 20"
-                                        fill="currentColor"
-                                        aria-hidden="true"
-                                    >
-                                        <path
-                                            fill-rule="evenodd"
-                                            d="M5.23 7.21a.75.75
-                                               0 011.06.02L10 10.94l3.71-3.71a.75.75
-                                               0 111.06
-                                               1.06l-4.24
-                                               4.24a.75.75
-                                               0
-                                               01-1.06
-                                               0L5.23
-                                               8.27a.75.75
-                                               0
-                                               01.02-1.06z"
-                                            clip-rule="evenodd"
-                                        />
-                                    </svg>
-                                </span>
-                            </button>
-                            <div
-                                id="versioningTypeDropdownPanel"
-                                class="absolute z-50 mt-1 w-full hidden rounded-md bg-white
-                                       shadow-lg ring-1 ring-black ring-opacity-5
-                                       focus:outline-none"
-                                role="listbox"
-                                aria-labelledby="versioningTypeDropdownLabel"
-                            >
-                                <ul
-                                    id="versioningTypeList"
-                                    class="max-h-48 overflow-auto py-1 text-base sm:text-sm"
-                                >
-                                    <li class="cursor-pointer hover:bg-yellow-100 px-3 py-2 text-sm text-gray-700" data-value="semver" data-label="Semantic Versioning (Major.Minor.Patch)">Semantic Versioning (Major.Minor.Patch)</li>
-                                </ul>
-                            </div>
+                        <div class="vm-field">
+                            <label for="selectedProjectId" class="vm-label">Project <span class="vm-required" aria-hidden="true">*</span></label>
+                            <select id="selectedProjectId" name="project_ids" class="vm-input" required>
+                                <option value="">Select project</option>
+                            </select>
+                            <p id="projectRequiredNote" class="vm-help hidden">Create a project first, then add applications to it.</p>
                         </div>
-                        <input
-                            type="hidden"
-                            name="versioning_type"
-                            id="versioningType"
-                            value="semver"
-                        />
-                    </div>
-                    <div class="mb-4 space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-4">
-                        <label class="flex items-start gap-3 text-sm text-gray-700">
-                            <input
-                                type="checkbox"
-                                id="enablePrerelease"
-                                class="mt-1 h-4 w-4 rounded border-gray-300 text-yellow-500 focus:ring-yellow-500"
-                            />
-                            <span class="min-w-0">
-                                <span class="block font-medium">Pre-release Label</span>
-                                <span class="block text-xs text-gray-500">Adds an identifier like beta, alpha, or nightly after the version.</span>
-                            </span>
-                        </label>
-                        <div id="prereleaseIdentifierGroup" class="hidden pl-7">
-                            <label for="prereleaseIdentifier" class="block text-sm font-medium text-gray-700">Pre-release Label</label>
-                            <input
-                                type="text"
-                                name="prerelease_identifier"
-                                id="prereleaseIdentifier"
-                                class="form-input mt-1 block w-full focus:border-yellow-500 focus:outline-none focus:ring-1 focus:ring-yellow-500"
-                                placeholder="beta"
-                            />
+                        <div class="vm-field">
+                            <label for="link" class="vm-label">Git repository URL</label>
+                            <input type="url" name="link" id="link" class="vm-input" placeholder="https://github.com/team/service" inputmode="url" autocomplete="off" spellcheck="false">
                         </div>
-                        <label class="flex items-start gap-3 text-sm text-gray-700">
-                            <input
-                                type="checkbox"
-                                id="enableBuildNumber"
-                                class="mt-1 h-4 w-4 rounded border-gray-300 text-yellow-500 focus:ring-yellow-500"
-                            />
-                            <span class="min-w-0">
-                                <span class="block font-medium">Build Number</span>
-                                <span class="block text-xs text-gray-500">Adds a fourth numeric segment that increments with each update.</span>
-                            </span>
-                        </label>
+                        <div class="vm-field">
+                            <label for="label" class="vm-label">Label</label>
+                            <input type="text" name="label" id="label" class="vm-input" maxlength="128" placeholder="backend, mobile…">
+                        </div>
                     </div>
-                    <div class="mb-4">
-                        <label
-                            for="initialVersion"
-                            class="block text-sm font-medium text-gray-700"
-                        >
-                            Initial Version
-                        </label>
-                        <input
-                            type="text"
-                            name="initial_version"
-                            id="initialVersion"
-                            class="form-input mt-1 block w-full focus:border-yellow-500 focus:outline-none focus:ring-1 focus:ring-yellow-500"
-                            value="0.0.0"
-                            required
-                        />
-                        <p id="initialVersionHint" class="mt-2 text-xs text-gray-500">
-                            Use numbers as Major.Minor.Patch, for example 32.12.34.
-                        </p>
+                </fieldset>
+                <fieldset class="vm-form-section">
+                    <legend class="vm-form-section-title">Ownership</legend>
+                    <div class="vm-form-grid">
+                        <div class="vm-field">
+                            <label for="ownerUserId" class="vm-label">Owner</label>
+                            <select id="ownerUserId" name="owner_user_id" class="vm-input" disabled>
+                                <option value="">Pick a project first</option>
+                            </select>
+                            <p class="vm-help">Someone who can see the project.</p>
+                        </div>
+                        <div class="vm-field">
+                            <label for="oncallContact" class="vm-label">On call</label>
+                            <input type="text" id="oncallContact" name="oncall_contact" class="vm-input" maxlength="200" placeholder="Email, rota link or channel" autocomplete="off">
+                        </div>
                     </div>
-                    <div class="mb-4">
-                        <label
-                            for="label"
-                            class="block text-sm font-medium text-gray-700"
-                        >
-                            Label
-                        </label>
-                        <input
-                            type="text"
-                            name="label"
-                            id="label"
-                            class="form-input mt-1 block w-full focus:border-yellow-500 focus:outline-none focus:ring-1 focus:ring-yellow-500"
-                        />
+                </fieldset>
+                <fieldset class="vm-form-section">
+                    <legend class="vm-form-section-title">Versioning</legend>
+                    <input type="hidden" name="versioning_type" id="versioningType" value="semver">
+                    <div class="vm-form-grid">
+                        <div class="vm-field">
+                            <label for="initialVersion" class="vm-label">Initial version <span class="vm-required" aria-hidden="true">*</span></label>
+                            <input type="text" name="initial_version" id="initialVersion" class="vm-input vm-mono" value="0.0.0" autocomplete="off" spellcheck="false" required>
+                            <p id="initialVersionHint" class="vm-help">Use numbers as Major.Minor.Patch, for example 32.12.34.</p>
+                        </div>
+                        <div class="vm-field vm-create-switches">
+                            <label class="vm-switch">
+                                <input type="checkbox" id="enablePrerelease">
+                                <span class="vm-switch-track" aria-hidden="true"></span>
+                                <span><span class="vm-switch-title">Pre-release label</span><span class="vm-help">beta, alpha or nightly after the version</span></span>
+                            </label>
+                            <label class="vm-switch">
+                                <input type="checkbox" id="enableBuildNumber">
+                                <span class="vm-switch-track" aria-hidden="true"></span>
+                                <span><span class="vm-switch-title">Build number</span><span class="vm-help">a fourth number that grows with each update</span></span>
+                            </label>
+                        </div>
+                        <div id="prereleaseIdentifierGroup" class="vm-field hidden">
+                            <label for="prereleaseIdentifier" class="vm-label">Label after the version</label>
+                            <input type="text" name="prerelease_identifier" id="prereleaseIdentifier" class="vm-input vm-mono" placeholder="beta" autocomplete="off" spellcheck="false">
+                        </div>
                     </div>
-                </form>
+                </fieldset>
             </div>
-
-            <!-- Modal Footer -->
-            <div class="p-4 border-t border-gray-200 bg-gray-100 text-right rounded-b-lg">
-                <button
-                    type="submit"
-                    form="createForm"
-                    id="myModalCreateButton"
-                    class="btn btn-primary"
-                >
-                    Create
-                </button>
+            <div class="vm-modal-foot">
+                <button type="button" class="vm-btn vm-btn-secondary" onclick="closeModal()">Cancel</button>
+                <button type="submit" id="myModalCreateButton" class="vm-btn vm-btn-primary">Create application</button>
             </div>
-        </div>
-    </div>
+        </form>
+    </dialog>
 </div>
 
-
 <!-- Main JavaScript for this page -->
-<script>
-(function() {
-    let appsData = [];
-    let currentPage = 1;
-    const appsPerPage = 5;
-    let appSortKey = 'id';
-    let appSortDirection = 'asc';
-    const appSortStorageKey = `vermicelli:${window.currentUsername || 'anonymous'}:applications-sort`;
-    const appSortKeys = ['id', 'name', 'release_date'];
-    const versioningOptions = {
-        semver: {
-            label: 'Semantic Versioning (Major.Minor.Patch)',
-            defaultValue: '0.0.0',
-            pattern: /^\d+\.\d+\.\d+$/,
-            hint: 'Use numbers as Major.Minor.Patch, for example 32.12.34.',
-            error: 'Initial version must use Major.Minor.Patch, for example 0.0.0.'
-        },
-        semver_prerelease: {
-            label: 'Semantic Versioning (Major.Minor.Patch)',
-            defaultValue: '0.0.0',
-            pattern: /^\d+\.\d+\.\d+(?:-[A-Za-z][A-Za-z0-9]*)?$/,
-            hint: 'Use Major.Minor.Patch or Major.Minor.Patch-id, for example 32.12.34 or 4.1.2-rc1.',
-            error: 'Initial version must use Major.Minor.Patch or Major.Minor.Patch-id, for example 0.0.0 or 4.1.2-rc1.'
-        },
-        semver_build: {
-            label: 'Semantic Versioning (Major.Minor.Patch)',
-            defaultValue: '0.0.0.0',
-            pattern: /^\d+\.\d+\.\d+\.\d+$/,
-            hint: 'Use numbers as Major.Minor.Patch.Build, for example 32.12.34.154.',
-            error: 'Initial version must use Major.Minor.Patch.Build, for example 0.0.0.0.'
-        },
-        semver_pre_build: {
-            label: 'Semantic Versioning (Major.Minor.Patch)',
-            defaultValue: '0.0.0.0',
-            pattern: /^\d+\.\d+\.\d+\.\d+(?:-[A-Za-z][A-Za-z0-9]*)?$/,
-            hint: 'Use Major.Minor.Patch.Build or Major.Minor.Patch.Build-id, for example 32.12.34.154 or 3.2.1.45-rc1.',
-            error: 'Initial version must use Major.Minor.Patch.Build or Major.Minor.Patch.Build-id, for example 0.0.0.0 or 3.2.1.45-rc1.'
-        }
-    };
-
-    function loadAppSortPreference() {
-        try {
-            const saved = JSON.parse(localStorage.getItem(appSortStorageKey) || '{}');
-            if (appSortKeys.includes(saved.key)) {
-                appSortKey = saved.key;
-            }
-            if (saved.direction === 'asc' || saved.direction === 'desc') {
-                appSortDirection = saved.direction;
-            }
-        } catch (error) {
-            localStorage.removeItem(appSortStorageKey);
-        }
-    }
-
-    function saveAppSortPreference() {
-        localStorage.setItem(appSortStorageKey, JSON.stringify({
-            key: appSortKey,
-            direction: appSortDirection
-        }));
-    }
-
-    loadAppSortPreference();
-
-    // ================== SweetAlert Helpers ==================
-    function getButtonClass(icon, type) {
-        // same logic as your snippet
-        switch (icon) {
-            case 'success':
-                return (type === 'confirm'
-                    ? 'btn btn-success'
-                    : 'btn btn-secondary');
-            case 'error':
-                return (type === 'confirm'
-                    ? 'btn btn-danger'
-                    : 'btn btn-secondary');
-            case 'warning':
-                return (type === 'confirm'
-                    ? 'btn btn-primary'
-                    : 'btn btn-secondary');
-            case 'info':
-            default:
-                return (type === 'confirm'
-                    ? 'btn btn-info'
-                    : 'btn btn-secondary');
-        }
-    }
-
-    function showSwalModal({ title, text, icon, confirmText, cancelText, onConfirm }) {
-        Swal.fire({
-            title: title || '',
-            text: text || '',
-            icon: icon || 'info',
-            showCancelButton: !!cancelText,
-            confirmButtonText: confirmText || 'OK',
-            cancelButtonText: cancelText || 'Cancel',
-            customClass: {
-                popup: 'resource-page-swal bg-white rounded-lg shadow-lg',
-                title: 'text-xl font-bold text-gray-800',
-                content: 'text-gray-700',
-                confirmButton: getButtonClass(icon, 'confirm'),
-                cancelButton: getButtonClass(icon, 'cancel'),
-                actions: 'flex justify-center space-x-4'
-            },
-            buttonsStyling: false,
-            scrollbarPadding: false
-        }).then((result) => {
-            if (result.isConfirmed && typeof onConfirm === 'function') {
-                onConfirm();
-            }
-        });
-    }
-
-    // ============== Load & Display Applications ==============
-    function loadAppsData(searchQuery = '') {
-        $('#appListContainer').html('<div class="flex justify-center items-center py-20"><div class="spinner"></div></div>');
-        $.ajax({
-            url: '/get_applications_data',
-            type: 'GET',
-            data: { search: searchQuery },
-            success: function(data) {
-                appsData = data;
-                currentPage = 1;
-                displayApps(currentPage);
-                updatePaginationControls();
-            },
-            error: function() {
-                $('#appListContainer').html('Error loading applications.');
-            }
-        });
-    }
-
-    function displayApps(page) {
-        let startIndex = (page - 1) * appsPerPage;
-        let endIndex = startIndex + appsPerPage;
-        let appsToShow = sortedAppsData().slice(startIndex, endIndex);
-
-        let appListHtml = `
-            <div class="responsive-table-wrap bg-white shadow-md rounded-lg border border-gray-200 my-6">
-                <table class="responsive-table text-left border-collapse">
-                    <thead>
-                        <tr>
-                            <th class="col-id w-16 py-4 px-6 bg-gray-100 font-bold uppercase text-sm text-gray-600 border-b border-gray-200">
-                                ${appSortHeader('id', 'ID')}
-                            </th>
-                            <th class="py-4 px-6 bg-gray-100 font-bold uppercase text-sm text-gray-600 border-b border-gray-200">
-                                ${appSortHeader('name', 'Name')}
-                            </th>
-                            <th class="hide-sm w-48 whitespace-nowrap py-4 px-6 bg-gray-100 font-bold uppercase text-sm text-gray-600 border-b border-gray-200">
-                                Latest Version
-                            </th>
-                            <th class="hide-sm w-56 whitespace-nowrap py-4 px-5 bg-gray-100 font-bold uppercase text-sm text-gray-600 border-b border-gray-200">
-                                ${appSortHeader('release_date', 'Release Date')}
-                            </th>
-                            <th class="col-access whitespace-nowrap py-4 px-6 bg-gray-100 font-bold uppercase text-sm text-gray-600 border-b border-gray-200">
-                                Access
-                            </th>
-                            <th class="col-actions w-32 py-4 px-6 bg-gray-100 font-bold uppercase text-sm text-gray-600 border-b border-gray-200">
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody>
-        `;
-
-        appsToShow.forEach(function(app) {
-            let appName = app.name || '';
-            let truncatedName = (appName.length > 20)
-                ? appName.substring(0, 20) + '…'
-                : appName;
-
-            let dateStr = app.change_date || 'N/A';
-            let dateTitle = app.change_datetime || dateStr;
-            const accessClass = app.access_code === 'RW'
-                ? 'bg-green-100 text-green-700 border-green-200'
-                : 'bg-gray-100 text-gray-700 border-gray-200';
-            const deleteButton = app.can_edit ? `
-                            <button
-                                class="delete-button table-action-button"
-                                data-id="${app.id}"
-                                aria-label="Delete Application"
-                            >
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke="currentColor"
-                                    class="w-6 h-6"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="m14.74
-                                           9-.346
-                                           9m-4.788
-                                           0L9.26
-                                           9m9.968-3.21c.342.052.682.107
-                                           1.022.166m-1.022-.165L18.16
-                                           19.673a2.25
-                                           2.25
-                                           0
-                                           0
-                                           1-2.244
-                                           2.077H8.084a2.25
-                                           2.25
-                                           0
-                                           0
-                                           1-2.244-2.077L4.772
-                                           5.79m14.456
-                                           0a48.108
-                                           48.108
-                                           0
-                                           0
-                                           0-3.478-.397m-12
-                                           .562c.34-.059.68-.114
-                                           1.022-.165m0
-                                           0a48.11
-                                           48.11
-                                           0
-                                           0
-                                           1
-                                           3.478-.397m7.5
-                                           0v-.916c0-1.18-.91-2.164-2.09-2.201
-                                           a51.964
-                                           51.964
-                                           0
-                                           0
-                                           0-3.32
-                                           0c-1.18.037-2.09
-                                           1.022-2.09
-                                           2.201v.916m7.5
-                                           0a48.667
-                                           48.667
-                                           0
-                                           0
-                                           0-7.5
-                                           0"
-                                    />
-                                </svg>
-                            </button>
-            ` : '<span class="table-action-button invisible"></span>';
-
-            appListHtml += `
-                <tr class="hover:bg-gray-50 cursor-pointer app-row" data-id="${app.id}">
-                    <td class="col-id text-lg text-gray-600 py-4 px-6 border-b border-gray-200">
-                        <span class="inline-block bg-gray-200 text-gray-800 rounded-full px-3 py-1 text-sm font-semibold">
-                            ${app.id}
-                        </span>
-                    </td>
-                    <td class="text-base text-gray-600 py-4 px-6 border-b border-gray-200">
-                        <a
-                            href="#"
-                            class="app-details-link responsive-name-link app-row-name text-gray-800 font-medium hover:text-yellow-700"
-                            data-id="${app.id}"
-                            title="${appName}"
-                        >
-                            ${truncatedName}
-                        </a>
-                    </td>
-                    <td class="hide-sm whitespace-nowrap text-base py-4 px-6 border-b border-gray-200">
-                        <span class="app-row-version text-gray-800 font-medium">${app.version_info || 'N/A'}</span>
-                    </td>
-                    <td class="date-time-text hide-sm whitespace-nowrap text-sm text-gray-600 py-4 px-5 border-b border-gray-200" title="${dateTitle}">
-                        ${dateStr}
-                    </td>
-                    <td class="col-access whitespace-nowrap text-base text-gray-600 py-4 px-6 border-b border-gray-200">
-                        <span class="inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold ${accessClass}">
-                            ${app.access_code || ''}
-                        </span>
-                    </td>
-                    <td class="col-actions text-base text-gray-600 py-4 px-6 border-b border-gray-200">
-                        <div class="table-actions">
-                            <!-- Details Button -->
-                            <button
-                                class="app-details-link table-action-button"
-                                data-id="${app.id}"
-                                aria-label="View Application Details"
-                            >
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-6">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="m21 7.5-2.25-1.313M21 7.5v2.25m0-2.25-2.25 1.313M3 7.5l2.25-1.313M3 7.5l2.25 1.313M3 7.5v2.25m9 3 2.25-1.313M12 12.75l-2.25-1.313M12 12.75V15m0 6.75 2.25-1.313M12 21.75V19.5m0 2.25-2.25-1.313m0-16.875L12 2.25l2.25 1.313M21 14.25v2.25l-2.25 1.313m-13.5 0L3 16.5v-2.25" />
-                                </svg>
-                            </button>
-
-                            ${deleteButton}
-                        </div>
-                    </td>
-                </tr>
-            `;
-        });
-
-        appListHtml += `
-                    </tbody>
-                </table>
-            </div>
-        `;
-
-        $('#appListContainer').html(appListHtml);
-
-        // Re-attach event handlers
-        $('.delete-button').off('click').on('click', function(e) {
-            e.stopPropagation();
-            const appId = $(this).data('id');
-            showSwalModal({
-                title: 'Are you sure?',
-                text: "This will permanently delete the application.",
-                icon: 'warning',
-                confirmText: 'Yes, delete it!',
-                cancelText: 'Cancel',
-                onConfirm: function() {
-                    deleteApplication(appId);
-                }
-            });
-        });
-
-        $('.app-details-link').off('click').on('click', function(e) {
-            e.preventDefault();
-            const appId = $(this).data('id');
-            window.loadPage('application_details', appId);
-        });
-
-        $('#appListContainer .app-row').off('click').on('click', function(e) {
-            if ($(e.target).closest('button, a, input, select, textarea, label').length) return;
-            window.loadPage('application_details', Number($(this).data('id')));
-        });
-
-        $('#appListContainer .app-sort-button').off('click').on('click', function() {
-            const nextSortKey = $(this).data('sort-key');
-            appSortDirection = appSortKey === nextSortKey && appSortDirection === 'asc'
-                ? 'desc'
-                : 'asc';
-            appSortKey = nextSortKey;
-            saveAppSortPreference();
-            currentPage = 1;
-            displayApps(currentPage);
-            updatePaginationControls();
-        });
-    }
-
-    function appSortHeader(key, label) {
-        const active = appSortKey === key;
-        return `
-            <button type="button" class="table-sort-button app-sort-button" data-sort-key="${key}">
-                <span>${label}</span>
-                <span class="table-sort-indicator" aria-hidden="true">${sortIndicatorSvg(active ? appSortDirection : 'neutral')}</span>
-            </button>
-        `;
-    }
-
-    function sortIndicatorSvg(direction) {
-        if (direction === 'asc') {
-            return `
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="table-sort-icon">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 15.75 7.5-7.5 7.5 7.5" />
-                </svg>
-            `;
-        }
-        if (direction === 'desc') {
-            return `
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="table-sort-icon">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
-                </svg>
-            `;
-        }
-        return `
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="table-sort-icon">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 15 12 18.75 15.75 15m-7.5-6L12 5.25 15.75 9" />
-            </svg>
-        `;
-    }
-
-    function sortedAppsData() {
-        const multiplier = appSortDirection === 'asc' ? 1 : -1;
-        return appsData.slice().sort(function(left, right) {
-            let leftValue = '';
-            let rightValue = '';
-
-            if (appSortKey === 'id') {
-                leftValue = Number(left.id) || 0;
-                rightValue = Number(right.id) || 0;
-            } else if (appSortKey === 'name') {
-                leftValue = (left.name || '').toLowerCase();
-                rightValue = (right.name || '').toLowerCase();
-            } else if (appSortKey === 'release_date') {
-                leftValue = left.change_sort || '';
-                rightValue = right.change_sort || '';
-            }
-
-            if (leftValue < rightValue) return -1 * multiplier;
-            if (leftValue > rightValue) return 1 * multiplier;
-            return 0;
-        });
-    }
-
-    function updatePaginationControls() {
-        let totalPages = Math.ceil(appsData.length / appsPerPage);
-        $('#pageNumbers').html('');
-
-        // Show/hide prev
-        if (currentPage === 1) {
-            $('#prevPage').addClass('invisible');
-        } else {
-            $('#prevPage').removeClass('invisible');
-        }
-        // Show/hide next
-        if (currentPage === totalPages || totalPages === 0) {
-            $('#nextPage').addClass('invisible');
-        } else {
-            $('#nextPage').removeClass('invisible');
-        }
-
-        // Prev click
-        $('#prevPage').off('click').on('click', function() {
-            if (currentPage > 1) {
-                currentPage--;
-                displayApps(currentPage);
-                updatePaginationControls();
-            }
-        });
-        // Next click
-        $('#nextPage').off('click').on('click', function() {
-            if (currentPage < totalPages) {
-                currentPage++;
-                displayApps(currentPage);
-                updatePaginationControls();
-            }
-        });
-
-        // Page number logic
-        const maxVisiblePages = 5;
-        let startPage = Math.max(1, currentPage - Math.floor(maxVisiblePages / 2));
-        let endPage = Math.min(totalPages, startPage + maxVisiblePages - 1);
-
-        if (endPage - startPage < maxVisiblePages - 1) {
-            startPage = Math.max(1, endPage - maxVisiblePages + 1);
-        }
-
-        for (let page = startPage; page <= endPage; page++) {
-            $('#pageNumbers').append(`
-                <span
-                    class="cursor-pointer inline-flex items-center justify-center w-8 h-8
-                    ${page === currentPage
-                        ? 'pagination-page-active'
-                        : 'pagination-page-inactive'}
-                    rounded-full"
-                    onclick="goToPage(${page})"
-                >
-                    ${page}
-                </span>
-            `);
-        }
-    }
-
-    function goToPage(page) {
-        currentPage = page;
-        displayApps(page);
-        updatePaginationControls();
-    }
-    window.goToPage = goToPage;
-
-    // DELETE APPLICATION
-    function deleteApplication(appId) {
-        $.ajax({
-            url: `/delete_application/${appId}`,
-            type: 'DELETE',
-            success: function(response) {
-                showSwalModal({
-                    title: 'Deleted!',
-                    text: response.message,
-                    icon: 'success',
-                    confirmText: 'OK',
-                    onConfirm: function() {
-                        loadAppsData();
-                    }
-                });
-            },
-            error: function(xhr) {
-                const error = xhr.responseJSON ? xhr.responseJSON.error : 'Error deleting application';
-                showSwalModal({
-                    title: 'Error!',
-                    text: `Error: ${error}`,
-                    icon: 'error',
-                    confirmText: 'OK'
-                });
-            }
-        });
-    }
-
-    // =============== Open/Close Modal =================
-    window.openModal = function() {
-        syncInitialVersionForType(true);
-        $('#myModal').removeClass('hidden');
-        loadProjectsSingleSelect();
-    };
-    window.closeModal = function() {
-        $('#myModal').addClass('hidden');
-        $('#createForm')[0].reset();
-        syncInitialVersionForType(true);
-        // reset the single select
-        $('#projectDropdownSelected').text('Select Project');
-        $('#selectedProjectId').val('');
-        $('#projectList').empty();
-        $('#projectSearchInput').val('');
-        $('#versioningTypeDropdownPanel').addClass('hidden');
-        $('#versioningTypeDropdownButton').attr('aria-expanded', 'false');
-    };
-
-    function selectedVersioningType() {
-        const prereleaseEnabled = $('#enablePrerelease').is(':checked');
-        const buildEnabled = $('#enableBuildNumber').is(':checked');
-        if (prereleaseEnabled && buildEnabled) return 'semver_pre_build';
-        if (prereleaseEnabled) return 'semver_prerelease';
-        if (buildEnabled) return 'semver_build';
-        return 'semver';
-    }
-
-    function selectedVersioningOption() {
-        const selectedType = selectedVersioningType();
-        return versioningOptions[selectedType] || versioningOptions.semver;
-    }
-
-    function syncInitialVersionForType(forceDefault) {
-        $('#versioningType').val(selectedVersioningType());
-        const option = selectedVersioningOption();
-        $('#versioningTypeDropdownSelected').text(option.label);
-        $('#prereleaseIdentifierGroup').toggleClass('hidden', !$('#enablePrerelease').is(':checked'));
-        if (forceDefault) {
-            $('#initialVersion').val(option.defaultValue);
-        }
-        $('#initialVersionHint').text(option.hint);
-    }
-
-    function setVersioningType(value) {
-        $('#versioningType').val('semver');
-        $('#versioningTypeDropdownPanel').addClass('hidden');
-        $('#versioningTypeDropdownButton').attr('aria-expanded', 'false');
-        syncInitialVersionForType(false);
-    }
-
-    // Close modal if user clicks outside the content
-    $(document).ready(function() {
-        $('#myModal').on('click', function(e) {
-            if (e.target.id === 'myModal') {
-                closeModal();
-            }
-        });
-    });
-
-    // ================== FORM SUBMISSION ==================
-    $(document).ready(function() {
-        // 1) Load data
-        const pendingSearchQuery = sessionStorage.getItem('applicationSearchQuery') || '';
-        if (pendingSearchQuery) {
-            sessionStorage.removeItem('applicationSearchQuery');
-            $('#searchForm').find('input[name="search"]').val(pendingSearchQuery);
-        }
-        loadAppsData(pendingSearchQuery);
-
-        // 2) Search form
-        $('#searchForm').on('submit', function(e) {
-            e.preventDefault();
-            let searchQuery = $(this).find('input[name="search"]').val();
-            loadAppsData(searchQuery);
-        });
-
-        $('#versioningTypeDropdownButton').on('click', function(e) {
-            e.stopPropagation();
-            $('#projectDropdownPanel').addClass('hidden');
-            $('#versioningTypeDropdownPanel').toggleClass('hidden');
-            $(this).attr('aria-expanded', $('#versioningTypeDropdownPanel').hasClass('hidden') ? 'false' : 'true');
-        });
-
-        $('#versioningTypeList').on('click', 'li[data-value]', function() {
-            setVersioningType($(this).data('value'));
-        });
-
-        $('#enablePrerelease, #enableBuildNumber').on('change', function() {
-            syncInitialVersionForType(true);
-        });
-
-        $(document).on('click.versioningTypeSelect', function(event) {
-            const panel = $('#versioningTypeDropdownPanel');
-            if (!panel.is(event.target)
-                && panel.has(event.target).length === 0
-                && !$('#versioningTypeDropdownButton').is(event.target)
-                && $('#versioningTypeDropdownButton').has(event.target).length === 0
-            ) {
-                panel.addClass('hidden');
-                $('#versioningTypeDropdownButton').attr('aria-expanded', 'false');
-            }
-        });
-
-        // 3) Submit create form
-        $('#createForm').submit(function(e) {
-            e.preventDefault();
-
-            // Extra front-end check if user picked a project
-            const projectChoice = $('#selectedProjectId').val().trim();
-            if (!projectChoice) {
-                // If empty, show error message, do not call the API
-                showSwalModal({
-                    title: 'Validation Error',
-                    text: 'Please select a Project before creating the application.',
-                    icon: 'error',
-                    confirmText: 'OK'
-                });
-                return;
-            }
-
-            const versioningType = selectedVersioningType();
-            $('#versioningType').val(versioningType);
-            const versioningOption = selectedVersioningOption();
-            const initialVersion = $('#initialVersion').val().trim();
-            if (!versioningOption.pattern.test(initialVersion)) {
-                showSwalModal({
-                    title: 'Validation Error',
-                    text: versioningOption.error,
-                    icon: 'error',
-                    confirmText: 'OK'
-                });
-                return;
-            }
-            const prereleaseIdentifier = $('#prereleaseIdentifier').val().trim();
-            if ($('#enablePrerelease').is(':checked')
-                && !prereleaseIdentifier
-                && !/-[A-Za-z][A-Za-z0-9]*$/.test(initialVersion)) {
-                showSwalModal({
-                    title: 'Validation Error',
-                    text: 'Pre-release Label is required when Pre-release Label is enabled.',
-                    icon: 'error',
-                    confirmText: 'OK'
-                });
-                return;
-            }
-
-            const formData = {
-                name: $('#name').val().trim(),
-                project_ids: [ projectChoice ], // single pick => array if needed
-                link: $('#link').val().trim(),
-                label: $('#label').val().trim(),
-                versioning_type: versioningType,
-                initial_version: initialVersion,
-                prerelease_identifier: prereleaseIdentifier
-            };
-
-            $.ajax({
-                url: '/create_application',
-                type: 'POST',
-                contentType: 'application/json',
-                data: JSON.stringify(formData),
-                success: function(response) {
-                    if (response.error) {
-                        showSwalModal({
-                            title: 'Error!',
-                            text: response.error,
-                            icon: 'error',
-                            confirmText: 'OK'
-                        });
-                    } else {
-                        showSwalModal({
-                            title: 'Created!',
-                            text: response.message,
-                            icon: 'success',
-                            confirmText: 'OK',
-                            onConfirm: function() {
-                                closeModal();
-                                loadAppsData();
-                            }
-                        });
-                    }
-                },
-                error: function(xhr) {
-                    const error = xhr.responseJSON ? xhr.responseJSON.error : 'Error creating application';
-                    showSwalModal({
-                        title: 'Error!',
-                        text: `Error: ${error}`,
-                        icon: 'error',
-                        confirmText: 'OK'
-                    });
-                }
-            });
-        });
-    });
-
-    // ========== LOAD & FILTER PROJECTS (SINGLE SELECT) ==========
-    function loadProjectsSingleSelect() {
-        $.ajax({
-            url: '/get_projects?access=read_write',
-            type: 'GET',
-            success: function(allProjects) {
-                const projectList = $('#projectList');
-                projectList.empty();
-                $('#projectRequiredNote').toggleClass('hidden', allProjects.length > 0);
-                $('#projectDropdownButton')
-                    .prop('disabled', allProjects.length === 0)
-                    .toggleClass('cursor-not-allowed opacity-60', allProjects.length === 0);
-
-                if (!allProjects.length) {
-                    projectList.append(`
-                        <li class="px-3 py-2 text-sm text-gray-500">
-                            Create a project first, then add applications to it.
-                        </li>
-                    `);
-                    return;
-                }
-
-                // Populate single-select items
-                allProjects.forEach(proj => {
-                    projectList.append(`
-                        <li
-                            class="cursor-pointer hover:bg-yellow-100 px-3 py-2 text-sm text-gray-700"
-                            data-id="${proj.id}"
-                            data-name="${proj.name}"
-                        >
-                            <span class="truncate">${proj.name}</span>
-                        </li>
-                    `);
-                });
-
-                // Toggle the dropdown on button click
-                $('#projectDropdownButton')
-                  .off('click')
-                  .on('click', function(e) {
-                      e.stopPropagation();
-                      $('#versioningTypeDropdownPanel').addClass('hidden');
-                      $('#versioningTypeDropdownButton').attr('aria-expanded', 'false');
-                      $('#projectDropdownPanel').toggleClass('hidden');
-                  });
-
-                // Close if user clicks away
-                $(document).off('click.projectSelect').on('click.projectSelect', function(event) {
-                    const panel = $('#projectDropdownPanel');
-                    if (!panel.is(event.target)
-                        && panel.has(event.target).length === 0
-                        && !$('#projectDropdownButton').is(event.target)
-                        && $('#projectDropdownButton').has(event.target).length === 0
-                    ) {
-                        panel.addClass('hidden');
-                    }
-                });
-
-                // On <li> click => set selection
-                $('#projectList li')
-                  .off('click')
-                  .on('click', function() {
-                      const pid = $(this).data('id');
-                      const pname = $(this).data('name');
-                      $('#projectDropdownPanel').addClass('hidden');
-                      $('#projectDropdownSelected').text(pname);
-                      $('#selectedProjectId').val(pid);
-                  });
-
-                // Filter logic
-                $('#projectSearchInput')
-                  .off('input')
-                  .on('input', function() {
-                      const term = $(this).val().toLowerCase();
-                      $('#projectList li').each(function() {
-                          const name = $(this).data('name').toLowerCase();
-                          $(this).toggle(name.includes(term));
-                      });
-                  });
-            },
-            error: function(xhr) {
-                console.error('Error loading projects: ' + xhr.responseText);
-            }
-        });
-    }
-})();
-</script>
+<script src="{{ url_for('static', filename='js/pages/applications.js') }}"></script>

@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ project.name }} status · Vermicelli{% endblock %}
+{% block tailwind %}{% endblock %}
+
+{% block head %}
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/status.css') }}">
+{% endblock %}
+
+{% block body %}
+<main class="vm-status-page">
+    <header class="vm-sp-head">
+        <div class="vm-sp-brand">
+            <img src="{{ url_for('static', filename='public/logo-vermicelli-128.png') }}" alt="" aria-hidden="true">
+            <span>Status</span>
+        </div>
+        <h1 data-i18n-skip>{{ project.name }}</h1>
+        {% set any_deployment = applications | selectattr('deployments') | list %}
+        {% if not any_deployment %}
+            <p class="vm-sp-overall is-none">No environments are monitored yet</p>
+        {% elif overall == 'outage' %}
+            <p class="vm-sp-overall is-outage"><i aria-hidden="true"></i>Some environments are down</p>
+        {% else %}
+            <p class="vm-sp-overall is-ok"><i aria-hidden="true"></i>All environments are up</p>
+        {% endif %}
+    </header>
+
+    {% for app in applications %}
+    <section class="vm-sp-app" aria-labelledby="sp-app-{{ loop.index }}">
+        <div class="vm-sp-app-head">
+            <h2 id="sp-app-{{ loop.index }}" data-i18n-skip>{{ app.name }}</h2>
+            {% if app.latest %}
+                <span class="vm-sp-latest">Latest <b data-i18n-skip>{{ app.latest }}</b>{% if app.released %} · {{ app.released }}{% endif %}</span>
+            {% else %}
+                <span class="vm-sp-latest">No releases yet</span>
+            {% endif %}
+        </div>
+        {% if app.deployments %}
+        <ul class="vm-sp-deps">
+            {% for dep in app.deployments %}
+            <li class="vm-sp-dep is-{{ dep.state }}">
+                <div class="vm-sp-dep-name">
+                    <i aria-hidden="true"></i>
+                    <span>{{ dep.type_label }}</span>
+                    {% if dep.name and dep.name | lower != dep.type_label | lower %}<small data-i18n-skip>{{ dep.name }}</small>{% endif %}
+                </div>
+                <div class="vm-sp-dep-version">
+                    {% if dep.version %}<code data-i18n-skip>{{ dep.version }}</code>{% else %}<span class="vm-sp-muted">No version</span>{% endif %}
+                    <span class="vm-sp-state">{{ {'current': 'Latest', 'behind': 'Behind latest', 'down': 'Down', 'unknown': 'No version', 'unchecked': 'Not checked'}[dep.state] }}</span>
+                </div>
+                {% if dep.uptime and dep.uptime.checks %}
+                <div class="vm-sp-uptime" role="img" aria-label="Uptime {{ '%.2f' | format(dep.uptime.percent) }}% over {{ dep.uptime.days }} days">
+                    <span class="vm-uptime-bar" aria-hidden="true">{% for cell in dep.uptime.cells %}<i class="vm-uptime-{{ cell.state }}" title="{{ cell.date }}"></i>{% endfor %}</span>
+                    <span class="vm-sp-percent">{{ '%.2f' | format(dep.uptime.percent) }}%</span>
+                </div>
+                {% else %}
+                <div class="vm-sp-uptime vm-sp-muted">No check history yet</div>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="vm-sp-muted vm-sp-none">No environments monitored.</p>
+        {% endif %}
+    </section>
+    {% else %}
+    <div class="vm-sp-empty">
+        <img src="{{ url_for('static', filename='art/plate-light.webp') }}" alt="" width="180" height="120">
+        <p class="vm-sp-muted">This project has no applications yet.</p>
+    </div>
+    {% endfor %}
+
+    <footer class="vm-sp-foot">
+        <span>Uptime covers the last 30 days of health checks.</span>
+        <span>Updated {{ generated }} · Powered by Vermicelli</span>
+    </footer>
+</main>
+{% endblock %}

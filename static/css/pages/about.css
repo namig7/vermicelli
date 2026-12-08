@@ -1,0 +1,98 @@
+/* About: hero, the release flow, four feature groups, SemVer, install and CI. */
+.vm-about { display: flex; flex-direction: column; gap: var(--space-8, 32px); padding-block: 0 var(--space-6, 24px); }
+.vm-about-h2 { margin: 0 0 var(--space-2); color: var(--ink); font: 600 20px/28px var(--font-sans); }
+.vm-about-lead { margin: 0 0 var(--space-4); max-width: 52rem; color: var(--ink-body); font-size: 15px; line-height: 1.55; }
+.vm-about-lead a, .vm-about-meta a, .vm-about-more a { color: var(--brand-ink); }
+.vm-about-lead code { font-family: var(--font-mono); font-size: 13px; padding: 1px 5px; border-radius: var(--radius-sm); background: var(--surface-muted); color: var(--ink); }
+[data-vm-icon] { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+[data-vm-icon] svg { width: 16px; height: 16px; }
+
+/* Hero */
+.vm-about-hero { display: flex; gap: var(--space-6, 24px); align-items: flex-start; padding: var(--space-6, 24px); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface) url("../../public/waves-light.svg") no-repeat right -40px bottom -30px / 520px auto; }
+html[data-theme="dark"] .vm-about-hero { background-image: url("../../public/waves-dark.svg"); }
+.vm-about-logo { width: 88px; height: 88px; flex: 0 0 88px; }
+.vm-about-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+.vm-about-hero h1 { margin: 0; color: var(--ink); font: 700 32px/40px var(--font-sans); }
+html:not(#vm-a):not(#vm-b) .vm-about-version-chip { padding: 2px 10px; border: 1px solid var(--brand); border-radius: 99px; background: var(--brand-soft); color: var(--brand-ink); font: 600 13px/20px var(--font-mono); cursor: pointer; min-height: 0; height: auto; box-shadow: none; }
+html:not(#vm-a):not(#vm-b) .vm-about-version-chip:hover { background: var(--brand); color: var(--on-brand); }
+.vm-about-hero p { margin: var(--space-2) 0 0; max-width: 44rem; color: var(--ink-body); font-size: 15px; line-height: 1.6; }
+.vm-about-hero p.vm-about-tagline { margin-top: var(--space-1); color: var(--ink); font: 500 18px/26px var(--font-sans); }
+.vm-about-links { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
+.vm-about-links .vm-btn { gap: var(--space-2); }
+.vm-about-hero p.vm-about-meta { margin-top: var(--space-3); color: var(--ink-muted); font-size: 13px; }
+
+/* The release flow: five steps joined by a strand */
+.vm-about-flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; counter-reset: flow; }
+.vm-about-flow li { position: relative; display: grid; gap: 4px; justify-items: start; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.vm-about-flow li + li::before { content: ""; position: absolute; left: calc(-1 * var(--space-3) - 1px); top: 30px; width: calc(var(--space-3) + 2px); height: 6px; background: var(--vm-wave) repeat-x 0 0 / 12px 6px; }
+.vm-about-flow [data-vm-icon] { width: 32px; height: 32px; margin-bottom: var(--space-1); border-radius: var(--radius-md); background: var(--brand-soft); color: var(--brand-ink); }
+.vm-about-flow b { color: var(--ink); font-size: 15px; }
+.vm-about-flow small { color: var(--ink-muted); font-size: 13px; line-height: 1.45; }
+
+/* Four feature groups */
+.vm-about-pillars { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.vm-about-pillar { padding: var(--space-5, 20px); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.vm-about-pillar h3 { display: flex; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-3); padding-bottom: calc(var(--space-3) + 6px); color: var(--ink); font: 600 16px/24px var(--font-sans); background: var(--vm-wave) repeat-x 0 100% / 24px 6px; }
+.vm-about-pillar-icon { width: 34px; height: 34px; border-radius: var(--radius-md); background: var(--brand-soft); color: var(--brand-ink); }
+.vm-about-pillar ul { display: grid; gap: var(--space-2); margin: 0; padding-left: 1.1rem; list-style: disc; color: var(--ink-body); font-size: 14px; line-height: 1.5; }
+.vm-about-pillar li::marker { color: var(--brand); }
+
+/* SemVer */
+.vm-about-semver { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4) var(--space-8, 32px); align-items: center; padding: var(--space-6, 24px); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.vm-about-semver .vm-about-lead { margin-bottom: 0; }
+.vm-about-version { grid-row: span 2; display: flex; align-items: baseline; font: 700 56px/1 var(--font-mono); }
+.vm-about-part { padding: 4px 10px; border-radius: var(--radius-md); }
+.vm-about-dot { color: var(--ink-muted); padding: 0 2px; }
+.vm-about-version .vm-about-major { background: var(--danger-soft); color: var(--danger); }
+.vm-about-version .vm-about-minor { background: var(--brand-soft); color: var(--brand-ink); }
+.vm-about-version .vm-about-patch { background: var(--success-soft); color: var(--success); }
+.vm-about-parts { display: grid; gap: var(--space-2); margin: 0; }
+.vm-about-parts > div { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--space-3); align-items: baseline; padding-left: var(--space-3); border-left: 3px solid var(--line); }
+.vm-about-parts > .vm-about-major { border-left-color: var(--danger); }
+.vm-about-parts > .vm-about-minor { border-left-color: var(--brand); }
+.vm-about-parts > .vm-about-patch { border-left-color: var(--success); }
+.vm-about-parts dt { color: var(--ink); font-weight: 600; font-size: 14px; }
+.vm-about-parts dd { margin: 0; color: var(--ink-body); font-size: 14px; }
+.vm-about-parts code, .vm-about-note code { font-family: var(--font-mono); font-size: 13px; color: var(--ink); white-space: nowrap; }
+.vm-about-note { grid-column: 1 / -1; margin: 0; color: var(--ink-muted); font-size: 13px; }
+.vm-about-note code { margin-left: var(--space-2); padding: 1px 6px; border-radius: var(--radius-sm); background: var(--surface-muted); }
+
+/* Install and CI */
+.vm-about-install { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: var(--space-4); }
+.vm-about-install .vm-tabs { margin-bottom: var(--space-4); }
+.vm-about-install-panel > p { margin: 0 0 var(--space-3); color: var(--ink-body); font-size: 14px; }
+.vm-about-code { position: relative; min-width: 0; }
+.vm-about-code pre { margin: 0; padding: var(--space-4); padding-right: 5.5rem; overflow-x: auto; border-radius: var(--radius-md); background: #1f2326; color: #e8eaeb; font: 13px/1.6 var(--font-mono); white-space: pre; scrollbar-color: rgba(255, 255, 255, .25) transparent; }
+html[data-theme="dark"] .vm-about-code pre { background: #15181a; box-shadow: inset 0 0 0 1px var(--line); }
+.vm-about-copy { position: absolute; top: var(--space-2); right: var(--space-2); }
+html:not(#vm-a):not(#vm-b) .vm-about-copy { background: #2b3034 !important; color: #e8eaeb !important; border-color: rgba(255, 255, 255, .16) !important; }
+html:not(#vm-a):not(#vm-b) .vm-about-copy:hover { background: #3a4045 !important; }
+.vm-about-ci-grid { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: var(--space-6, 24px); align-items: start; }
+.vm-about-ci-list { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; color: var(--ink-body); font-size: 14px; line-height: 1.5; }
+.vm-about-ci-list li { display: flex; gap: var(--space-3); align-items: flex-start; }
+.vm-about-ci-list [data-vm-icon] { width: 28px; height: 28px; border-radius: var(--radius-md); background: var(--brand-soft); color: var(--brand-ink); }
+
+/* Get started */
+.vm-about-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-4); margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.vm-about-steps li { position: relative; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-4) var(--space-4) var(--space-4) 3.25rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); counter-increment: step; }
+.vm-about-steps li::before { content: counter(step); position: absolute; left: var(--space-4); top: var(--space-4); display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; border-radius: 50%; background: var(--brand); color: var(--on-brand); font: 600 13px/1 var(--font-sans); }
+.vm-about-steps b { color: var(--ink); font-size: 14px; }
+.vm-about-steps span { color: var(--ink-body); font-size: 14px; line-height: 21px; }
+.vm-about-more { margin: var(--space-4) 0 0; color: var(--ink-muted); font-size: 14px; }
+
+@media (max-width: 1000px) {
+    .vm-about-flow { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+    .vm-about-flow li + li::before { display: none; }
+    .vm-about-ci-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+    .vm-about-hero { flex-direction: column; background-size: 360px auto; }
+    .vm-about-pillars { grid-template-columns: minmax(0, 1fr); }
+    .vm-about-semver { grid-template-columns: minmax(0, 1fr); }
+    .vm-about-version { grid-row: auto; font-size: 40px; }
+}
+.vm-about-flow li { align-content: start; }
+/* Code blocks: a small title bar holds the copy button, so it never covers the code. */
+.vm-about-code pre { padding: 48px var(--space-4) var(--space-4); }
+.vm-about-code::before { content: "shell"; position: absolute; top: 14px; left: var(--space-4); color: #9aa3a8; font: 500 12px/1 var(--font-mono); pointer-events: none; }
+.vm-about-code::after { content: ""; position: absolute; top: 40px; left: 0; right: 0; height: 1px; background: rgba(255, 255, 255, .08); pointer-events: none; }

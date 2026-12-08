@@ -1,33 +1,66 @@
-# System directories/files
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
+# The image needs only the app: main.py, core.py, blueprints/, migrations/, alembic.ini,
+# templates/, static/, scripts/ and requirements.txt. Everything below stays out of it.
 
-# Local virtual environments
+# Git, CI and tooling
+.git
+.gitignore
+.github
+.claude
+.dockerignore
+
+# Python caches and virtual environments
+__pycache__/
+**/__pycache__/
+*.py[cod]
 venv/
 env/
 .venv/
-.env
-
-# Various local/cache files
-*.db
-*.sqlite3
 .cache
 .pytest_cache
+**/.pytest_cache
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
 
-# System files
-.DS_Store
+# Secrets and local configuration: pass them at run time (-e, --env-file, a Secret)
+.env
+.env.*
+*.env
+*.pem
+*.key
 
-# Git
-.git
-.gitignore
+# Runtime state and data: sessions, instance folder, databases, logs, backups
+flask_session/
+instance/
+data/
+deploy/data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+cookies.txt
+*.vmbak
+*.backup
+*.bak
 
-# Docker
+# Not needed to run the app
+tests/
+site/
+_site/
+deploy/
 Dockerfile
 docker-compose.yaml
+CHANGELOG.md
+node_modules/
 
-# IDE
-*.iml
+# Editors and OS files
 .idea/
 .vscode/
+*.iml
+*.swp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,513 @@
+/* Shared layout for the applications, projects, application details and system settings pages. */
+.resource-page {
+    --resource-accent: var(--brand);
+    --resource-accent-soft: var(--brand-soft);
+    --resource-accent-hover: var(--brand-soft-hover);
+    --resource-accent-text: var(--brand-ink);
+    --resource-border: var(--line);
+    --resource-text: var(--ink-body);
+    --resource-muted: var(--ink-muted);
+    --resource-surface: var(--surface);
+    --resource-subtle: var(--surface-muted);
+}
+
+.resource-page .page-toolbar {
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1.5rem !important;
+}
+
+.resource-page .page-toolbar nav {
+    flex-wrap: wrap;
+    gap: 1.5rem;
+}
+
+.resource-page .page-toolbar nav > *,
+.resource-page .toolbar-actions > * {
+    margin-left: 0 !important;
+}
+
+.resource-page .toolbar-actions {
+    min-width: 0;
+    gap: 0.75rem;
+}
+
+.resource-page .toolbar-search {
+    min-width: 12rem;
+}
+
+.resource-page .tab-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-weight: 600;
+    transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+.resource-page .tab-link svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: 0 0 auto;
+}
+
+.resource-page .tab-link.active,
+.resource-page .tab-link:hover {
+    background-color: var(--resource-accent-soft);
+    color: var(--resource-accent-text);
+}
+
+.resource-page .btn,
+.resource-page-swal .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    white-space: nowrap;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.resource-page .btn.hidden,
+.resource-page .hidden {
+    display: none !important;
+}
+
+.resource-page .btn:focus,
+.resource-page-swal .btn:focus {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35);
+}
+
+.resource-page .btn-primary,
+.resource-page-swal .btn-primary {
+    background-color: var(--resource-accent-soft);
+    color: var(--resource-accent-text);
+    box-shadow: 0 1px 2px rgba(180, 83, 9, 0.12);
+}
+
+.resource-page .btn-primary:hover,
+.resource-page-swal .btn-primary:hover {
+    background-color: var(--resource-accent-hover);
+    color: var(--brand-ink);
+}
+
+.resource-page .btn-primary svg,
+.resource-page-swal .btn-primary svg {
+    color: currentColor !important;
+}
+
+.resource-page .btn .size-6,
+.resource-page-swal .btn .size-6,
+.resource-page .project-inline-icon-button .size-6,
+.resource-page .inline-icon-button .size-6,
+.resource-page .table-action-button .size-6,
+.resource-page .edit-detail-field .size-6,
+.resource-page .edit-project-access .size-6,
+.resource-page .edit-application-access .size-6 {
+    width: 1rem;
+    height: 1rem;
+    flex: 0 0 1rem;
+}
+
+.resource-page .btn-secondary,
+.resource-page-swal .btn-secondary {
+    border: 1px solid var(--resource-border);
+    background-color: var(--resource-surface);
+    color: var(--ink-body);
+}
+
+.resource-page .btn-secondary:hover,
+.resource-page-swal .btn-secondary:hover {
+    background-color: var(--resource-subtle);
+    color: var(--ink);
+}
+
+.resource-page .btn-danger,
+.resource-page-swal .btn-danger {
+    background-color: var(--danger-soft);
+    color: var(--danger);
+}
+
+.resource-page .btn-danger:hover,
+.resource-page-swal .btn-danger:hover {
+    background-color: color-mix(in srgb, var(--danger) 16%, var(--danger-soft));
+    color: var(--danger);
+}
+
+.resource-page .btn-success,
+.resource-page-swal .btn-success {
+    background-color: var(--success-soft);
+    color: var(--success);
+}
+
+.resource-page .btn-success:hover,
+.resource-page-swal .btn-success:hover {
+    background-color: color-mix(in srgb, var(--success) 16%, var(--success-soft));
+    color: var(--success);
+}
+
+.resource-page .btn-info,
+.resource-page-swal .btn-info {
+    background-color: var(--info-soft);
+    color: var(--info);
+}
+
+.resource-page .btn-info:hover,
+.resource-page-swal .btn-info:hover {
+    background-color: color-mix(in srgb, var(--info) 16%, var(--info-soft));
+    color: var(--info);
+}
+
+.resource-page .primary-action {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.resource-page .primary-action svg {
+    flex-shrink: 0;
+}
+
+.resource-page .responsive-table-wrap {
+    overflow: hidden;
+    border-radius: 0.75rem;
+    margin-top: 1.25rem !important;
+    margin-bottom: 1.25rem !important;
+}
+
+.resource-page .responsive-table {
+    table-layout: fixed;
+    width: 100%;
+}
+
+.resource-page .responsive-table th,
+.resource-page .responsive-table td {
+    vertical-align: middle;
+    line-height: 1.35;
+}
+
+.resource-page .responsive-table th:not(.col-id):not(.col-access):not(.col-actions),
+.resource-page .responsive-table td:not(.col-id):not(.col-access):not(.col-actions) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.resource-page .responsive-table .col-id,
+.resource-page .responsive-table .col-access,
+.resource-page .responsive-table .col-actions {
+    white-space: nowrap;
+}
+
+.resource-page .responsive-table .col-access {
+    width: 5.75rem;
+    text-align: center;
+}
+
+.resource-page .date-time-text,
+.resource-page time {
+    font-family: "Outfit", sans-serif !important;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+}
+
+.resource-page .responsive-table .col-access,
+.resource-page .responsive-table .col-actions {
+    padding-left: 0.75rem !important;
+    padding-right: 0.75rem !important;
+}
+
+.resource-page .table-sort-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    transition: color 0.2s ease;
+}
+
+.resource-page .table-sort-button:hover {
+    color: var(--resource-accent-text);
+}
+
+.resource-page .table-sort-indicator {
+    display: inline-flex;
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: 0 0 1.25rem;
+    align-items: center;
+    justify-content: center;
+    color: var(--resource-muted);
+}
+
+.resource-page .table-sort-icon {
+    width: 1.15rem;
+    height: 1.15rem;
+    flex: 0 0 1.15rem;
+}
+
+.resource-page .responsive-name-link {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.resource-page .table-actions {
+    display: grid;
+    grid-template-columns: repeat(2, 2.25rem);
+    align-items: center;
+    gap: 0.35rem;
+    justify-content: center;
+}
+
+.resource-page .table-action-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 9999px;
+    flex: 0 0 auto;
+    color: var(--resource-muted);
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.resource-page .table-action-button:hover {
+    background-color: var(--resource-accent-soft);
+    color: var(--resource-accent-text);
+}
+
+.resource-page .table-action-button.delete-button:hover {
+    background-color: var(--danger-soft);
+    color: var(--danger);
+}
+
+.resource-page .table-action-button svg {
+    flex-shrink: 0;
+}
+
+.resource-page #paginationControls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+.resource-page #pageNumbers {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.resource-page .form-control,
+.resource-page .form-input{
+    width: 100%;
+    border: 1px solid var(--line-strong);
+    border-radius: 0.375rem;
+    background-color: var(--resource-surface);
+    color: var(--resource-text);
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    box-shadow: 0 1px 2px rgba(17, 24, 39, 0.05);
+}
+
+.resource-page input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),
+.resource-page textarea,
+.resource-page select {
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+.resource-page .form-control:focus,
+.resource-page .form-input:focus{
+    border-color: var(--resource-accent);
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22);
+}
+
+@media (max-width: 768px) {
+    .resource-page .page-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .resource-page .page-toolbar nav,
+    .resource-page .toolbar-actions,
+    .resource-page .toolbar-search {
+        width: 100%;
+    }
+
+    .resource-page .toolbar-actions {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 0.75rem;
+    }
+
+    .resource-page #paginationControls {
+        gap: 0.75rem;
+    }
+
+    .resource-page #pageNumbers {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+
+    .resource-page .responsive-table .hide-sm {
+        display: none !important;
+    }
+}
+
+@media (max-width: 640px) {
+    .resource-page .toolbar-actions {
+        grid-template-columns: 1fr;
+        row-gap: 0.75rem;
+    }
+
+    .resource-page .primary-action {
+        justify-content: center;
+        width: 100%;
+    }
+
+    .resource-page .responsive-table th,
+    .resource-page .responsive-table td {
+        padding-left: 0.75rem !important;
+        padding-right: 0.75rem !important;
+        font-size: 0.875rem !important;
+    }
+
+    .resource-page .responsive-table .col-id {
+        width: 4rem !important;
+    }
+
+    .resource-page .responsive-table .col-access {
+        width: 4.75rem !important;
+    }
+
+    .resource-page .responsive-table .col-actions {
+        width: 5.5rem !important;
+    }
+}
+
+@media (max-width: 420px) {
+    .resource-page .tab-link {
+        padding-left: 0.75rem;
+        padding-right: 0.75rem;
+    }
+}
+
+html[data-theme="dark"] .resource-page .bg-white,
+html[data-theme="dark"] .resource-page-swal.bg-white {
+    background-color: var(--surface) !important;
+}
+
+html[data-theme="dark"] .resource-page .bg-gray-50,
+html[data-theme="dark"] .resource-page .hover\:bg-gray-50:hover {
+    background-color: var(--canvas) !important;
+}
+
+html[data-theme="dark"] .resource-page .bg-gray-100,
+html[data-theme="dark"] .resource-page .hover\:bg-gray-100:hover {
+    background-color: var(--surface-muted) !important;
+}
+
+html[data-theme="dark"] .resource-page .bg-gray-200,
+html[data-theme="dark"] .resource-page .hover\:bg-gray-200:hover {
+    background-color: var(--surface-muted) !important;
+}
+
+html[data-theme="dark"] .resource-page .border-gray-200,
+html[data-theme="dark"] .resource-page .border-gray-300 {
+    border-color: var(--line-strong) !important;
+}
+
+html[data-theme="dark"] .resource-page .text-gray-900,
+html[data-theme="dark"] .resource-page .text-gray-800,
+html[data-theme="dark"] .resource-page .text-gray-700,
+html[data-theme="dark"] .resource-page .text-gray-600,
+html[data-theme="dark"] .resource-page .text-gray-500,
+html[data-theme="dark"] .resource-page .hover\:text-gray-900:hover,
+html[data-theme="dark"] .resource-page .hover\:text-gray-600:hover,
+html[data-theme="dark"] .resource-page .text-black,
+html[data-theme="dark"] .resource-page-swal .text-gray-800,
+html[data-theme="dark"] .resource-page-swal .text-gray-700 {
+    color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .resource-page .text-gray-400 {
+    color: var(--ink-body) !important;
+}
+
+html[data-theme="dark"] .resource-page input,
+html[data-theme="dark"] .resource-page textarea,
+html[data-theme="dark"] .resource-page select,
+html[data-theme="dark"] .resource-page button[aria-haspopup="listbox"],
+html[data-theme="dark"] .resource-page .form-input{
+    background-color: var(--canvas) !important;
+    border-color: var(--line-strong) !important;
+    color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .resource-page input::placeholder,
+html[data-theme="dark"] .resource-page textarea::placeholder {
+    color: var(--ink-muted) !important;
+}
+
+    html[data-theme="dark"] .resource-page .shadow-md,
+html[data-theme="dark"] .resource-page .shadow-lg,
+html[data-theme="dark"] .resource-page-swal.shadow-lg {
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 4px 6px -4px rgba(0, 0, 0, 0.45) !important;
+}
+
+html[data-theme="dark"] .resource-page .table-action-button:hover {
+    background-color: var(--surface-muted);
+    color: #f6ead0;
+}
+
+html[data-theme="dark"] .resource-page .table-action-button.delete-button:hover {
+    background-color: var(--danger-soft);
+    color: #fee2e2;
+}
+
+html[data-theme="dark"] .resource-page .tab-link.active {
+    background-color: var(--resource-accent);
+    color: var(--on-brand);
+}
+
+html[data-theme="dark"] .resource-page .btn-primary,
+html[data-theme="dark"] .resource-page-swal .btn-primary {
+    background-color: var(--resource-accent);
+    color: var(--on-brand);
+}
+
+html[data-theme="dark"] .resource-page .btn-primary:hover,
+html[data-theme="dark"] .resource-page-swal .btn-primary:hover {
+    background-color: var(--brand-hover);
+    color: var(--on-brand);
+}
+
+html[data-theme="dark"] .resource-page .btn-secondary,
+html[data-theme="dark"] .resource-page-swal .btn-secondary {
+    background-color: var(--canvas);
+    border-color: var(--line-strong);
+    color: var(--ink);
+}
+
+html[data-theme="dark"] .resource-page .btn-secondary:hover,
+html[data-theme="dark"] .resource-page-swal .btn-secondary:hover {
+    background-color: var(--surface-muted);
+    color: var(--ink);
+}

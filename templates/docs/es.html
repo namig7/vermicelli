@@ -1,0 +1,296 @@
+{% from 'docs/_macros.html' import shot, note, code %}
+
+<section id="doc-intro" data-group="Lo básico">
+    <h2>Qué es Vermicelli</h2>
+    <p class="vm-guide-lead">Vermicelli es un centro de control de versiones autoalojado. Numera cada versión de cada aplicación, comprueba qué versión ejecuta realmente cada entorno y si está sana, y registra quién cambió qué.</p>
+    <p>Responde a las preguntas que un equipo se hace cada día: <em>¿Qué hemos publicado? ¿Qué corre ahora en producción? ¿Está sano? ¿Quién cambió esto y cuándo?</em></p>
+    <h3>Las ideas principales</h3>
+    <div class="vm-guide-cards">
+        <div class="vm-guide-card"><b>Aplicación</b>Algo que se despliega (un servicio, una app, un sitio) con su propio historial de versiones.</div>
+        <div class="vm-guide-card"><b>Versión</b>Una publicación, como <code>2.3.0</code>, con notas, autor, fecha y un commit opcional.</div>
+        <div class="vm-guide-card"><b>Proyecto</b>Un grupo de aplicaciones. El acceso dado en un proyecto cubre todas sus aplicaciones.</div>
+        <div class="vm-guide-card"><b>Incremento</b>Una clave API con nombre que permite a un pipeline de CI publicar nuevas versiones de una aplicación.</div>
+        <div class="vm-guide-card"><b>Despliegue</b>Un lugar donde corre una aplicación. Vermicelli lee su versión y comprueba su salud.</div>
+        <div class="vm-guide-card"><b>Entorno</b>El tipo de despliegue: Development, Testing, Staging o Production (y Other).</div>
+    </div>
+    <h3>Iniciar sesión</h3>
+    <p>Abre Vermicelli e inicia sesión con tu usuario y contraseña. Si un administrador lo permite, <strong>Crear una cuenta</strong> bajo el formulario te deja registrarte; una cuenta nueva no ve nada hasta que alguien comparte con ella un proyecto o una aplicación. Los enlaces bajo el formulario cambian el idioma.</p>
+    {{ shot('login', 'La página de inicio de sesión.') }}
+</section>
+
+<section id="doc-setup">
+    <h2>Instalación y primer arranque</h2>
+    <p>Vermicelli es una aplicación web con SQLite o PostgreSQL. La página <a href="/about" data-page="about">Acerca de</a> tiene comandos listos para copiar para Docker, Docker Compose, Kubernetes y Python con systemd; el repositorio tiene los archivos correspondientes en <code>deploy/</code>. Define siempre un <code>SECRET_KEY</code> largo y aleatorio y pon HTTPS delante.</p>
+    <p>La primera visita a una instalación nueva abre un asistente breve. Solo se ejecuta una vez: en cuanto existe un administrador, todos inician sesión con normalidad.</p>
+    <ol class="vm-guide-steps">
+        <li><strong>Elige un idioma</strong> para el asistente, la página de inicio de sesión y las cuentas nuevas.</li>
+        <li><strong>Empezar de cero o restaurar.</strong> Elige <strong>Iniciar configuración inicial</strong> para una instalación vacía, o <strong>Restaurar desde copia</strong> para traer aquí un Vermicelli existente.</li>
+        <li><strong>Elegir la base de datos.</strong> SQLite guarda todo en un archivo y no necesita nada más; PostgreSQL conviene a instalaciones compartidas o grandes. Para PostgreSQL indica host, puerto, base de datos, usuario y contraseña y pulsa <strong>Probar conexión</strong>.</li>
+        <li><strong>Proveedores git</strong> — los sistemas de CI de tus equipos, para que los fragmentos de publicación muestren solo esos.</li>
+        <li><strong>Crea el administrador</strong> — usuario, nombre completo, correo y contraseña — y pulsa <strong>Finalizar</strong>. Esta cuenta es el primer administrador de la plataforma.</li>
+    </ol>
+    {{ shot('setup-welcome', 'El primer paso del asistente.') }}
+    {{ shot('setup-database', 'Dónde guarda Vermicelli sus datos.') }}
+    {{ shot('setup-admin', 'Creación del primer administrador.') }}
+    <h3>Restaurar desde una copia</h3>
+    <p>Sube el archivo <code>.vmbak</code>, escribe su contraseña y pulsa <strong>Verificar la copia antes de restaurar</strong>. Vermicelli comprueba el archivo antes de escribir nada; después escribe <code>RESTORE</code> para confirmar. Vuelven los usuarios, proyectos, aplicaciones, historial y ajustes, y entras con una cuenta de la copia.</p>
+    {% call note() %}Tras la configuración, abre <strong>Ajustes del sistema → General</strong> e indica la dirección con la que las personas y la CI llegan a Vermicelli. La usan los scripts de publicación, los distintivos, las respuestas de la API y los mensajes de webhook.{% endcall %}
+    <h3>Actualizar</h3>
+    <p>Haz una copia de la base de datos, sustituye la aplicación (una imagen nueva o <code>git pull</code>) y vuelve a arrancarla. Los cambios de la base de datos se aplican solos al arrancar. Consulta <strong>Novedades</strong> en el pie de página para ver qué trae esta versión.</p>
+</section>
+
+<section id="doc-navigation">
+    <h2>Cómo moverse</h2>
+    <p>La cabecera es igual en todas las páginas: <strong>Resumen</strong>, <strong>Aplicaciones</strong> y <strong>Proyectos</strong> a la izquierda; búsqueda, notificaciones y el menú de tu cuenta a la derecha. El menú de la cuenta contiene tus ajustes, el cambio de tema, esta documentación, <strong>Novedades</strong>, <strong>Enviar comentarios</strong>, los atajos de teclado y, para administradores, <strong>Usuarios</strong> y <strong>Ajustes del sistema</strong>.</p>
+    <h3>Búsqueda y paleta de comandos</h3>
+    <p>Pulsa <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> en Mac) o <kbd>/</kbd> en cualquier sitio. Escribe parte de un nombre para encontrar aplicaciones (con su última versión), proyectos y páginas, y pulsa <kbd>Enter</kbd>.</p>
+    {{ shot('palette', 'La paleta de comandos.') }}
+    <h3>Atajos de teclado</h3>
+    <div class="vm-guide-table-wrap"><table class="vm-guide-table">
+        <thead><tr><th>Teclas</th><th>Qué hacen</th></tr></thead>
+        <tbody>
+            <tr><td><kbd>Ctrl</kbd> + <kbd>K</kbd>, <kbd>/</kbd></td><td>Abrir la paleta de comandos.</td></tr>
+            <tr><td><kbd>g</kbd> y luego <kbd>o</kbd> / <kbd>a</kbd> / <kbd>p</kbd> / <kbd>s</kbd></td><td>Ir a Resumen, Aplicaciones, Proyectos o Ajustes de la cuenta.</td></tr>
+            <tr><td><kbd>g</kbd> y luego <kbd>u</kbd> / <kbd>g</kbd></td><td>Ir a Usuarios (administradores) o a esta documentación.</td></tr>
+            <tr><td><kbd>r</kbd></td><td>Actualizar la página.</td></tr>
+            <tr><td><kbd>?</kbd></td><td>Ver todos los atajos.</td></tr>
+            <tr><td><kbd>Esc</kbd></td><td>Cerrar la paleta o cualquier diálogo.</td></tr>
+        </tbody>
+    </table></div>
+    <h3>Notificaciones</h3>
+    <p>La campana reúne lo que pasó en las aplicaciones que sigues: versiones, despliegues, comprobaciones de salud que fallan o se recuperan, y cambios. Un número indica cuántas son nuevas; abre la campana para leerlas y marcarlas como vistas.</p>
+    {{ shot('notifications', 'Notificaciones bajo la campana.') }}
+    <h3>Tema e idioma</h3>
+    <p>Elige <strong>Sistema</strong>, <strong>Claro</strong> u <strong>Oscuro</strong> en el menú de la cuenta. Vermicelli habla inglés, español y ruso; elige el tuyo en <strong>Ajustes de la cuenta → Preferencias</strong>. Esta documentación también sigue tu idioma.</p>
+</section>
+
+<section id="doc-overview" data-group="Trabajo diario">
+    <h2>Resumen</h2>
+    <p class="vm-guide-lead">La página de inicio responde a dos preguntas: qué se publicó hace poco y qué corre dónde.</p>
+    {{ shot('overview', 'La resumen: cifras clave y Mis aplicaciones.') }}
+    <h3>Cifras clave</h3>
+    <ul>
+        <li><strong>Despliegues activos</strong> — despliegues cuya última comprobación de salud pasó, con una barra de activos, caídos y desconocidos.</li>
+        <li><strong>Disponibilidad, 30 días</strong> — la proporción de comprobaciones correctas, en total y por entorno.</li>
+        <li><strong>En la última versión</strong> — despliegues que ejecutan la última versión, por entorno.</li>
+        <li><strong>Tiempo hasta producción</strong> — la mediana de lo que tarda una versión de staging a producción.</li>
+    </ul>
+    <h3>Mis aplicaciones</h3>
+    <p>Todas las aplicaciones que puedes abrir, primero las favoritas, con la última versión, cuándo se publicó, su salud y tu acceso. Pulsa la estrella de una tarjeta (o junto al nombre en la página de la aplicación) para marcarla. Las estrellas son personales.</p>
+    <h3>Actividad y Requiere atención</h3>
+    <p><strong>Actividad</strong> es un feed de versiones, despliegues, cambios de salud y ediciones de los últimos 7 días. <strong>Mías</strong> muestra las aplicaciones que puedes cambiar, <strong>Todo</strong> todo lo que puedes ver; las fichas filtran por tipo. <strong>Marcar todo como visto</strong> quita el resaltado de lo nuevo.</p>
+    <p><strong>Requiere atención</strong> lista problemas que puedes resolver: despliegues <strong>caídos</strong> (con <strong>Comprobar ahora</strong>) y <strong>Mantenimiento</strong> de claves de publicación: claves sin usar desde hace más de 90 días y claves cuyo dueño fue desactivado o perdió el acceso.</p>
+    {{ shot('overview-activity', 'Actividad y Requiere atención.') }}
+    <h3>Pipeline</h3>
+    <p>Una fila por aplicación y una columna por entorno: Development → Testing → Staging → Production. Cada punto es un despliegue coloreado por su estado; un número sobre la línea indica cuántas versiones va por detrás un entorno. <strong>Con desfase</strong> muestra solo aplicaciones con algo caído o atrasado; <strong>Todo</strong> muestra todas las que tienen despliegues. La lista de entornos lo limita a uno.</p>
+    {{ shot('overview-pipeline', 'El pipeline con desfases.') }}
+    <h3>Actividad de versiones y Tiempo hasta producción</h3>
+    <p><strong>Actividad de versiones</strong> cuenta las versiones del periodo que elijas (de 30 días a un año, o un rango propio) y dibuja las aplicaciones más activas como hebras: un bucle grande para una versión mayor, uno pequeño para una menor y una onda para un parche. <strong>Tiempo hasta producción</strong> muestra cuánto tardan las versiones de un entorno a otro posterior, con las aplicaciones más rápidas y más lentas.</p>
+    {{ shot('overview-charts', 'Actividad de versiones y Tiempo hasta producción.') }}
+    <h3>A tu medida</h3>
+    <p>La lista de proyectos de arriba limita toda la página a un proyecto (solo aparecen proyectos de los que eres miembro). <strong>Personalizar</strong> (el botón de cuadrícula) activa y desactiva módulos; la elección se guarda en tu cuenta. El botón de ampliar de un módulo lo abre a tamaño completo.</p>
+</section>
+
+<section id="doc-applications">
+    <h2>Aplicaciones</h2>
+    <p>Todas las aplicaciones a las que tienes acceso, agrupadas por proyecto, con la última versión, entornos, etiquetas y tu acceso. La búsqueda filtra mientras escribes; pulsa el título de una columna para ordenar (se recuerda tu orden). Marca filas para cambiar o eliminar varias a la vez.</p>
+    {{ shot('applications', 'La lista de aplicaciones.') }}
+    <p><strong>Crear aplicación</strong> pide un nombre, un proyecto, un enlace opcional al repositorio, etiquetas y la primera versión. Las etiquetas son marcas cortas como <code>backend</code> o <code>mobile</code> para agrupar y filtrar.</p>
+    <h3>La página de la aplicación</h3>
+    <p>Una aplicación tiene cinco pestañas: <strong>Resumen</strong>, <strong>Versiones</strong>, <strong>Acceso</strong>, <strong>Despliegues</strong> y <strong>Actividad</strong>. Siempre se abre en la resumen.</p>
+    {{ shot('app-overview', 'Pestaña Resumen: entornos, salud, versiones recientes y detalles.') }}
+    <ul>
+        <li><strong>Entornos</strong> — qué versión corre en Dev, Test, Stage y Prod, y cuánto tarda la promoción a producción.</li>
+        <li><strong>Salud de la aplicación</strong> — cada despliegue según su última comprobación: caído, por detrás de la última versión, sano y al día, o sin comprobar. Elige un entorno o todos; debajo está la disponibilidad de 30 días.</li>
+        <li><strong>Versiones recientes</strong>, <strong>Sobre esta aplicación</strong> (proyecto, etiquetas, responsable, guardia), <strong>Caídas, 30 días</strong>, la rama del <strong>Repositorio</strong> con su último commit y build, y la <strong>Distintivo de versión</strong>.</li>
+    </ul>
+    {{ shot('app-health', 'Salud de la aplicación en un entorno.') }}
+</section>
+
+<section id="doc-releases">
+    <h2>Versiones y publicaciones</h2>
+    <p>Las versiones nuevas llegan desde tu pipeline de CI: cada publicación se puede rastrear hasta una ejecución del pipeline. La pestaña <strong>Versiones</strong> muestra la última versión, las claves de publicación (incrementos) y la línea de tiempo completa.</p>
+    {{ shot('app-versions', 'Pestaña Versiones.') }}
+    <h3>Incrementos: claves de publicación para CI</h3>
+    <p>Un incremento es una clave API con nombre ligada a una aplicación y a una parte de la versión, por ejemplo “GitHub Actions → patch”. Tu pipeline envía la clave; Vermicelli calcula el siguiente número.</p>
+    <ol class="vm-guide-steps">
+        <li>Pulsa <strong>Nuevo incremento</strong>, ponle el nombre del pipeline y elige la parte que sube.</li>
+        <li>Abre el incremento y copia su clave API; completa solo la ve su dueño.</li>
+        <li>Guárdala en tu CI como secreto <code>VERMICELLI_API_KEY</code> y llama a la API tras cada build (ver <a href="#doc-ci">Publicar desde CI</a>). La ventana del incremento tiene fragmentos listos para curl, GitHub Actions, GitLab CI y Bitbucket Pipelines.</li>
+    </ol>
+    {{ shot('increment-details', 'Detalles del incremento: la siguiente versión, etiquetas y la clave API.') }}
+    <p>El interruptor pausa un incremento sin borrarlo, y el icono de recarga renueva su clave. Se admiten partes de pre-release (<code>3.0.0-rc.1</code>) y de build (<code>2.4.1+42</code>); <strong>Versionado</strong> permite elegir cómo se escribe una pre-release.</p>
+    <h3>Fijar una versión a mano</h3>
+    <p>Los administradores de la plataforma pueden corregir el historial con <strong>Fijar versión</strong> en la pestaña Versiones: escribe el número nuevo y una nota opcional, y confirma con tu contraseña.</p>
+    {% call note('is-warning') %}Una versión fijada a mano no la construye tu pipeline. La siguiente publicación de CI cuenta a partir de ella, así que úsala solo para corregir el historial.{% endcall %}
+    <h3>Línea de tiempo</h3>
+    <p>Cada versión con sus notas, autor, origen (Web o el incremento de CI), commit y los entornos que la ejecutan. Filtra por Major, Minor o Patch, busca en las notas, compara dos versiones o exporta el historial en Markdown o JSON.</p>
+    {{ shot('app-timeline', 'La línea de tiempo de versiones.') }}
+    <h3>Distintivo de versión</h3>
+    <p>Cada aplicación puede publicar un distintivo SVG con su última versión para READMEs y wikis. Actívalo en la tarjeta <strong>Distintivo de versión</strong> de la pestaña Resumen y pega:</p>
+    {% call code('Markdown', 'Copiar') %}![version]({{ base_url }}/badge/1.svg){% endcall %}
+    <p>Añade <code>?env=production</code> para mostrar la versión que informa un despliegue de producción, o <code>?label=api</code> para cambiar la etiqueta. Un distintivo no público muestra “unknown”.</p>
+</section>
+
+<section id="doc-deployments">
+    <h2>Despliegues y salud</h2>
+    <p>Indica a Vermicelli dónde corre una aplicación y comprobará qué versión está activa y si está sana.</p>
+    {{ shot('app-deployments', 'Pestaña Despliegues: salud, versión informada, disponibilidad y última comprobación.') }}
+    <p>Pulsa <strong>Nuevo despliegue</strong> e indica un nombre, la URL base y el entorno. Deja el entorno en <strong>Detectar desde /version</strong> para tomarlo del campo <code>environment</code> de la respuesta de <code>/version</code>. Vermicelli llama a:</p>
+    <div class="vm-guide-table-wrap"><table class="vm-guide-table">
+        <thead><tr><th>Dirección</th><th>Respuesta esperada</th></tr></thead>
+        <tbody>
+            <tr><td><code>&lt;URL base&gt;</code></td><td>Cualquier respuesta: el servicio es accesible.</td></tr>
+            <tr><td><code>&lt;URL base&gt;/version</code></td><td>JSON como <code>{"version": "2.2.0", "environment": "staging"}</code>.</td></tr>
+            <tr><td><code>&lt;URL base&gt;/health</code></td><td>JSON como <code>{"status": "ok"}</code>; <code>ok</code>, <code>healthy</code>, <code>up</code> y <code>pass</code> cuentan como sano.</td></tr>
+        </tbody>
+    </table></div>
+    <p>Las comprobaciones siguen la programación que fija un administrador (cada 15 minutos por defecto) o el intervalo propio del despliegue. El icono de recarga de una fila (<strong>Comprobar despliegue</strong>) lo comprueba ya; el icono de terminal muestra las respuestas en bruto. Los resultados alimentan la salud, la disponibilidad, las caídas, los desfases, el tiempo hasta producción y las notificaciones.</p>
+    <h3>Estados</h3>
+    <ul>
+        <li><strong>En buen estado y al día</strong> — la comprobación pasó y el despliegue ejecuta la última versión.</li>
+        <li><strong>Atrasado</strong> — funciona, pero con una versión anterior.</li>
+        <li><strong>Caído</strong> — la última comprobación de salud falló.</li>
+        <li><strong>Sin comprobar</strong> — aún sin resultado o sin versión informada.</li>
+    </ul>
+</section>
+
+<section id="doc-access">
+    <h2>Acceso y roles</h2>
+    <p>Quién puede ver y cambiar qué. El acceso se da en un proyecto (cubre todas sus aplicaciones) o en una sola aplicación.</p>
+    {{ shot('app-access', 'Pestaña Acceso: administradores, acceso por proyecto y acceso a la aplicación.') }}
+    <div class="vm-guide-table-wrap"><table class="vm-guide-table">
+        <thead><tr><th>Rol</th><th>Se da en</th><th>Qué permite</th></tr></thead>
+        <tbody>
+            <tr><td>Administrador</td><td>Página Usuarios</td><td>Todo: cada proyecto y aplicación, usuarios, ajustes del sistema, copias y registros.</td></tr>
+            <tr><td>Responsable</td><td>Un proyecto</td><td>Gestionar el proyecto, sus aplicaciones, notificaciones y quién tiene acceso.</td></tr>
+            <tr><td>Operador</td><td>Un proyecto</td><td>Trabajar con las aplicaciones del proyecto.</td></tr>
+            <tr><td>Puede cambiar</td><td>Una aplicación</td><td>Editar despliegues e incrementos de esa aplicación.</td></tr>
+            <tr><td>Solo ver</td><td>Una aplicación</td><td>Ver la aplicación y su historial sin cambiar nada.</td></tr>
+        </tbody>
+    </table></div>
+    <p>Cada persona aparece como una ficha con un punto: verde para una cuenta activa, gris para una desactivada. <strong>×</strong> retira el acceso y <strong>Nuevo acceso</strong> añade a alguien. Los administradores pueden pulsar cualquier nombre de usuario, en cualquier lugar, para abrir sus detalles.</p>
+</section>
+
+<section id="doc-activity">
+    <h2>Registro de actividad</h2>
+    <p>La pestaña <strong>Actividad</strong> de una aplicación lista versiones, ediciones, cambios de despliegues y de acceso, de lo más nuevo a lo más antiguo, con quién los hizo. Tu propio historial en toda la plataforma está en <strong>Ajustes de la cuenta → Mi actividad</strong>.</p>
+    {{ shot('app-activity', 'Pestaña Actividad de una aplicación.') }}
+</section>
+
+<section id="doc-projects">
+    <h2>Proyectos</h2>
+    <p>Los proyectos agrupan aplicaciones y comparten el acceso a todas a la vez. La lista muestra el estado de cada proyecto, sus aplicaciones y tu acceso; fija los que más usas para tenerlos arriba.</p>
+    {{ shot('projects', 'La lista de proyectos.') }}
+    <p>Pulsa un proyecto para abrirlo: estado, descripción, enlace, las aplicaciones vinculadas con sus entornos y quién tiene acceso.</p>
+    {{ shot('project-modal', 'Un proyecto.') }}
+    <h3>Notificaciones</h3>
+    <p>Los responsables pueden publicar en Slack, Microsoft Teams o cualquier webhook JSON cuando sale una versión o un despliegue deja de estar sano: pega la URL del webhook, elige los eventos, <strong>Guardar notificaciones</strong> y luego <strong>Enviar prueba</strong>.</p>
+    <h3>Página de estado pública</h3>
+    <p><strong>Activar página de estado</strong> crea un enlace de solo lectura que muestra a cualquiera con el enlace los entornos, versiones y disponibilidad de 30 días de cada aplicación. Nunca se muestran direcciones de despliegue ni notas de versión. Crear un enlace nuevo invalida el anterior.</p>
+    {{ shot('status-page', 'Una página de estado pública.') }}
+</section>
+
+<section id="doc-users" data-group="Administración">
+    <h2>Usuarios</h2>
+    <p>Los administradores crean cuentas, eligen roles y desactivan cuentas sin borrarlas. Marca varias filas para cambiar rol o estado a la vez.</p>
+    {{ shot('users', 'La lista de usuarios.') }}
+    <p>Pulsa un usuario para abrir sus detalles: perfil, rol, estado, los proyectos y aplicaciones a los que llega, restablecimiento de contraseña y eliminación. La misma ventana se abre desde cualquier nombre de usuario de la plataforma.</p>
+    {{ shot('user-details', 'Detalles del usuario.') }}
+    {% call note() %}Un administrador no puede desactivar ni degradar su propia cuenta, así que siempre queda alguien que puede entrar y gestionar la plataforma.{% endcall %}
+</section>
+
+<section id="doc-system">
+    <h2>Ajustes del sistema</h2>
+    <p>Para administradores, en cuatro pestañas.</p>
+    <ul>
+        <li><strong>General</strong> — la URL de Vermicelli, la programación de comprobaciones (o <strong>Comprobar todo ahora</strong>), los proveedores Git de tus equipos, el registro desde la página de inicio de sesión y el idioma predeterminado.</li>
+        <li><strong>Proyectos</strong> — conjuntos de estados: los estados que puede tener un proyecto, sus colores y orden.</li>
+        <li><strong>Copias</strong> — exportar una copia cifrada con todo, o restaurar una.</li>
+        <li><strong>Registros</strong> — mensajes recientes del servidor y el registro de auditoría de cambios, con descarga.</li>
+    </ul>
+    {{ shot('system-general', 'Ajustes del sistema → General.') }}
+    {{ shot('system-backups', 'Copias cifradas.') }}
+    {% call note('is-warning') %}Restaurar lo reemplaza todo. Exporta una copia reciente antes de restaurar una antigua.{% endcall %}
+    {{ shot('system-logs', 'Registros.') }}
+</section>
+
+<section id="doc-account" data-group="Tu cuenta">
+    <h2>Ajustes de la cuenta</h2>
+    <p>Abre el menú de la cuenta (tus iniciales, arriba a la derecha) y elige <strong>Ajustes</strong>. Cada pestaña tiene su dirección: <code>/settings#preferences</code>, <code>#security</code>, <code>#activity</code>.</p>
+    <ul>
+        <li><strong>Perfil</strong> — color del avatar, nombre, correo, puesto, organización, departamento y ubicación, y el acceso que tienes.</li>
+        <li><strong>Preferencias</strong> — idioma, zona horaria y formato de fecha; tema y densidad de tablas; página de inicio; módulos de la resumen. Los cambios se guardan al momento.</li>
+        <li><strong>Seguridad</strong> — tu contraseña y cada navegador con sesión abierta, con dispositivo, dirección y hora. Cierra una sesión, todas las demás o todas.</li>
+        <li><strong>Mi actividad</strong> — versiones que publicaste y cambios que guardaste.</li>
+    </ul>
+    {{ shot('settings-profile', 'Perfil.') }}
+    {{ shot('settings-preferences', 'Preferencias.') }}
+    {{ shot('settings-sessions', 'Seguridad: contraseña y sesiones activas.') }}
+    {% call note() %}Cierra todas las sesiones después de cambiar la contraseña en un dispositivo compartido o perdido.{% endcall %}
+    {{ shot('settings-activity', 'Mi actividad.') }}
+</section>
+
+<section id="doc-ci" data-group="Integración">
+    <h2>Publicar desde CI</h2>
+    <p>Una llamada HTTP por versión. Vermicelli elige la siguiente versión según el incremento y responde con ella, para que el pipeline pueda etiquetar la imagen o la build.</p>
+    {% call code('HTTP', 'Copiar') %}POST {{ base_url }}/app/&lt;id de la aplicación&gt;/update_version
+X-API-Key: $VERMICELLI_API_KEY
+Content-Type: application/json
+
+{"release_notes": "Corrige el redondeo de impuestos", "commit": "&lt;sha&gt;"}{% endcall %}
+    <p>Una llamada correcta responde <code>200</code> con <code>new_version</code>. Las notas son opcionales (sin ellas Vermicelli usa los mensajes de commit del payload). Con <code>commit</code> cada versión enlaza a su commit y dos versiones tienen un enlace de comparación. La clave también puede ir en <code>Authorization: Bearer …</code>.</p>
+    <h3>update.sh</h3>
+    <p>El repositorio incluye <code>update.sh</code>, un pequeño envoltorio de la llamada (necesita <code>curl</code> y <code>jq</code>; <code>--commit</code> también lee <code>$GITHUB_SHA</code>, <code>$CI_COMMIT_SHA</code>, <code>$GITEA_SHA</code> y <code>$BITBUCKET_COMMIT</code>):</p>
+    {% call code('Shell', 'Copiar') %}./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --releasenotes "$RELEASE_NOTES" --url "{{ base_url }}"{% endcall %}
+    {% if 'github' in git_providers %}
+    <h3>GitHub Actions</h3>
+    {% call code('.github/workflows/release.yml', 'Copiar') %}{% raw %}name: Release
+on:
+  push:
+    branches: [main]
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the release in Vermicelli
+        env:
+          VERMICELLI_API_KEY: ${{ secrets.VERMICELLI_API_KEY }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --releasenotes "$NOTES" --url "{% endraw %}{{ base_url }}"{% endcall %}
+    {% endif %}
+    {% if 'gitlab' in git_providers %}
+    <h3>GitLab CI</h3>
+    {% call code('.gitlab-ci.yml', 'Copiar') %}release:
+  stage: deploy
+  image: alpine:3.20
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - apk add --no-cache bash curl jq
+    - ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --releasenotes "$CI_COMMIT_MESSAGE" --url "{{ base_url }}"{% endcall %}
+    {% endif %}
+    <p>La ventana del incremento también ofrece un fragmento para Bitbucket Pipelines. Su interruptor <strong>URL en los scripts</strong> escribe la dirección o <code>$VERMICELLI_URL</code> para pipelines que guardan la dirección en una variable de CI.</p>
+    <h3>Otras respuestas de la API</h3>
+    <p><code>GET /api/application/&lt;id&gt;</code> devuelve una aplicación con sus versiones y enlaces (usuarios con sesión). La respuesta de una publicación incluye <code>application_url</code>, construida con la URL de Vermicelli.</p>
+</section>
+
+<section id="doc-feedback">
+    <h2>Comentarios y ayuda</h2>
+    <p><strong>Enviar comentarios</strong> en el menú de la cuenta o en el pie abre un formulario breve: de qué se trata (un problema, una idea o una pregunta), un resumen y detalles. Si el administrador definió <code>VERMICELLI_FEEDBACK_TOKEN</code> en el servidor (un token de GitHub que puede crear issues), <strong>Enviar</strong> crea el issue al momento y muestra su enlace. Si no, <strong>Continuar en GitHub</strong> abre el mismo issue ya rellenado para que lo envíes tú.</p>
+    {{ shot('feedback', 'El formulario de comentarios.') }}
+    <h3>Solución de problemas</h3>
+    <div class="vm-guide-table-wrap"><table class="vm-guide-table">
+        <thead><tr><th>Ves</th><th>Por qué y qué hacer</th></tr></thead>
+        <tbody>
+            <tr><td><code>401</code> API key is required / Invalid API key</td><td>Falta la clave, está mal escrita, se renovó o es de otra aplicación. Cópiala de nuevo del incremento.</td></tr>
+            <tr><td><code>403</code> This release increment is disabled</td><td>Vuelve a activar el interruptor del incremento.</td></tr>
+            <tr><td><code>403</code> The API key owner is disabled</td><td>Reactiva al dueño o crea un incremento nuevo con un usuario activo.</td></tr>
+            <tr><td><code>404</code> No versions found</td><td>La aplicación aún no tiene primera versión. Créala primero en el navegador.</td></tr>
+            <tr><td>Un despliegue sigue gris</td><td>Nunca se comprobó: pulsa el icono de recarga de su fila o revisa la programación en Ajustes del sistema.</td></tr>
+            <tr><td>Un despliegue está en rojo</td><td>Su respuesta de <code>/health</code> no es 2xx o informa otro estado. Abre el resultado en bruto desde su fila.</td></tr>
+            <tr><td>Un webhook no llega</td><td>Usa <strong>Enviar prueba</strong> en el proyecto, lee el error y mira Ajustes del sistema → Registros.</td></tr>
+        </tbody>
+    </table></div>
+</section>
