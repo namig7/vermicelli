@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to Vermicelli. Versions follow [Semantic Versioning](https://semver.org/).
+The version shown in the app comes from `APP_VERSION` in `core.py`; keep the two in step.
+
+## 3.0.0
+
+Vermicelli is now a release control room: versions, environments, deployment health and the people behind every change, in one place.
+
+### A new overview
+- Four headline numbers: deployments up, 30-day uptime, applications on the latest version and time to production.
+- My applications with stars, an activity feed you can mark as seen, and a *Needs attention* list with one-click checks.
+- A pipeline view of every environment (Dev → Test → Stage → Prod) with drift and releases behind.
+- Release activity and time-to-production charts. Pick the modules you want and filter by project.
+
+### Deployments and health
+- Four environment types and scheduled checks of each deployment's version and health endpoints.
+- Application health per environment: 30-day uptime, outages and time to recover.
+- A public status page per project and a version badge per application.
+
+### Releases
+- Release from CI with increment keys; pre-release and build labels with your own pattern. Admins can set a version by hand to repair history.
+- A release timeline with search, filters and export, version comparison and commit links.
+- Repository branches from GitHub, GitLab or Gitea with the last commit and build status.
+
+### People and access
+- Projects with managers and operators, access per application, project statuses and pins.
+- Profiles with avatars and job details. Admins open anyone's details from any username.
+- Notifications in the header, plus Slack, Teams or JSON webhooks per project.
+
+### Made for every day
+- A new design with light and dark themes, in English, Spanish and Russian.
+- A command palette (`Ctrl` + `K`) and keyboard shortcuts (`?`).
+- Your own language, time zone, date format, start page and table density; active sessions per device.
+- Documentation inside the app (English, Spanish and Russian, screenshots in both themes), *What's new*, and a feedback form that files an issue on GitHub (directly when `VERMICELLI_FEEDBACK_TOKEN` is set).
+
+### For administrators
+- System settings: the Vermicelli URL, sign-up, default language, check schedule and Git providers.
+- Encrypted backups you can restore on another installation, server logs and an exportable audit log.
+- Database migrations (Alembic) run on start; databases from 2.x are adopted without data loss.
+- Ready-made files for Docker, Compose, Kubernetes, systemd and nginx in `deploy/`.
+
+### Upgrading from 2.x
+- Back up the database first (copy `verdb.db`, or `pg_dump`).
+- Pull the new image or code and restart. Migrations run automatically.
+- `update.sh` authenticates with an increment's API key (`--apikey`). If a pipeline still passes a username and password, create an increment on the application and put its key in your CI secrets.
+- Styles and scripts are served from `static/`; the app no longer loads Tailwind or SweetAlert from a CDN.

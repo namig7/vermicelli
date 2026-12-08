@@ -1,109 +1,174 @@
-<!-- about.html -->
-<div class="container mx-auto px-12 py-10 mt-5 mb-10 surface">
+<!-- about.html: what Vermicelli is, what it does and how to install it. Icons: [data-vm-icon], filled by about.js. -->
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pages/about.css') }}">
+<div class="vm-about">
+    <section class="vm-about-hero" aria-labelledby="aboutTitle">
+        <img src="{{ url_for('static', filename='public/logo-vermicelli-128.png') }}" alt="" class="vm-about-logo site-logo">
+        <div class="vm-about-hero-text">
+            <div class="vm-about-title-row">
+                <h1 id="aboutTitle" data-i18n-skip>Vermicelli</h1>
+                <button type="button" class="vm-about-version-chip" data-whats-new title="What's new in this version" data-i18n-skip>v{{ app_version }}</button>
+            </div>
+            <p class="vm-about-tagline">The release control room for teams that ship many applications.</p>
+            <p>Vermicelli started as a version counter. Today it follows a release from the commit to production: it numbers every version, checks what each environment really runs and whether it is healthy, and shows who changed what along the way.</p>
+            <div class="vm-about-links">
+                <a href="/guide" data-page="guide" class="vm-btn vm-btn-primary"><span data-vm-icon="book-open"></span>Documentation</a>
+                <button type="button" class="vm-btn vm-btn-secondary" data-whats-new><span data-vm-icon="rocket"></span>What's new</button>
+                <a href="https://github.com/namig7/vermicelli" target="_blank" rel="noopener noreferrer" class="vm-btn vm-btn-secondary"><span data-vm-icon="code"></span>Source code</a>
+                <button type="button" class="vm-btn vm-btn-ghost" onclick="window.VM && VM.feedback && VM.feedback()"><span data-vm-icon="message-square-text"></span>Send feedback</button>
+            </div>
+            <p class="vm-about-meta">MIT License · <a href="https://github.com/namig7/vermicelli/releases" target="_blank" rel="noopener noreferrer">Releases</a> · <a href="https://hub.docker.com/r/namigg/vermicelli" target="_blank" rel="noopener noreferrer">Docker Hub</a></p>
+        </div>
+    </section>
 
-    <!-- Main Title -->
-    <h2 class="text-4xl font-bold text-gray-800 mb-6">About Vermicelli</h2>
-    <p class="text-gray-700 text-lg mb-6">
-        <strong>Vermicelli</strong> is a version control automation system designed to help you seamlessly track and manage
-        the versions of your applications. Built around the widely recognized 
-        <a href="https://semver.org" class="text-yellow-500 hover:text-yellow-600" target="_blank">Semantic Versioning (SemVer)</a> 
-        principles, Vermicelli simplifies how you handle your <strong>MAJOR</strong>, <strong>MINOR</strong>, 
-        and <strong>PATCH</strong> increments—so you can be confident that every release is clearly documented and easily retrievable.
-    </p>
+    <section aria-labelledby="aboutFlowTitle">
+        <h2 id="aboutFlowTitle" class="vm-about-h2">From commit to production</h2>
+        <p class="vm-about-lead">Every release goes through the same steps. Vermicelli keeps track of each one, so nobody has to ask which version runs where.</p>
+        <ol class="vm-about-flow">
+            <li><span data-vm-icon="branch"></span><b>Commit</b><small>Branches and builds from GitHub, GitLab or Gitea</small></li>
+            <li><span data-vm-icon="tag"></span><b>Release</b><small>The next version number, notes and author</small></li>
+            <li><span data-vm-icon="server"></span><b>Deploy</b><small>Dev, Test, Stage and Prod report their version</small></li>
+            <li><span data-vm-icon="activity"></span><b>Monitor</b><small>Health, uptime and outages, on a schedule</small></li>
+            <li><span data-vm-icon="trending-up"></span><b>Promote</b><small>Drift and time to production</small></li>
+        </ol>
+    </section>
 
-    <!-- Why Semantic Versioning -->
-    <h3 class="text-2xl font-bold text-gray-800 mb-4">Why Semantic Versioning?</h3>
-    <p class="text-gray-700 text-lg mb-4">
-        <strong>Semantic Versioning (SemVer)</strong> establishes a straightforward convention for assigning version numbers:
-    </p>
-    <pre class="bg-gray-100 p-4 rounded text-gray-800 mb-4">MAJOR.MINOR.PATCH</pre>
-    <p class="text-gray-700 text-lg mb-4">
-        <strong>1. MAJOR:</strong> Increment when you introduce changes that are incompatible with previous versions.<br>
-        <strong>2. MINOR:</strong> Increment when you add backward-compatible functionality.<br>
-        <strong>3. PATCH:</strong> Increment when you fix bugs in a backward-compatible manner.
-    </p>
-    <p class="text-gray-700 text-lg mb-6">
-        By adhering to SemVer standards, Vermicelli offers clarity and consistency for both developers and end-users,
-        ensuring everyone knows what to expect from each release.
-    </p>
+    <section aria-labelledby="aboutWhatTitle">
+        <h2 id="aboutWhatTitle" class="vm-about-h2">What it does</h2>
+        <div class="vm-about-pillars">
+            <article class="vm-about-pillar">
+                <h3><span class="vm-about-pillar-icon" data-vm-icon="tag"></span>Release</h3>
+                <ul>
+                    <li>Semantic versions with pre-release and build labels in your own pattern</li>
+                    <li>One API call from CI per release, with a key per increment</li>
+                    <li>Release timeline with search, filters, export and version comparison</li>
+                    <li>Commit links and the last build of each repository branch</li>
+                </ul>
+            </article>
+            <article class="vm-about-pillar">
+                <h3><span class="vm-about-pillar-icon" data-vm-icon="server"></span>Watch</h3>
+                <ul>
+                    <li>Scheduled checks of each deployment's version and health</li>
+                    <li>Pipeline of every environment with drift and releases behind</li>
+                    <li>Application health, 30-day uptime, outages and time to recover</li>
+                    <li>Public status pages and version badges for READMEs</li>
+                </ul>
+            </article>
+            <article class="vm-about-pillar">
+                <h3><span class="vm-about-pillar-icon" data-vm-icon="users"></span>Work together</h3>
+                <ul>
+                    <li>Projects with managers and operators, plus access per application</li>
+                    <li>An overview for each person: their applications, activity and what needs attention</li>
+                    <li>Notifications in the app and webhooks to Slack, Teams or any JSON endpoint</li>
+                    <li>An activity log of every change: who, what and when</li>
+                </ul>
+            </article>
+            <article class="vm-about-pillar">
+                <h3><span class="vm-about-pillar-icon" data-vm-icon="shield-check"></span>Run it your way</h3>
+                <ul>
+                    <li>Self-hosted with SQLite or PostgreSQL: Docker, Compose, Kubernetes or systemd</li>
+                    <li>Encrypted backups, server logs and system settings for administrators</li>
+                    <li>English, Spanish and Russian; light and dark themes; personal preferences</li>
+                    <li>Command palette and keyboard shortcuts for everything</li>
+                </ul>
+            </article>
+        </div>
+    </section>
 
-    <!-- Key Features -->
-    <h3 class="text-2xl font-bold text-gray-800 mb-4">Key Features</h3>
-    <ul class="list-disc list-inside text-gray-700 space-y-2 mb-6">
-        <li>
-            <strong>Intuitive Version Management:</strong>  
-            Control version numbers directly through a user-friendly web interface or via API requests, giving you 
-            the flexibility to integrate versioning into your existing CI/CD pipeline.
-        </li>
-        <li>
-            <strong>Seamless Microservices Integration:</strong>  
-            Easily track multiple microservices across different repositories or teams. Vermicelli automatically 
-            keeps them in sync with minimal effort.
-        </li>
-        <li>
-            <strong>Clear Release History:</strong>  
-            Every time a new version is released, Vermicelli logs the changes and timestamps, providing a transparent 
-            audit trail for your entire team.
-        </li>
-        <li>
-            <strong>Stable and Predictable Releases:</strong>  
-            By following SemVer standards, your users and developers can anticipate the impact of each release, 
-            reducing risks and improving overall software quality.
-        </li>
-    </ul>
+    <section class="vm-about-semver" aria-labelledby="aboutSemverTitle">
+        <div>
+            <h2 id="aboutSemverTitle" class="vm-about-h2">How version numbers work</h2>
+            <p class="vm-about-lead">Vermicelli follows Semantic Versioning: each part of the number tells people what to expect from a release.</p>
+        </div>
+        <div class="vm-about-version" aria-hidden="true">
+            <span class="vm-about-part vm-about-major">2</span><span class="vm-about-dot">.</span><span class="vm-about-part vm-about-minor">4</span><span class="vm-about-dot">.</span><span class="vm-about-part vm-about-patch">1</span>
+        </div>
+        <dl class="vm-about-parts">
+            <div class="vm-about-major"><dt>Major</dt><dd>Breaking changes. <code>2.4.1 → 3.0.0</code></dd></div>
+            <div class="vm-about-minor"><dt>Minor</dt><dd>New features that keep compatibility. <code>2.4.1 → 2.5.0</code></dd></div>
+            <div class="vm-about-patch"><dt>Patch</dt><dd>Bug fixes only. <code>2.4.1 → 2.4.2</code></dd></div>
+        </dl>
+        <p class="vm-about-note"><span>Pre-release and build parts are supported too.</span> <code data-i18n-skip>3.0.0-rc.1</code> <code data-i18n-skip>2.4.1+42</code></p>
+    </section>
 
-    <!-- Who Can Benefit -->
-    <h3 class="text-2xl font-bold text-gray-800 mb-4">Who Can Benefit?</h3>
-    <ul class="list-disc list-inside text-gray-700 space-y-2 mb-6">
-        <li>
-            <strong>Microservice Architecture:</strong>  
-            If you manage numerous microservices with frequent updates, Vermicelli’s automation and centralized 
-            versioning simplify maintaining clarity across all services.
-        </li>
-        <li>
-            <strong>Agile Teams:</strong>  
-            Working in rapid sprints? Vermicelli’s straightforward versioning cuts down on confusion, ensuring 
-            features and patches are properly documented as your codebase evolves.
-        </li>
-        <li>
-            <strong>Open Source Projects:</strong>  
-            Transparency and predictability are critical in open source. Vermicelli’s adherence to SemVer helps 
-            contributors and community users understand the scope of every change.
-        </li>
-    </ul>
+    <section aria-labelledby="aboutInstallTitle">
+        <h2 id="aboutInstallTitle" class="vm-about-h2">Install</h2>
+        <p class="vm-about-lead">Every option runs the same app. Set a long random secret key and put HTTPS in front of it. The repository has ready-made files for each option.</p>
+        <div class="vm-about-install">
+            <div class="vm-tabs" role="tablist" aria-label="Install options">
+                <button type="button" class="vm-tab" role="tab" id="installTabDocker" aria-controls="installDocker" aria-selected="true">Docker</button>
+                <button type="button" class="vm-tab" role="tab" id="installTabCompose" aria-controls="installCompose" aria-selected="false">Docker Compose</button>
+                <button type="button" class="vm-tab" role="tab" id="installTabK8s" aria-controls="installK8s" aria-selected="false">Kubernetes</button>
+                <button type="button" class="vm-tab" role="tab" id="installTabPython" aria-controls="installPython" aria-selected="false">Python and systemd</button>
+            </div>
+            <div class="vm-about-install-panel" role="tabpanel" id="installDocker" aria-labelledby="installTabDocker">
+                <p>One container with SQLite; the data stays on the host. Good for trying it out and small teams.</p>
+                <div class="vm-about-code"><pre data-i18n-skip>mkdir -p data
+docker run -d --name vermicelli --restart unless-stopped \
+  -p 8000:8000 \
+  -e SECRET_KEY="$(openssl rand -hex 32)" \
+  -e DB_ENGINE=sqlite -e DB=data/verdb \
+  -v "$(pwd)/data:/app/data" \
+  namigg/vermicelli:latest</pre><button type="button" class="vm-btn vm-btn-ghost vm-btn-sm vm-about-copy">Copy</button></div>
+            </div>
+            <div class="vm-about-install-panel" role="tabpanel" id="installCompose" aria-labelledby="installTabCompose" hidden>
+                <p>With SQLite, or with PostgreSQL in its own container. Vermicelli waits until the database is ready.</p>
+                <div class="vm-about-code"><pre data-i18n-skip>git clone https://github.com/namig7/vermicelli && cd vermicelli
+cp .env.example .env        # set SECRET_KEY (and POSTGRES_PASSWORD)
 
-    <!-- Getting Started -->
-    <h3 class="text-2xl font-bold text-gray-800 mb-4">Get Started</h3>
-    <ol class="list-decimal list-inside text-gray-700 space-y-2 mb-6">
-        <li>
-            <strong>Configure Your Repo:</strong>  
-            Integrate Vermicelli with your repository to start automating your version management.
-        </li>
-        <li>
-            <strong>Set Up Webhooks/CI:</strong>  
-            Tie Vermicelli into your CI/CD pipeline or use its simple API to trigger version increments automatically.
-        </li>
-        <li>
-            <strong>Deploy with Confidence:</strong>  
-            Release new versions knowing you have a clear history and a predictable versioning strategy.
-        </li>
-    </ol>
+docker compose -f deploy/docker-compose.sqlite.yaml up -d
+# or
+docker compose -f deploy/docker-compose.postgres.yaml up -d</pre><button type="button" class="vm-btn vm-btn-ghost vm-btn-sm vm-about-copy">Copy</button></div>
+            </div>
+            <div class="vm-about-install-panel" role="tabpanel" id="installK8s" aria-labelledby="installTabK8s" hidden>
+                <p>One replica with SQLite on a persistent volume. Switch to PostgreSQL to run more replicas.</p>
+                <div class="vm-about-code"><pre data-i18n-skip>kubectl create namespace vermicelli
+kubectl -n vermicelli create secret generic vermicelli-env \
+  --from-literal=SECRET_KEY="$(openssl rand -hex 32)"
+kubectl -n vermicelli apply -f deploy/kubernetes.yaml
+kubectl -n vermicelli port-forward svc/vermicelli 8000:80</pre><button type="button" class="vm-btn vm-btn-ghost vm-btn-sm vm-about-copy">Copy</button></div>
+            </div>
+            <div class="vm-about-install-panel" role="tabpanel" id="installPython" aria-labelledby="installTabPython" hidden>
+                <p>A virtual machine without containers: gunicorn under systemd, nginx in front for HTTPS.</p>
+                <div class="vm-about-code"><pre data-i18n-skip>sudo git clone https://github.com/namig7/vermicelli /opt/vermicelli
+cd /opt/vermicelli
+sudo python3 -m venv .venv
+sudo .venv/bin/pip install -r requirements.txt gunicorn
+sudo cp .env.example .env   # set SECRET_KEY
+sudo useradd --system --home /opt/vermicelli vermicelli
+sudo chown -R vermicelli:vermicelli /opt/vermicelli
+sudo cp deploy/vermicelli.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now vermicelli</pre><button type="button" class="vm-btn vm-btn-ghost vm-btn-sm vm-about-copy">Copy</button></div>
+            </div>
+        </div>
+    </section>
 
-    <!-- Additional Resources -->
-    <h3 class="text-2xl font-bold text-gray-800 mb-4">Additional Resources</h3>
-    <ul class="list-disc list-inside text-gray-700 space-y-2">
-        <li>
-            <a href="https://semver.org" class="text-yellow-500 hover:text-yellow-600" target="_blank">Semantic Versioning (SemVer)</a> 
-            – Visit the official site to learn the detailed SemVer specifications.
-        </li>
-        <li>
-            <a href="https://git-scm.com/book/en/v2/Git-Basics-Tagging" class="text-yellow-500 hover:text-yellow-600" target="_blank">Git Tagging for Releases</a> 
-            – Learn how Git tags can help you label and identify specific points in your project history.
-        </li>
-        <li>
-            <a href="https://www.atlassian.com/git/tutorials/comparing-workflows" class="text-yellow-500 hover:text-yellow-600" target="_blank">Git Workflows</a> 
-            – Explore different Git workflows to optimize your team's version control processes.
-        </li>
-    </ul>
+    <section class="vm-about-ci" aria-labelledby="aboutCiTitle">
+        <h2 id="aboutCiTitle" class="vm-about-h2">Release from your pipeline</h2>
+        <p class="vm-about-lead">Create an increment on an application, copy its API key into your CI secrets and call it after each build. The response contains the new version, ready to tag your image or build.</p>
+        <div class="vm-about-ci-grid">
+            <ul class="vm-about-ci-list">
+                <li><span data-vm-icon="terminal"></span>GitHub Actions, GitLab CI, Bitbucket Pipelines, Jenkins or any shell</li>
+                <li><span data-vm-icon="layers"></span>The increment decides which part goes up: major, minor, patch or a pre-release</li>
+                <li><span data-vm-icon="message-square-text"></span>Release notes come from your commit message</li>
+            </ul>
+            <div class="vm-about-code"><pre data-i18n-skip>curl -X POST "{{ vermicelli_url or 'https://vermicelli.example.com' }}/app/APP_ID/update_version" \
+  -H "X-API-Key: $VERMICELLI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"release_notes": "Add Apple Pay support",
+       "commit": "'"$GITHUB_SHA"'"}'
 
+# {"new_version": "2.5.0", ...}</pre><button type="button" class="vm-btn vm-btn-ghost vm-btn-sm vm-about-copy">Copy</button></div>
+        </div>
+    </section>
+
+    <section aria-labelledby="aboutStartTitle">
+        <h2 id="aboutStartTitle" class="vm-about-h2">Get started</h2>
+        <ol class="vm-about-steps">
+            <li><b>Create a project and an application</b><span>Group related services in a project, then add each application with its first version.</span></li>
+            <li><b>Release from CI</b><span>Create an increment key on the application and call the API from your pipeline after each build.</span></li>
+            <li><b>Add deployments</b><span>Add the address of each environment so the overview can show what runs where.</span></li>
+        </ol>
+        <p class="vm-about-more"><a href="/guide" data-page="guide">Every page is explained step by step in the documentation.</a></p>
+    </section>
 </div>
+<script src="{{ url_for('static', filename='js/pages/about.js') }}"></script>

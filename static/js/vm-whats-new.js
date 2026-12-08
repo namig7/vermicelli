@@ -1,0 +1,123 @@
+/* "What's new" for the running release (APP_VERSION in core.py, keep it in step with CHANGELOG.md).
+   Any [data-whats-new] element opens it. Until someone has opened it for this version, those
+   elements carry a small dot (remembered per browser). */
+(function () {
+    'use strict';
+
+    const META = document.querySelector('meta[name="vm-version"]');
+    const VERSION = META ? META.content : '';
+    const SEEN_KEY = 'vm.seenWhatsNew';
+    const RELEASES = 'https://github.com/namig7/vermicelli/releases';
+
+    const SECTIONS = [
+        {
+            icon: 'layout-dashboard', title: 'A new overview',
+            items: [
+                'Four headline numbers: deployments up, 30-day uptime, applications on the latest version and time to production.',
+                'My applications with stars, an activity feed you can mark as seen, and a Needs attention list with one-click checks.',
+                'Pipeline view of every environment, Dev → Test → Stage → Prod, with drift and releases behind.',
+                'Release activity and time to production charts. Pick the modules you want and filter by project.'
+            ]
+        },
+        {
+            icon: 'server', title: 'Deployments and health',
+            items: [
+                'Four environment types and scheduled checks of each deployment\'s version and health endpoints.',
+                'Application health per environment, 30-day uptime, outages and time to recover.',
+                'A public status page per project and a version badge per application.'
+            ]
+        },
+        {
+            icon: 'tag', title: 'Releases',
+            items: [
+                'Release from CI with increment keys; pre-release and build labels with your own pattern. Admins can set a version by hand to repair history.',
+                'Release timeline with search, filters and export, version comparison and commit links.',
+                'Repository branches from GitHub, GitLab or Gitea with the last commit and build status.'
+            ]
+        },
+        {
+            icon: 'users', title: 'People and access',
+            items: [
+                'Projects with managers and operators, access per application, statuses and pins.',
+                'Profiles with avatars and job details. Admins open anyone\'s details from any username.',
+                'Notifications in the header, plus Slack, Teams or JSON webhooks per project.'
+            ]
+        },
+        {
+            icon: 'sliders', title: 'Made for every day',
+            items: [
+                'A new design with light and dark themes, in English, Spanish and Russian.',
+                'Command palette (Ctrl K) and keyboard shortcuts.',
+                'Your own language, time zone, date format, start page and table density; active sessions per device.',
+                'Documentation inside the app and a feedback form that files an issue on GitHub.'
+            ]
+        },
+        {
+            icon: 'shield-check', title: 'For administrators',
+            items: [
+                'System settings: the Vermicelli URL, sign-up, default language, check schedule and Git providers.',
+                'Encrypted backups you can restore on another installation, server logs and an exportable audit log.',
+                'Database migrations run on start. Ready-made files for Docker, Compose, Kubernetes and systemd.'
+            ]
+        }
+    ];
+
+    function seen() {
+        try { return localStorage.getItem(SEEN_KEY) === VERSION; } catch (error) { return true; }
+    }
+
+    function markSeen() {
+        try { localStorage.setItem(SEEN_KEY, VERSION); } catch (error) { /* private mode */ }
+        document.querySelectorAll('[data-whats-new]').forEach(function (node) { node.classList.remove('has-news'); });
+    }
+
+    function contentNode() {
+        const escape = window.VM.escapeHtml;
+        const icon = function (name) { return window.VM.iconHtml ? window.VM.iconHtml(name, 'vm-icon') : ''; };
+        const node = document.createElement('div');
+        node.className = 'vm-whats-new';
+        node.innerHTML = `
+            <div class="vm-whats-new-hero">
+                <span class="vm-whats-new-version" data-i18n-skip>${escape(VERSION)}</span>
+                <p>Vermicelli is now a release control room: versions, environments, deployment health and the people behind every change, in one place.</p>
+            </div>
+            <div class="vm-whats-new-grid">
+                ${SECTIONS.map(function (section) {
+                    return `<section class="vm-whats-new-card">
+                        <h3><span class="vm-whats-new-icon">${icon(section.icon)}</span>${escape(section.title)}</h3>
+                        <ul>${section.items.map(function (item) { return `<li>${escape(item)}</li>`; }).join('')}</ul>
+                    </section>`;
+                }).join('')}
+            </div>
+            <p class="vm-whats-new-foot">Upgrading from 2.x? Back up the database first; the new tables are created on the first start.
+                <a href="${RELEASES}" target="_blank" rel="noopener noreferrer">All releases on GitHub</a></p>`;
+        return node;
+    }
+
+    function open() {
+        markSeen();
+        return window.VM.dialog({
+            title: "What's new in Vermicelli",
+            content: contentNode(),
+            className: 'vm-whats-new-modal',
+            wide: true,
+            confirmButtonText: 'Got it'
+        });
+    }
+
+    document.addEventListener('click', function (event) {
+        const trigger = event.target.closest('[data-whats-new]');
+        if (!trigger) return;
+        event.preventDefault();
+        open();
+    });
+
+    function markUnseen() {
+        if (!VERSION || seen()) return;
+        document.querySelectorAll('[data-whats-new]').forEach(function (node) { node.classList.add('has-news'); });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', markUnseen);
+    else markUnseen();
+
+    window.VM = Object.assign(window.VM || {}, { whatsNew: open, version: VERSION });
+}());

@@ -1,0 +1,17 @@
+{% extends '_layout.html' %}
+{% set page = 'changelog.html' %}
+{% block title %}What's new · Vermicelli{% endblock %}
+{% block description %}What changed in each version of Vermicelli.{% endblock %}
+{% block main %}
+  <div class="page-head">
+    <div class="wrap">
+      <p class="kicker">Changelog</p>
+      <h1>What's new</h1>
+      <p>Every version of Vermicelli and what changed in it. Upgrading is usually just pulling the new image and restarting; migrations run on start.</p>
+    </div>
+  </div>
+  <div class="wrap changelog">
+{{ changelog }}
+    <p class="changelog-more">Older versions are on <a href="{{ repo }}/releases">GitHub Releases</a>.</p>
+  </div>
+{% endblock %}

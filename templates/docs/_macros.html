@@ -1,0 +1,21 @@
+{# Building blocks of the documentation pages (templates/docs/<language>.html).
+   shot(): one screenshot in two themes; static/guide/light/ and static/guide/dark/ hold the same names. #}
+{% macro shot(name, caption, alt='') -%}
+    <figure class="vm-guide-figure">
+        <img class="vm-shot-light" src="{{ url_for('static', filename='guide/light/' ~ name ~ '.webp') }}" alt="{{ alt or caption }}" loading="lazy" width="1360" height="764">
+        <img class="vm-shot-dark" src="{{ url_for('static', filename='guide/dark/' ~ name ~ '.webp') }}" alt="{{ alt or caption }}" loading="lazy" width="1360" height="764">
+        <figcaption>{{ caption }}</figcaption>
+    </figure>
+{%- endmacro %}
+{% macro note(kind='') -%}
+    <div class="vm-guide-note {{ kind }}" role="note">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.85 8 A6.4 6.4 0 1 0 14.65 8 A6.4 6.4 0 1 0 1.85 8 Z"/><path d="M8.25 7.33 L8.25 11.31"/><circle cx="8.25" cy="4.91" r="1" fill="currentColor" stroke="none"/></svg>
+        <div>{{ caller() }}</div>
+    </div>
+{%- endmacro %}
+{% macro code(label, copy='Copy') -%}
+    <div class="vm-guide-code">
+        <div class="vm-guide-code-head"><span>{{ label }}</span><button type="button" class="vm-btn vm-btn-ghost vm-btn-sm" data-guide-copy>{{ copy }}</button></div>
+        <pre><code>{{ caller() }}</code></pre>
+    </div>
+{%- endmacro %}

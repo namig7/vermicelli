@@ -1,0 +1,864 @@
+/*
+ * Vermicelli UI runtime: Modal and Toast from the design system.
+ *
+ *   VM.toast({ title, text, type: 'success' | 'error' | 'warning' | 'info', timeout })
+ *   VM.dialog({ title, text, icon, input, inputLabel, inputValue, inputAttributes,
+ *               confirmButtonText, cancelButtonText, denyButtonText,
+ *               showCancelButton, showDenyButton, danger, preConfirm })
+ *     -> Promise<{ isConfirmed, isDenied, isDismissed, value }>
+ *
+ * window.Swal is a compatibility layer over these two for the existing
+ * Swal.fire(...) call sites, so SweetAlert2 is no longer loaded.
+ */
+(function (window, document) {
+    'use strict';
+
+    /* Hairline icon names (static/js/vm-icons.js) for each notice type. */
+    const ICONS = { success: 'circle-check', error: 'warning', warning: 'alert', info: 'info', question: 'help', close: 'x' };
+
+    function el(tag, attrs, children) {
+        const node = document.createElement(tag);
+        Object.keys(attrs || {}).forEach(function (key) {
+            const value = attrs[key];
+            if (value === undefined || value === null || value === false) return;
+            if (key === 'class') node.className = value;
+            else if (key === 'text') node.textContent = value;
+            else node.setAttribute(key, value === true ? '' : value);
+        });
+        (children || []).forEach(function (child) {
+            if (child) node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+        });
+        return node;
+    }
+
+    function icon(name, extraClass) {
+        return window.VM.icon(ICONS[name] || name, extraClass || 'vm-icon');
+    }
+
+    /* ---------- Toast ---------- */
+
+    let region = null;
+    let alertRegion = null;
+
+    function ensureRegions() {
+        if (region && document.body.contains(region)) return;
+        region = el('div', { class: 'vm-toast-region', role: 'status', 'aria-live': 'polite' });
+        alertRegion = el('div', { class: 'vm-toast-region', role: 'alert', 'aria-live': 'assertive', style: 'bottom:auto;top:max(16px, env(safe-area-inset-top, 0px))' });
+        document.body.appendChild(region);
+        document.body.appendChild(alertRegion);
+    }
+
+    function toast(options) {
+        const opts = typeof options === 'string' ? { title: options } : (options || {});
+        const type = ['success', 'error', 'warning', 'info'].indexOf(opts.type) >= 0 ? opts.type : 'info';
+        const isError = type === 'error';
+        const timeout = opts.timeout !== undefined ? opts.timeout : (isError ? 0 : 5000);
+        ensureRegions();
+
+        const colour = { success: 'var(--success)', error: 'var(--danger)', warning: 'var(--warning)', info: 'var(--info)' }[type];
+        const iconWrap = el('span', { style: 'color:' + colour + ';display:inline-flex' }, [icon(type, 'vm-icon-md')]);
+        const body = el('div', { class: 'vm-toast-body' }, [
+            opts.title ? el('b', { text: opts.title }) : null,
+            opts.text ? el('span', { text: opts.text }) : null
+        ]);
+        const close = el('button', { type: 'button', class: 'vm-icon-btn vm-icon-btn-sm vm-toast-close', 'aria-label': 'Dismiss notification' }, [icon('close', 'vm-icon')]);
+        const node = el('div', { class: 'vm-toast' }, [iconWrap, body, close]);
+
+        let timer = null;
+        function dismiss() {
+            clearTimeout(timer);
+            if (node.parentNode) node.parentNode.removeChild(node);
+        }
+        function arm() {
+            if (timeout > 0) timer = setTimeout(dismiss, timeout);
+        }
+        close.addEventListener('click', dismiss);
+        node.addEventListener('mouseenter', function () { clearTimeout(timer); });
+        node.addEventListener('mouseleave', arm);
+        node.addEventListener('focusin', function () { clearTimeout(timer); });
+        node.addEventListener('focusout', arm);
+
+        (isError ? alertRegion : region).appendChild(node);
+        arm();
+        return { dismiss: dismiss };
+    }
+
+    /* ---------- Modal ---------- */
+
+    let dialogCounter = 0;
+
+    function dialog(options) {
+        const opts = options || {};
+        return new Promise(function (resolve) {
+            dialogCounter += 1;
+            const id = 'vm-dialog-' + dialogCounter;
+            const returnFocus = document.activeElement;
+            const iconName = opts.icon && ICONS[opts.icon] ? opts.icon : null;
+
+            const titleNode = el('h2', { id: id + '-title', text: opts.title || '' });
+            const closeBtn = el('button', { type: 'button', class: 'vm-icon-btn', 'aria-label': 'Close' }, [icon('close', 'vm-icon')]);
+            const head = el('div', { class: 'vm-modal-head' }, [
+                el('div', { class: 'vm-modal-head-title' }, [
+                    iconName ? el('span', { class: 'vm-modal-icon vm-modal-icon-' + iconName }, [icon(iconName)]) : null,
+                    opts.subtitle ? el('div', { class: 'vm-modal-titles' }, [titleNode, el('p', { class: 'vm-modal-subtitle', text: opts.subtitle })]) : titleNode
+                ]),
+                closeBtn
+            ]);
+
+            const bodyChildren = [];
+            if (opts.text) bodyChildren.push(el('p', { class: 'vm-modal-text', id: id + '-text', text: opts.text }));
+            if (opts.content) bodyChildren.push(opts.content);  // a DOM node built by the caller
+
+            let inputNode = null;
+            const errorNode = el('p', { class: 'vm-error', id: id + '-error', role: 'alert', hidden: true });
+            if (opts.input) {
+                const inputAttrs = Object.assign({}, opts.inputAttributes || {}, {
+                    class: 'vm-input',
+                    id: id + '-input',
+                    type: opts.input === 'password' ? 'password' : (opts.input === 'email' ? 'email' : 'text'),
+                    'aria-describedby': id + '-error',
+                    placeholder: opts.inputPlaceholder || null
+                });
+                inputNode = el('input', inputAttrs);
+                if (opts.inputValue !== undefined && opts.inputValue !== null) inputNode.value = opts.inputValue;
+                bodyChildren.push(el('div', { class: 'vm-field' }, [
+                    el('label', { class: 'vm-label', for: id + '-input', text: opts.inputLabel || opts.title || 'Value' }),
+                    inputNode,
+                    errorNode
+                ]));
+            }
+            const body = el('div', { class: 'vm-modal-body' }, bodyChildren);
+
+            const danger = !!opts.danger;
+            const confirmBtn = el('button', { type: 'submit', class: 'vm-btn ' + (danger ? 'vm-btn-danger' : 'vm-btn-primary'), text: opts.confirmButtonText || 'OK' });
+            const denyBtn = opts.showDenyButton ? el('button', { type: 'button', class: 'vm-btn vm-btn-secondary', text: opts.denyButtonText || 'No' }) : null;
+            const cancelBtn = opts.showCancelButton ? el('button', { type: 'button', class: 'vm-btn vm-btn-ghost', text: opts.cancelButtonText || 'Cancel' }) : null;
+            const foot = el('div', { class: 'vm-modal-foot' }, [cancelBtn, denyBtn ? el('span', { class: 'vm-spacer' }) : null, denyBtn, confirmBtn]);
+
+            const form = el('form', { method: 'dialog', novalidate: true }, [head, body.childNodes.length ? body : null, foot]);
+            const node = el('dialog', {
+                class: 'vm-modal' + (opts.wide ? ' vm-modal-wide' : '') + (opts.className ? ' ' + opts.className : ''),
+                'aria-labelledby': id + '-title',
+                'aria-describedby': opts.text ? id + '-text' : null
+            }, [form]);
+
+            let settled = false;
+            function finish(result) {
+                if (settled) return;
+                settled = true;
+                if (node.open) node.close();
+                if (node.parentNode) node.parentNode.removeChild(node);
+                if (returnFocus && typeof returnFocus.focus === 'function' && document.contains(returnFocus)) {
+                    returnFocus.focus();
+                }
+                resolve(Object.assign({ isConfirmed: false, isDenied: false, isDismissed: false }, result));
+            }
+            function showError(message) {
+                errorNode.textContent = message;
+                errorNode.hidden = false;
+                if (inputNode) {
+                    inputNode.setAttribute('aria-invalid', 'true');
+                    inputNode.focus();
+                }
+            }
+
+            form.addEventListener('submit', function (event) {
+                event.preventDefault();
+                let value = inputNode ? inputNode.value : true;
+                if (typeof opts.preConfirm === 'function') {
+                    activeValidation = showError;
+                    errorNode.hidden = true;
+                    const checked = opts.preConfirm(value);
+                    activeValidation = null;
+                    if (checked === false || !errorNode.hidden) return;
+                    if (checked !== undefined) value = checked;
+                }
+                finish({ isConfirmed: true, value: value });
+            });
+            if (denyBtn) denyBtn.addEventListener('click', function () { finish({ isDenied: true, value: false }); });
+            if (cancelBtn) cancelBtn.addEventListener('click', function () { finish({ isDismissed: true, dismiss: 'cancel' }); });
+            closeBtn.addEventListener('click', function () { finish({ isDismissed: true, dismiss: 'close' }); });
+            node.addEventListener('cancel', function (event) {
+                event.preventDefault();
+                finish({ isDismissed: true, dismiss: 'esc' });
+            });
+            node.addEventListener('click', function (event) {
+                if (event.target === node) finish({ isDismissed: true, dismiss: 'backdrop' });
+            });
+
+            document.body.appendChild(node);
+            node.showModal();
+            const initial = opts.initialFocus ? node.querySelector(opts.initialFocus) : null;
+            (initial || inputNode || (danger && cancelBtn) || confirmBtn).focus({ preventScroll: true });
+            if (inputNode && inputNode.select) inputNode.select();
+        });
+    }
+
+    let activeValidation = null;
+
+    /* ---------- SweetAlert2 compatibility ---------- */
+
+    function wantsDanger(options) {
+        const custom = options.customClass || {};
+        return /btn-danger/.test(custom.confirmButton || '') || options.icon === 'warning' && /delete|remove|restore|revoke/i.test(options.confirmButtonText || '');
+    }
+
+    const Swal = {
+        fire: function (titleOrOptions, text, iconName) {
+            const options = typeof titleOrOptions === 'object' && titleOrOptions !== null
+                ? titleOrOptions
+                : { title: titleOrOptions, text: text, icon: iconName };
+            const isNotice = !options.showCancelButton && !options.showDenyButton && !options.input && !options.preConfirm;
+            if (isNotice && (options.icon === 'success' || options.icon === 'error')) {
+                toast({
+                    type: options.icon,
+                    title: options.text ? (options.title || '').replace(/!+$/, '') : '',
+                    text: options.text || options.title || ''
+                });
+                return Promise.resolve({ isConfirmed: true, isDenied: false, isDismissed: false, value: true });
+            }
+            return dialog(Object.assign({}, options, { danger: wantsDanger(options) }));
+        },
+        showValidationMessage: function (message) {
+            if (activeValidation) activeValidation(message);
+        },
+        isVisible: function () {
+            return !!document.querySelector('dialog.vm-modal[open]');
+        }
+    };
+
+    /* ---------- Legacy overlay modals ----------
+     * Pages still contain hand-built "fixed inset-0" overlays toggled with the
+     * "hidden" class. Give each one dialog semantics while open: role/aria-modal,
+     * a label, initial focus, a Tab focus trap, Esc to close and focus return.
+     */
+    const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const openOverlays = [];
+    let overlayCounter = 0;
+
+    function isLegacyOverlay(node) {
+        return node && node.nodeType === 1 && node.classList.contains('fixed') && node.classList.contains('inset-0') && node.tagName !== 'DIALOG';
+    }
+    function overlayVisible(node) {
+        return !node.classList.contains('hidden') && window.getComputedStyle(node).display !== 'none';
+    }
+    function focusables(node) {
+        return Array.prototype.filter.call(node.querySelectorAll(FOCUSABLE), function (item) {
+            return item.offsetParent !== null || window.getComputedStyle(item).position === 'fixed';
+        });
+    }
+    function closeControl(node) {
+        const buttons = node.querySelectorAll('button, [role="button"], a');
+        for (let i = 0; i < buttons.length; i += 1) {
+            const button = buttons[i];
+            const label = (button.getAttribute('aria-label') || button.getAttribute('title') || button.id || '').toLowerCase();
+            if (/close|cancel|dismiss/.test(label)) return button;
+        }
+        for (let i = 0; i < buttons.length; i += 1) {
+            if (/^\s*(cancel|close)\s*$/i.test(buttons[i].textContent || '')) return buttons[i];
+        }
+        return null;
+    }
+    function onOverlayOpen(node) {
+        if (openOverlays.some(function (entry) { return entry.node === node; })) return;
+        node.setAttribute('role', 'dialog');
+        node.setAttribute('aria-modal', 'true');
+        if (!node.getAttribute('aria-labelledby') && !node.getAttribute('aria-label')) {
+            const heading = node.querySelector('h1, h2, h3, h4');
+            if (heading) {
+                if (!heading.id) { overlayCounter += 1; heading.id = 'vm-overlay-title-' + overlayCounter; }
+                node.setAttribute('aria-labelledby', heading.id);
+            }
+        }
+        openOverlays.push({ node: node, returnFocus: document.activeElement });
+        window.setTimeout(function () {
+            if (node.contains(document.activeElement)) return;
+            const target = focusables(node)[0];
+            if (target) target.focus({ preventScroll: true });
+            else { node.setAttribute('tabindex', '-1'); node.focus({ preventScroll: true }); }
+        }, 30);
+    }
+    function onOverlayClose(node) {
+        const index = openOverlays.findIndex(function (entry) { return entry.node === node; });
+        if (index < 0) return;
+        const entry = openOverlays.splice(index, 1)[0];
+        const target = entry.returnFocus;
+        if (target && document.contains(target) && typeof target.focus === 'function' && !document.querySelector('dialog[open]')) {
+            target.focus();
+        }
+    }
+    function topOverlay() {
+        for (let i = openOverlays.length - 1; i >= 0; i -= 1) {
+            if (document.contains(openOverlays[i].node) && overlayVisible(openOverlays[i].node)) return openOverlays[i].node;
+        }
+        return null;
+    }
+    function watchOverlays() {
+        if (!('MutationObserver' in window) || !document.body) return;
+        new MutationObserver(function (mutations) {
+            mutations.forEach(function (mutation) {
+                if (mutation.type === 'attributes' && isLegacyOverlay(mutation.target)) {
+                    if (overlayVisible(mutation.target)) onOverlayOpen(mutation.target);
+                    else onOverlayClose(mutation.target);
+                } else if (mutation.type === 'childList') {
+                    for (let i = openOverlays.length - 1; i >= 0; i -= 1) {
+                        if (!document.contains(openOverlays[i].node)) openOverlays.splice(i, 1);
+                    }
+                }
+            });
+        }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+
+        document.addEventListener('keydown', function (event) {
+            if (document.querySelector('dialog[open]')) return;
+            const node = topOverlay();
+            if (!node) return;
+            if (event.key === 'Escape') {
+                window.setTimeout(function () {
+                    if (!overlayVisible(node)) return;
+                    const control = closeControl(node);
+                    if (control) control.click();
+                    else node.classList.add('hidden');
+                }, 0);
+            } else if (event.key === 'Tab') {
+                const items = focusables(node);
+                if (!items.length) { event.preventDefault(); return; }
+                const first = items[0];
+                const last = items[items.length - 1];
+                if (!node.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+                else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+                else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+            }
+        });
+    }
+    const IB_SKIP = '.vm-ib, .vm-icon-btn, .vm-avatar, .vm-search-trigger, .vm-segmented button, .theme-toggle-button, [role="switch"], [role="tab"], .vm-tab, .toggle-version-increment-enabled, [data-no-ib]';
+    function tagIconButtons(root) {
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll('button, a.btn, [role="button"]').forEach(function (el) {
+            if (el.classList.contains('vm-ib') || el.matches(IB_SKIP)) return;
+            if (!el.querySelector('svg')) return;
+            if ((el.textContent || '').trim()) return;
+            if (el.querySelector('span[class*="absolute"], span[class*="rounded-full"]')) return;
+            el.classList.add('vm-ib');
+            const label = (el.getAttribute('aria-label') || el.getAttribute('title') || '').toLowerCase();
+            if (/delete|remove|revoke/.test(label)) el.classList.add('vm-ib-danger');
+        });
+    }
+    function watchIconButtons() {
+        tagIconButtons(document);
+        let timer = null;
+        new MutationObserver(function () {
+            clearTimeout(timer);
+            timer = setTimeout(function () { tagIconButtons(document); }, 30);
+        }).observe(document.body, { childList: true, subtree: true });
+    }
+    function start() { watchOverlays(); watchIconButtons(); }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+
+    /* "Project / Application" label. Inline by default; { stack: true } puts the project on its own
+       line for narrow places. Without a project only the application name is shown. */
+    function appLabel(projectName, appName, options) {
+        options = options || {};
+        const label = el('span', { class: 'vm-app-label' + (options.stack ? ' vm-app-label-stack' : ''), 'data-i18n-skip': true });
+        if (projectName) label.appendChild(el('span', { class: 'vm-app-label-project', text: projectName + ' /' }));
+        label.appendChild(el('span', { class: 'vm-app-label-name', text: appName || '' }));
+        return label;
+    }
+
+    /* Version change with the changed part highlighted in the colour of its kind
+       (major = crust, minor = golden, patch = boiled), e.g. 4.2.7 → 4.[3].0.
+       The kind is also given as text for screen readers and on hover. */
+    const SEGMENT_KIND = ['major', 'minor', 'patch'];
+    const SEGMENT_NAME = { major: 'Major', minor: 'Minor', patch: 'Patch', pre: 'Pre-release' };
+    function splitVersion(version) {
+        const text = String(version || '');
+        const cut = text.search(/[-+]/);
+        return { core: (cut < 0 ? text : text.slice(0, cut)).split('.'), suffix: cut < 0 ? '' : text.slice(cut) };
+    }
+    function versionSegment(previous, version) {
+        if (!previous) return null;
+        const a = splitVersion(previous), b = splitVersion(version);
+        for (let i = 0; i < b.core.length; i += 1) {
+            if (a.core[i] !== b.core[i]) return { index: i, kind: SEGMENT_KIND[i] || 'patch' };
+        }
+        return a.suffix !== b.suffix ? { index: -1, kind: 'pre' } : null;
+    }
+    function versionMarked(version, change) {
+        const node = el('span', { class: 'vm-ver' });
+        if (!change) { node.textContent = version || ''; return node; }
+        const parts = splitVersion(version);
+        parts.core.forEach(function (part, i) {
+            if (i) node.appendChild(document.createTextNode('.'));
+            if (i === change.index) node.appendChild(el('mark', { class: 'vm-ver-seg is-' + change.kind, text: part }));
+            else node.appendChild(document.createTextNode(part));
+        });
+        if (parts.suffix) {
+            if (change.index === -1) node.appendChild(el('mark', { class: 'vm-ver-seg is-pre', text: parts.suffix }));
+            else node.appendChild(document.createTextNode(parts.suffix));
+        }
+        return node;
+    }
+    // options.arrow === false shows only the new version (still highlighted).
+    function versionChange(previous, version, options) {
+        options = options || {};
+        const change = versionSegment(previous, version);
+        const wrap = el('span', { class: 'vm-ver-change', title: change ? SEGMENT_NAME[change.kind] + ' release' : (previous ? '' : 'First release') });
+        if (previous && options.arrow !== false) {
+            wrap.appendChild(el('span', { class: 'vm-ver vm-ver-from', text: previous }));
+            wrap.appendChild(el('span', { class: 'vm-ver-arrow', 'aria-hidden': 'true', text: '→' }));
+        }
+        wrap.appendChild(versionMarked(version, change));
+        if (change) wrap.appendChild(el('span', { class: 'sr-only', text: ' (' + SEGMENT_NAME[change.kind] + ')' }));
+        return wrap;
+    }
+
+    /* Uptime rings: one ring per environment type (Production outermost). environments come from
+       the API as [{type, type_label, percent, checks}], Production first. */
+    const RING_SHORT = { production: 'Prod', staging: 'Stage', testing: 'Test', development: 'Dev' };
+    function uptimeRings(environments, options) {
+        options = options || {};
+        const list = (environments || []).slice(0, 4);
+        if (!list.length) return null;
+        const ns = 'http://www.w3.org/2000/svg';
+        function svgEl(tag, attrs) {
+            const node = document.createElementNS(ns, tag);
+            Object.keys(attrs).forEach(function (key) { node.setAttribute(key, attrs[key]); });
+            return node;
+        }
+        const svg = svgEl('svg', { viewBox: '0 0 68 68', 'aria-hidden': 'true' });
+        const legend = el('ul');
+        list.forEach(function (env, i) {
+            const r = 31 - i * 7.5;
+            const length = 2 * Math.PI * r;
+            const type = RING_SHORT[env.type] ? env.type : 'other';
+            svg.appendChild(svgEl('circle', { class: 'vm-ring-track', cx: 34, cy: 34, r: r }));
+            const arc = svgEl('circle', { class: 'vm-ring-arc is-' + type, cx: 34, cy: 34, r: r,
+                'stroke-dasharray': (length * Math.max(0, Math.min(100, env.percent)) / 100).toFixed(2) + ' ' + length.toFixed(2) });
+            svg.appendChild(arc);
+            // Anelli: the arc is drawn as a pasta strand, with a light core and a thin centre line.
+            ['vm-ring-core', 'vm-ring-mid is-' + type].forEach(function (cls) {
+                svg.appendChild(svgEl('circle', { class: cls, cx: 34, cy: 34, r: r, 'stroke-dasharray': arc.getAttribute('stroke-dasharray') }));
+            });
+            const percent = env.percent >= 99.95 ? '100' : env.percent.toFixed(env.percent >= 99 ? 2 : 1);
+            legend.appendChild(el('li', { title: env.type_label + ': ' + percent + '% of ' + env.checks.toLocaleString('en-US') + ' checks passed' }, [
+                el('i', { class: 'is-' + type }), RING_SHORT[env.type] || env.type_label, el('b', { text: percent + '%' })
+            ]));
+        });
+        return el('div', { class: 'vm-rings', role: 'img', 'aria-label': options.label || ('Uptime by environment: ' + list.map(function (env) { return env.type_label + ' ' + env.percent + '%'; }).join(', ')) }, [svg, legend]);
+    }
+
+    /* "What ships": the releases between what a deployment runs and the latest version, with notes,
+       ready to copy as Markdown for a release meeting or chat. */
+    // opts.compare: two arbitrary versions were picked, so describe the range rather than a deployment.
+    function showChanges(appId, appName, fromVersion, toVersion, opts) {
+        const compare = !!(opts && opts.compare);
+        const content = el('div', { class: 'vm-changes' }, [el('p', { class: 'vm-changes-note', text: 'Loading…' })]);
+        let markdown = '';
+        dialog({
+            title: (appName ? appName + ': ' : '') + (fromVersion || '…') + ' → ' + (toVersion || 'latest'),
+            content: content,
+            wide: true,
+            confirmButtonText: 'Copy as Markdown',
+            showCancelButton: true,
+            cancelButtonText: 'Close',
+            preConfirm: function () {
+                if (!markdown) return false;
+                if (navigator.clipboard) navigator.clipboard.writeText(markdown).then(function () { toast({ title: 'Copied', type: 'success', timeout: 2000 }); });
+                return true;
+            }
+        });
+        const query = new URLSearchParams({ from: fromVersion || '', to: toVersion || '' });
+        fetch('/api/application/' + encodeURIComponent(appId) + '/changes?' + query.toString(), { headers: { Accept: 'application/json' } })
+            .then(function (response) { return response.json().then(function (body) { return { ok: response.ok, body: body }; }); })
+            .then(function (result) {
+                content.textContent = '';
+                if (!result.ok) {
+                    content.appendChild(el('p', { class: 'vm-error', text: result.body.error || 'Could not load the changes.' }));
+                    return;
+                }
+                markdown = result.body.markdown || '';
+                const versions = result.body.versions || [];
+                content.appendChild(el('p', { class: 'vm-changes-note', text: compare
+                    ? (versions.length ? versions.length + (versions.length === 1 ? ' release' : ' releases') + ' in this range, newest first.' : 'No releases in this range.')
+                    : versions.length
+                    ? versions.length + (versions.length === 1 ? ' release' : ' releases') + ' not yet on this deployment, newest first.'
+                    : 'Nothing to ship: this deployment already runs the latest release.' }));
+                const list = el('ol', { class: 'vm-changes-list' });
+                versions.forEach(function (version) {
+                    const head = el('div', { class: 'vm-changes-head' }, [
+                        el('span', { class: 'vm-changes-version', text: version.number }),
+                        version.segment ? el('span', { class: 'vm-badge vm-seg-' + version.segment, text: version.segment_label }) : null,
+                        el('span', { class: 'vm-changes-meta', text: [version.date, version.actor].filter(Boolean).join(' · ') }),
+                        version.commit_url ? el('a', { class: 'vm-changes-commit', href: version.commit_url, target: '_blank', rel: 'noopener noreferrer', text: version.commit_short })
+                            : (version.commit_short ? el('code', { class: 'vm-changes-commit', text: version.commit_short }) : null)
+                    ]);
+                    list.appendChild(el('li', {}, [head, version.notes ? el('p', { class: 'vm-changes-notes', text: version.notes, 'data-i18n-skip': true }) : null]));
+                });
+                content.appendChild(list);
+                if (result.body.compare_url) {
+                    content.appendChild(el('p', { class: 'vm-changes-note' }, [el('a', { href: result.body.compare_url, target: '_blank', rel: 'noopener noreferrer', text: 'Compare the commits in the repository' })]));
+                }
+            })
+            .catch(function () {
+                content.textContent = '';
+                content.appendChild(el('p', { class: 'vm-error', text: 'Could not load the changes.' }));
+            });
+    }
+
+    // Any element with data-ships-app opens the "what ships" changelog (behind chips, deployment rows).
+    document.addEventListener('click', function (event) {
+        const trigger = event.target.closest && event.target.closest('[data-ships-app]');
+        if (!trigger) return;
+        event.preventDefault();
+        event.stopPropagation();
+        showChanges(trigger.getAttribute('data-ships-app'), trigger.getAttribute('data-ships-name') || '', trigger.getAttribute('data-ships-from') || '', trigger.getAttribute('data-ships-to') || '');
+    });
+
+    function shipsAttrs(appId, appName, fromVersion, toVersion) {
+        return { 'data-ships-app': String(appId), 'data-ships-name': appName || '', 'data-ships-from': fromVersion || '', 'data-ships-to': toVersion || '' };
+    }
+
+
+    /* Searchable select: VM.searchSelect(selectElement) keeps the native <select> as the value
+       holder (hidden) and shows a button with a filterable list next to it. Change events still
+       fire on the <select>. Call .refresh() after replacing the select's options. */
+    var searchSelectCount = 0;
+    function searchSelect(select, options) {
+        if (!select) return null;
+        if (select._vmSearchSelect) { select._vmSearchSelect.refresh(); return select._vmSearchSelect; }
+        options = options || {};
+        var id = 'vmss' + (++searchSelectCount);
+        var wrap = document.createElement('div');
+        wrap.className = 'vm-ss' + (options.className ? ' ' + options.className : '');
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'vm-ss-button';
+        button.setAttribute('data-no-ib', '');
+        button.setAttribute('aria-haspopup', 'listbox');
+        button.setAttribute('aria-expanded', 'false');
+        if (select.getAttribute('aria-label')) button.setAttribute('aria-label', select.getAttribute('aria-label'));
+        var current = document.createElement('span');
+        current.className = 'vm-ss-value';
+        button.appendChild(current);
+        button.insertAdjacentHTML('beforeend', window.VM.iconHtml('chevron-down', 'vm-ss-caret'));
+        var panel = document.createElement('div');
+        panel.className = 'vm-ss-panel';
+        panel.hidden = true;
+        var search = document.createElement('input');
+        search.type = 'search';
+        search.className = 'vm-ss-search';
+        search.placeholder = options.placeholder || 'Type to filter...';
+        search.setAttribute('aria-label', options.placeholder || 'Type to filter...');
+        search.setAttribute('aria-controls', id);
+        search.autocomplete = 'off';
+        var list = document.createElement('ul');
+        list.className = 'vm-ss-list';
+        list.id = id;
+        list.setAttribute('role', 'listbox');
+        var searchable = options.search !== undefined ? !!options.search : select.options.length > 7;
+        if (searchable) panel.appendChild(search);
+        else panel.classList.add('is-plain');
+        panel.appendChild(list);
+        // Keep the select's place in the layout: full width stays full width, otherwise at least as wide.
+        var parentWidth = select.parentNode && select.parentNode.clientWidth;
+        var ownWidth = select.offsetWidth;
+        if (ownWidth && parentWidth && ownWidth >= parentWidth - 2) wrap.classList.add('vm-ss-block');
+        else if (ownWidth) wrap.style.minWidth = ownWidth + 'px';
+        select.parentNode.insertBefore(wrap, select);
+        wrap.appendChild(select);
+        wrap.appendChild(button);
+        wrap.appendChild(panel);
+        select.classList.add('vm-ss-native');
+        select.tabIndex = -1;
+        select.setAttribute('aria-hidden', 'true');
+        var active = -1;
+
+        function items() { return Array.prototype.slice.call(list.querySelectorAll('[role="option"]')); }
+        function setActive(index) {
+            var all = items();
+            if (!all.length) { active = -1; return; }
+            active = Math.max(0, Math.min(index, all.length - 1));
+            all.forEach(function (item, i) { item.classList.toggle('is-active', i === active); });
+            all[active].scrollIntoView({ block: 'nearest' });
+            search.setAttribute('aria-activedescendant', all[active].id);
+        }
+        function renderList() {
+            var term = search.value.trim().toLowerCase();
+            list.textContent = '';
+            var shown = 0;
+            Array.prototype.forEach.call(select.options, function (option, index) {
+                if (term && option.value === '' ) return;
+                if (term && option.text.toLowerCase().indexOf(term) === -1) return;
+                var item = document.createElement('li');
+                item.id = id + '-' + index;
+                item.setAttribute('role', 'option');
+                item.className = 'vm-ss-option';
+                item.dataset.value = option.value;
+                item.setAttribute('aria-selected', option.value === select.value ? 'true' : 'false');
+                if (option.disabled) { item.setAttribute('aria-disabled', 'true'); item.classList.add('is-disabled'); }
+                item.textContent = option.text;
+                if (option.dataset.nest !== undefined) {
+                    item.insertAdjacentHTML('afterbegin', nestSvg(option.dataset.nest ? option.dataset.nest.split(',') : [], 20));
+                    item.classList.add('has-nest');
+                }
+                list.appendChild(item);
+                shown += 1;
+            });
+            if (!shown) {
+                var none = document.createElement('li');
+                none.className = 'vm-ss-empty';
+                none.textContent = options.empty || 'Nothing found.';
+                list.appendChild(none);
+            }
+            var selectedIndex = items().findIndex(function (item) { return item.getAttribute('aria-selected') === 'true'; });
+            setActive(term ? 0 : Math.max(0, selectedIndex));
+        }
+        function refresh() {
+            var option = select.options[select.selectedIndex];
+            current.textContent = option ? option.text : '';
+            button.title = current.textContent;
+            if (option && option.dataset.nest !== undefined) current.insertAdjacentHTML('afterbegin', nestSvg(option.dataset.nest ? option.dataset.nest.split(',') : [], 18));
+            current.classList.toggle('has-nest', !!(option && option.dataset.nest !== undefined));
+            button.disabled = select.disabled;
+            wrap.hidden = select.hidden || select.classList.contains('hidden');
+            if (!panel.hidden) renderList();
+        }
+        function open() {
+            if (!panel.hidden) return;
+            panel.hidden = false;
+            wrap.classList.add('is-open');
+            button.setAttribute('aria-expanded', 'true');
+            search.value = '';
+            renderList();
+            if (searchable) search.focus(); else list.focus();
+            document.addEventListener('mousedown', outside, true);
+        }
+        function close(focusButton) {
+            if (panel.hidden) return;
+            panel.hidden = true;
+            wrap.classList.remove('is-open');
+            button.setAttribute('aria-expanded', 'false');
+            document.removeEventListener('mousedown', outside, true);
+            if (focusButton) button.focus();
+        }
+        function outside(event) { if (!wrap.contains(event.target)) close(false); }
+        function choose(value) {
+            var changed = select.value !== value;
+            select.value = value;
+            refresh();
+            close(true);
+            if (changed) select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        button.addEventListener('click', function () { if (panel.hidden) open(); else close(true); });
+        button.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); open(); }
+        });
+        search.addEventListener('input', renderList);
+        function keys(event) {
+            if (event.key === 'ArrowDown') { event.preventDefault(); setActive(active + 1); }
+            else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(active - 1); }
+            else if (event.key === 'Enter') { event.preventDefault(); var all = items(); if (all[active] && all[active].getAttribute('aria-disabled') !== 'true') choose(all[active].dataset.value); }
+            else if (event.key === 'Escape') { event.preventDefault(); close(true); }
+            else if (event.key === 'Tab') { close(false); }
+        }
+        search.addEventListener('keydown', keys);
+        list.addEventListener('keydown', keys);
+        list.addEventListener('mousedown', function (event) { event.preventDefault(); });
+        list.addEventListener('click', function (event) {
+            var item = event.target.closest('[role="option"]');
+            if (item && item.getAttribute('aria-disabled') !== 'true') choose(item.dataset.value);
+        });
+        select.addEventListener('change', refresh);
+        // Options replaced, disabled or hidden by other scripts: keep the button in step.
+        new MutationObserver(function () { queueRefresh(select); }).observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'class', 'label'], characterData: true });
+        // Layout classes of the select (width, margins) move to the wrapper.
+        (select.getAttribute('class') || '').split(/\s+/).forEach(function (name) {
+            if (/^(w-|max-w-|min-w-|mt-|mb-|ml-|mr-|flex-1|grow|block$)/.test(name)) wrap.classList.add(name);
+        });
+        if (/(^|\s)(w-full|block)(\s|$)/.test(select.getAttribute('class') || '')) wrap.classList.add('vm-ss-block');
+        var api = { refresh: refresh, open: open, close: close, element: wrap };
+        select._vmSearchSelect = api;
+        refresh();
+        return api;
+    }
+
+
+    // Project health ring: the project's applications grouped by state, one arc per group sized
+    // by its count, drawn as a pasta ring (outline, light fill, centre line) like the uptime rings.
+    // states: 'ok' | 'behind' | 'down' | 'none' per application.
+    var NEST_ORDER = ['down', 'behind', 'ok', 'none'];
+    function nestCounts(states) {
+        var counts = { ok: 0, behind: 0, down: 0, none: 0 };
+        (states || []).forEach(function (state) { counts[counts[state] === undefined ? 'none' : state] += 1; });
+        return counts;
+    }
+    function nestSvg(states, size) {
+        size = size || 20;
+        var counts = nestCounts(states), n = (states || []).length;
+        var big = size >= 64, c = 50, r = big ? 40 : 36, w = big ? 11 : 20;
+        var parts = [];
+        NEST_ORDER.forEach(function (state) { if (counts[state]) parts.push(counts[state] + ' ' + state); });
+        var label = n ? n + (n === 1 ? ' application' : ' applications') : 'No applications';
+        var body = '';
+        if (!n) {
+            body = '<circle cx="50" cy="50" r="' + r + '" class="vm-nest-empty" stroke-width="' + (big ? 3 : 8) + '"/>';
+        } else {
+            var groups = NEST_ORDER.filter(function (state) { return counts[state]; });
+            var gap = groups.length > 1 ? (big ? 0.07 : 0.32) : 0, start = -Math.PI / 2;
+            groups.forEach(function (state) {
+                var sweep = counts[state] / n * 2 * Math.PI;
+                var a0 = start + gap / 2, a1 = start + sweep - gap / 2;
+                start += sweep;
+                var d;
+                if (groups.length === 1) {
+                    d = 'M50 ' + (50 - r) + ' A' + r + ' ' + r + ' 0 1 1 49.99 ' + (50 - r);
+                } else {
+                    d = 'M' + (c + r * Math.cos(a0)).toFixed(2) + ' ' + (c + r * Math.sin(a0)).toFixed(2) + ' A' + r + ' ' + r + ' 0 ' + (a1 - a0 > Math.PI ? 1 : 0) + ' 1 ' + (c + r * Math.cos(a1)).toFixed(2) + ' ' + (c + r * Math.sin(a1)).toFixed(2);
+                }
+                body += '<path d="' + d + '" class="vm-nest-arc is-' + state + '" stroke-width="' + w + '"/>';
+                if (big) {
+                    body += '<path d="' + d + '" class="vm-nest-fill is-' + state + '" stroke-width="' + (w - 5) + '"/>';
+                    body += '<path d="' + d + '" class="vm-nest-core" stroke-width="1.4"/>';
+                }
+            });
+        }
+        return '<svg class="vm-nest' + (big ? ' is-big' : '') + '" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" role="img" aria-label="' + label + '">' + body + '</svg>';
+    }
+
+    // Worst deployment state of an application, as a nest state.
+    var NEST_RANK = { down: 4, behind: 3, unknown: 2, unchecked: 1, current: 0 };
+    function nestState(deployments) {
+        var worst = null;
+        (deployments || []).forEach(function (dep) {
+            if (worst === null || (NEST_RANK[dep.state] || 0) > (NEST_RANK[worst] || 0)) worst = dep.state;
+        });
+        return worst === 'down' ? 'down' : worst === 'behind' ? 'behind' : worst === 'current' ? 'ok' : 'none';
+    }
+
+
+    /* Every <select> in the app uses the same dropdown (VM.searchSelect): upgraded as soon as it
+       appears. A select keeps its native look only with data-native, multiple or size > 1.
+       Values set by scripts (select.value, selectedIndex, option.selected, jQuery .val()) are
+       mirrored on the button. */
+    var refreshQueue = new Set();
+    function queueRefresh(select) {
+        if (!select || !select._vmSearchSelect) return;
+        if (!refreshQueue.size) Promise.resolve().then(function () {
+            refreshQueue.forEach(function (item) { if (item._vmSearchSelect) item._vmSearchSelect.refresh(); });
+            refreshQueue.clear();
+        });
+        refreshQueue.add(select);
+    }
+    function hookSetter(proto, prop, ownerOf) {
+        var desc = Object.getOwnPropertyDescriptor(proto, prop);
+        if (!desc || !desc.set || desc.set._vmHooked) return;
+        var setter = function (value) { desc.set.call(this, value); queueRefresh(ownerOf(this)); };
+        setter._vmHooked = true;
+        Object.defineProperty(proto, prop, { get: desc.get, set: setter, configurable: true, enumerable: desc.enumerable });
+    }
+    hookSetter(HTMLSelectElement.prototype, 'value', function (node) { return node; });
+    hookSetter(HTMLSelectElement.prototype, 'selectedIndex', function (node) { return node; });
+    hookSetter(HTMLOptionElement.prototype, 'selected', function (node) { return node.parentNode && node.closest ? node.closest('select') : null; });
+
+    function upgradeSelect(select) {
+        if (select._vmSearchSelect || select.multiple || select.size > 1 || select.hasAttribute('data-native') || select.closest('[data-native-selects]')) return;
+        searchSelect(select);
+    }
+    function upgradeAll(root) {
+        if (root.tagName === 'SELECT') { upgradeSelect(root); return; }
+        if (root.querySelectorAll) Array.prototype.forEach.call(root.querySelectorAll('select'), upgradeSelect);
+    }
+    function startUpgrades() {
+        upgradeAll(document.body);
+        new MutationObserver(function (records) {
+            records.forEach(function (record) {
+                Array.prototype.forEach.call(record.addedNodes, function (node) { if (node.nodeType === 1) upgradeAll(node); });
+            });
+        }).observe(document.body, { childList: true, subtree: true });
+    }
+    if (document.body) startUpgrades(); else document.addEventListener('DOMContentLoaded', startUpgrades);
+
+    // One escaper for the whole platform: null/undefined become '', numbers (0 included) are kept.
+    var HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+    function escapeHtml(value) {
+        return (value == null ? '' : String(value)).replace(/[&<>"']/g, function (ch) { return HTML_ESCAPES[ch]; });
+    }
+
+    window.VM = Object.assign(window.VM || {}, { escapeHtml: escapeHtml, toast: toast, dialog: dialog, appLabel: appLabel, versionChange: versionChange, versionSegment: versionSegment, uptimeRings: uptimeRings, showChanges: showChanges, shipsAttrs: shipsAttrs, searchSelect: searchSelect, nest: nestSvg, nestState: nestState, nestCounts: nestCounts });
+    window.Swal = Swal;
+}(window, document));
+
+/* Colour roles for people and access (see "Colour roles" in unified.css).
+   One hue per meaning: coral = platform admin, violet = project manager,
+   slate = can change things (Operator, Read Write), neutral = read only / none. */
+(function() {
+    var ACCESS_TONE = {
+        'Admin': 'vm-tone-admin',
+        'Manager': 'vm-tone-manager',
+        'Operator': 'vm-tone-write',
+        'RW': 'vm-tone-write',
+        'RO': 'vm-tone-read',
+        'No Access': 'vm-tone-none'
+    };
+    // API codes RW / RO stay stable for scripts; people see these words.
+    var ACCESS_WORDS = { 'RW': 'Can change', 'RO': 'View only' };
+    window.VMTone = {
+        forAccess: function(code) { return ACCESS_TONE[code] || 'vm-tone-read'; },
+        label: function(code) { return ACCESS_WORDS[code] || code; }
+    };
+}());
+
+/* Vermicelli URL in copied scripts: the real address (System settings → General) or the
+   $VERMICELLI_URL variable for pipelines that keep it in CI settings. The choice is per browser. */
+(function() {
+    var KEY = 'vermicelli:url-mode';
+    function read() { try { return localStorage.getItem(KEY) === 'variable' ? 'variable' : 'address'; } catch (e) { return 'address'; } }
+    var VMUrl = {
+        base: function() { return (document.body.dataset.baseUrl || window.location.origin).replace(/\/+$/, ''); },
+        mode: read,
+        setMode: function(mode) {
+            try { localStorage.setItem(KEY, mode === 'variable' ? 'variable' : 'address'); } catch (e) { /* private mode */ }
+            document.dispatchEvent(new CustomEvent('vm:url-mode', { detail: { mode: read() } }));
+        },
+        /* quoted shell value: "https://host" or "$VERMICELLI_URL" */
+        arg: function() { return read() === 'variable' ? '"$VERMICELLI_URL"' : '"' + VMUrl.base() + '"'; },
+        /* quoted shell URL with a path: "https://host/app/1/..." or "$VERMICELLI_URL/app/1/..." */
+        join: function(path) { return read() === 'variable' ? '"$VERMICELLI_URL' + path + '"' : '"' + VMUrl.base() + path + '"'; },
+        /* a two-option segmented control that stays in sync with every other copy on the page */
+        toggle: function() {
+            var group = document.createElement('div');
+            group.className = 'vm-url-mode';
+            group.setAttribute('role', 'group');
+            group.setAttribute('aria-label', 'Vermicelli URL in scripts');
+            [['address', 'Address'], ['variable', '$VERMICELLI_URL']].forEach(function(option) {
+                var button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'version-format-toggle-button';
+                button.dataset.urlMode = option[0];
+                button.textContent = option[1];
+                if (option[0] === 'variable') button.classList.add('vm-mono');
+                button.title = option[0] === 'variable'
+                    ? 'Use the $VERMICELLI_URL variable from your CI settings'
+                    : 'Write the address from System settings → General: ' + VMUrl.base();
+                button.addEventListener('click', function() { VMUrl.setMode(option[0]); });
+                group.appendChild(button);
+            });
+            function sync() {
+                group.querySelectorAll('button').forEach(function(button) {
+                    button.setAttribute('aria-pressed', button.dataset.urlMode === read() ? 'true' : 'false');
+                });
+            }
+            document.addEventListener('vm:url-mode', sync);
+            sync();
+            var wrap = document.createElement('div');
+            wrap.className = 'vm-url-mode-row';
+            var label = document.createElement('span');
+            label.className = 'vm-url-mode-label';
+            label.textContent = 'URL in scripts';
+            wrap.appendChild(label);
+            wrap.appendChild(group);
+            return wrap;
+        }
+    };
+    window.VMUrl = VMUrl;
+}());

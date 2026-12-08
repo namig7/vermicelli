@@ -4,36 +4,65 @@
 
 # Vermicelli
 
-Simple self-hosted version control automation to track and manage the versions of your applications.
+**The release control room for teams that ship many applications.** Self-hosted, open source.
+
+Vermicelli started as a version counter. Version 3 follows a release from the commit to production: it numbers every release, checks what each environment actually runs and whether it is healthy, and shows who changed what along the way.
 
 [![GitHub](https://img.shields.io/badge/GitHub-181717?style=flat&logo=github&logoColor=white)](https://github.com/namig7/vermicelli)
-![GitHub Created At](https://img.shields.io/github/created-at/namig7/vermicelli)
-![GitHub License](https://img.shields.io/github/license/namig7/vermicelli) ![GitHub last commit](https://img.shields.io/github/last-commit/namig7/vermicelli%2Fdevelop) ![GitHub code size in bytes](https://img.shields.io/github/languages/code-size/namig7/vermicelli) ![GitHub top language](https://img.shields.io/github/languages/top/namig7/vermicelli)
-[![CodeFactor](https://www.codefactor.io/repository/github/namig7/vermicelli/badge/develop)](https://www.codefactor.io/repository/github/namig7/vermicelli/overview/develop)
+![GitHub License](https://img.shields.io/github/license/namig7/vermicelli)
+![GitHub last commit](https://img.shields.io/github/last-commit/namig7/vermicelli)
+![GitHub top language](https://img.shields.io/github/languages/top/namig7/vermicelli)
+[![CodeFactor](https://www.codefactor.io/repository/github/namig7/vermicelli/badge)](https://www.codefactor.io/repository/github/namig7/vermicelli)
+[![Docker Pulls](https://img.shields.io/docker/pulls/namigg/vermicelli)](https://hub.docker.com/r/namigg/vermicelli)
+![Docker Image Size](https://img.shields.io/docker/image-size/namigg/vermicelli/latest)
 
-[![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=fff)](https://img.shields.io/docker/image-size/namigg/vermicelli/latest) 
-![Docker Image Size (tag)](https://img.shields.io/docker/image-size/namigg/vermicelli/latest)
-![Docker Pulls](https://img.shields.io/docker/pulls/namigg/vermicelli)
+<p align="center">
+  <img src="./static/guide/light/overview.webp" width="880" alt="The Vermicelli overview: deployments up, uptime, applications on the latest version and activity">
+</p>
 
-[![TailwindCSS](https://img.shields.io/badge/Tailwind%20CSS-%2338B2AC.svg?logo=tailwind-css&logoColor=white)](https://github.com/namig7/vermicelli) 
-[![GitHub Created At](https://img.shields.io/badge/Shell_Script-121011?style=flat&logo=gnu-bash&logoColor=white)](https://github.com/namig7/vermicelli)
+## What's new in 3.0.0
+
+A new design, a new overview and much more than version numbers: deployments and health, release timelines, people and access, notifications, three languages and built-in documentation. See [CHANGELOG.md](CHANGELOG.md) or *What's new* in the app.
 
 ## Features
 
-- **Create Multiple Applications**  
-  Manage multiple applications and group them into one or more projects.
+**Release**
+- Semantic versions (`MAJOR.MINOR.PATCH`) with pre-release and build parts in your own pattern.
+- One API call from CI per release, with a separate API key per increment; release notes and the commit are saved with each version.
+- A timeline of every version with search, filters, export and version comparison; links to commits and the latest build of each repository branch (GitHub, GitLab, Gitea).
 
-- **Version Tracking**  
-  Track each application’s Major.Minor.Patch version and increment specific segments (major, minor, patch) as needed.
+**Watch**
+- Deployments in four environment types (Development, Testing, Staging, Production); scheduled checks of each deployment's address, `/version` and `/health`.
+- A pipeline view of which version runs where, environments behind the latest release and staging → production time.
+- Application health per environment: 30-day uptime, outages and recovery time.
+- Public status pages per project and version badges for READMEs.
 
-- **Historical Log**  
-  Maintain a version history for each application, including release notes or additional details.
+**Work together**
+- Projects with managers and operators, read-only or read-write access per application, project statuses and pins.
+- An overview for each person: starred applications, an activity feed, *Needs attention* with one-click checks, and charts.
+- Notifications in the header and Slack, Teams or JSON webhooks per project.
+- An activity log of every change: who, what and when.
 
-- **CI/CD Integration**  
-  Easily integrate with your CI/CD pipelines to automate version updates and streamline releases.
+**Run it your way**
+- SQLite or PostgreSQL; Docker, Compose, Kubernetes or systemd.
+- Encrypted backups, server logs and system settings for administrators.
+- English, Spanish and Russian; light and dark themes; personal preferences (time zone, date format, start page, table density).
+- A command palette (`Ctrl` + `K`) and keyboard shortcuts (`?`) for everything.
+- *Send feedback* files a GitHub issue from inside the app.
 
-- **Web UI & API**  
-  Perform all operations through an intuitive web interface or via a REST API (e.g., using `curl`).
+## Documentation
+
+Open **Documentation** from the account menu, the footer or the command palette. It walks through setup and every page in English, Spanish and Russian, with screenshots in the light and dark themes (`static/guide/light/` and `static/guide/dark/`, fictional demo data). The text lives in `templates/docs/<language>.html`.
+
+## Website
+
+The public website (landing page, install guide, documentation in three languages and the changelog) is built from this repository, so it never drifts from the app:
+
+```bash
+python3 scripts/build_site.py _site       # then open _site/index.html, or: python3 -m http.server -d _site
+```
+
+`site/` holds the page templates and styles; the documentation comes from `templates/docs/`, the changelog from `CHANGELOG.md`, the version from `APP_VERSION` in `core.py`, and the screenshots and design tokens from `static/`. [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publishes it to GitHub Pages on every push to `master` that touches those files.
 
 ## Getting Started
 
@@ -43,17 +72,13 @@ Simple self-hosted version control automation to track and manage the versions o
 The minimum content of the `.env`:
 
 ```yaml
-# JWT & Flask secret keys
-JWT_SECRET_KEY=your_jwt_secret_key
+# Flask secret key
 SECRET_KEY=your_secret_key
 SESSION_TYPE=filesystem
 
 # DB Configuration
 DB_ENGINE=sqlite
 DB=verdb
-
-# List of users. Please specify using this format: "USERS=username:password;username2:password2"
-USERS=admin:password;testuser:testpass
 ```
 
 Vermicelli targets Python 3.14.5. If you use `pyenv` or another version manager, the repository includes `.python-version`.
@@ -69,86 +94,174 @@ python scripts/init_db.py
 python main.py
 ```
 
-Then open `http://localhost:8000` and log in using one of the users from `USERS` in your `.env`.
+Then open `http://localhost:8000`. The first visit opens initial setup, where you create the first administrator. `python main.py` reloads code and templates when files change (`FLASK_RELOAD=0` turns that off; the Docker image does). `FLASK_DEBUG=1` also enables the interactive debugger — local development only, because it runs code sent from the browser.
 
-There is no migration step in this setup. The database schema is managed directly from the SQLAlchemy models with these helper scripts:
+### Database migrations
 
-```bash
-python scripts/init_db.py
-python scripts/reset_db.py
-```
-
-## Build and Deploy
-
-Build the Docker image from this repository:
+The schema is managed with [Alembic](https://alembic.sqlalchemy.org/). The app applies pending migrations automatically on startup and on the first request, so upgrading usually needs no manual step. Existing databases created before Alembic are adopted by the baseline migration without data loss.
 
 ```bash
-docker build -t vermicelli:local .
+python scripts/init_db.py      # apply all migrations (same as: alembic upgrade head)
+python scripts/reset_db.py     # drop every table and migrate from scratch
+python scripts/seed_demo.py    # add sample projects, applications, releases and deployments (existing users untouched)
+alembic current                # show the applied revision
+alembic check                  # verify the models match the migrations
 ```
 
-The Dockerfile uses Python 3.14.5 by default. To pin the same version explicitly in CI:
+After changing a model, create a migration and review it before committing:
 
 ```bash
-docker build --build-arg PYTHON_VERSION=3.14.5 -t vermicelli:local .
+alembic revision --autogenerate -m "describe the change"
 ```
 
-Run the locally built image with SQLite:
+## Project layout
+
+| Path | What it holds |
+|------|---------------|
+| `main.py` | Entrypoint: builds the app and registers the blueprints |
+| `core.py` | App configuration, models, permissions and shared helpers |
+| `blueprints/` | Routes, one module per area: `auth`, `pages`, `apps`, `projects`, `users`, `system` |
+| `migrations/` | Alembic migrations (`alembic.ini` at the root) |
+| `templates/` | Jinja templates; every page extends `base.html` |
+| `static/css/` | `tokens.css` (design tokens), `tailwind.css` (purged utilities), `components.css`, `shell.css` (signed-in shell), `unified.css` (final theme layer), `pages/*.css` |
+| `static/js/` | Shared scripts and `pages/*.js` for page-specific behaviour |
+| `static/i18n/` | Interface translations (`es.json`, `ru.json`) used by `static/js/i18n.js` |
+| `deploy/` | Docker Compose (SQLite, PostgreSQL), Kubernetes, systemd and nginx examples |
+| `scripts/` | `init_db.py`, `reset_db.py`, `seed_demo.py`, `check_deployments.py` (checks from cron), `build_site.py` (the website), `purge_tailwind.py`, `unify_icons.py` |
+| `site/` | Website templates and styles, built by `scripts/build_site.py` |
+
+### Translations
+
+The templates and scripts are written in English. When a user's language is Spanish or Russian, `base.html` embeds `static/i18n/<language>.json` and `static/js/i18n.js` translates text and the `placeholder`, `title`, `aria-label` and `alt` attributes as the page renders, including content loaded later and dialogs. To translate a new string, add the exact English text as a key to both files. Keys with `{n}` (a number) or another `{name}` (any text) are patterns, for example `"{n}h ago": "{n} ч назад"`. Mark user content with `data-i18n-skip` so it is never translated. The documentation is written separately for each language in `templates/docs/`.
+
+Styles use a purged local build of Tailwind 2.2.19 (`static/css/tailwind.css`, about 22 KB) instead of the CDN. After adding new utility classes to markup, rebuild it from the full stylesheet in the `tailwindcss@2.2.19` npm package:
+
+```bash
+python3 scripts/purge_tailwind.py path/to/tailwind.min.css
+```
+
+### Environment variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SECRET_KEY` | — | Signs sessions. Long, random and the same for every worker. |
+| `DB_ENGINE`, `DB` | `sqlite`, `verdb` | Database; for PostgreSQL also `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE`. |
+| `VERMICELLI_SCHEDULER` | `1` | `0` turns off the built-in deployment checks, for example when cron runs `scripts/check_deployments.py`. |
+| `GITHUB_TOKEN`, `GITLAB_TOKEN`, `GITEA_TOKEN` | — | Optional tokens for private repositories and higher API limits when reading branches and builds. |
+| `VERMICELLI_FEEDBACK_TOKEN` | — | Optional. Lets *Send feedback* file the GitHub issue directly (a classic token with `public_repo`). Without it the form opens a prefilled issue on GitHub. |
+| `FLASK_RELOAD`, `FLASK_DEBUG` | — | Local development only. |
+
+## Installation
+
+Pick the option that fits; all of them run the same app. Ready-made files live in [`deploy/`](deploy/).
+
+| Option | Best for | Database |
+| --- | --- | --- |
+| [Docker](#docker) | Trying it out, small teams | SQLite in a volume |
+| [Docker Compose](#docker-compose) | A server you manage with Compose | SQLite or PostgreSQL |
+| [Kubernetes](#kubernetes) | Clusters | SQLite on a volume, or external PostgreSQL |
+| [Python and systemd](#python-and-systemd) | A VM without containers | SQLite or PostgreSQL |
+| [Local development](#getting-started) | Working on Vermicelli itself | SQLite |
+
+Whatever you choose: set a long random `SECRET_KEY` (sessions break if it changes or differs between workers), and put HTTPS in front of the app — [`deploy/nginx.conf`](deploy/nginx.conf) is a working reverse-proxy example. The first visit opens initial setup, where you create the first administrator. Migrations run automatically on start.
+
+### Docker
 
 ```bash
 mkdir -p data
-docker run -d \
-  --name vermicelli \
+docker run -d --name vermicelli --restart unless-stopped \
   -p 8000:8000 \
-  --env-file .env \
-  -v "$(pwd)/data:/app/data" \
-  vermicelli:local
-```
-
-When using the SQLite volume above, set `DB=data/verdb` in `.env` so the database is stored at `/app/data/verdb.db` inside the container.
-
-Run the published image instead of a local build:
-
-```bash
-docker run -d \
-  --name vermicelli \
-  -p 8000:8000 \
-  --env-file .env \
+  -e SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
+  -e DB_ENGINE=sqlite -e DB=data/verdb \
   -v "$(pwd)/data:/app/data" \
   namigg/vermicelli:latest
 ```
 
-> [!NOTE]
-> Ensure that DB_ENGINE=sqlite is set in your .env if you want to use SQLite.
-> Also, if you want to persist the database file outside the container, use a volume or bind mount. **`-v "$(pwd)/data:/app/data"`** is an example of mounting a local folder to store the SQLite database file persistently. When using SQLite make sure that the `DB` path points to `/app/data/verdb.db` (or a similar path), so the data is not lost when the container is removed.
+The database is stored at `./data/verdb.db` on the host, so it survives container upgrades (`docker pull` and recreate the container).
 
-Deploy with PostgreSQL by setting these values in `.env` and using either image run command above:
-
-```yaml
-DB_ENGINE=postgres
-DB=verdb
-DB_USER=postgres
-DB_PASSWORD=postgres
-DB_HOST=postgres.example.com
-DB_PORT=5432
-DB_SSLMODE=require
-```
-
-Initialize the schema from inside a running container. Use reset only when you intend to drop and recreate all tables:
+### Docker Compose
 
 ```bash
-docker exec vermicelli python scripts/init_db.py
-docker exec vermicelli python scripts/reset_db.py
+cp .env.example .env                                   # set SECRET_KEY
+docker compose -f deploy/docker-compose.sqlite.yaml up -d
 ```
 
-## Advanced Installation
-
-For the advanced installation steps and features(Docker & Non-docker with Postgresql etc.) please proceed to the [wiki](https://github.com/namig7/vermicelli/wiki).
-
-## update.sh - Usage Example
+With PostgreSQL (also set `POSTGRES_PASSWORD` in `.env`):
 
 ```bash
-./update.sh --appid 10 --apikey "$VERMICELLI_API_KEY" --releasenotes "$RELEASE_NOTES" --url http://myapi.example.com
+docker compose -f deploy/docker-compose.postgres.yaml up -d
+docker compose up -d            # same setup, using docker-compose.yaml at the repository root
 ```
 
-The script uses an API key generated from an application release increment and saves `--releasenotes` on the new version.
-Use your CI provider's commit message variable for `--releasenotes`, for example `$GITHUB_EVENT_HEAD_COMMIT_MESSAGE` on GitHub, `$CI_COMMIT_MESSAGE` on GitLab, or `$GITEA_COMMIT_MESSAGE` on Gitea. If no release notes are provided, the version stores `No release notes available.`.
+Vermicelli starts once PostgreSQL accepts connections. To use an existing PostgreSQL server instead, run the Docker command above with `DB_ENGINE=postgres` and the `DB_*` values from `.env.example`.
+
+### Kubernetes
+
+```bash
+kubectl create namespace vermicelli
+kubectl -n vermicelli create secret generic vermicelli-env \
+  --from-literal=SECRET_KEY="$(openssl rand -hex 32)"
+kubectl -n vermicelli apply -f deploy/kubernetes.yaml
+kubectl -n vermicelli port-forward svc/vermicelli 8000:80   # or add an Ingress
+```
+
+[`deploy/kubernetes.yaml`](deploy/kubernetes.yaml) runs one replica with SQLite on a persistent volume. For more replicas use PostgreSQL: add `DB_ENGINE=postgres` and the `DB_*` values to the Secret, drop the volume and raise `replicas`.
+
+### Python and systemd
+
+```bash
+sudo useradd --system --home /opt/vermicelli vermicelli
+sudo git clone https://github.com/namig7/vermicelli /opt/vermicelli
+cd /opt/vermicelli
+sudo python3 -m venv .venv
+sudo .venv/bin/pip install -r requirements.txt gunicorn
+sudo cp .env.example .env                              # set SECRET_KEY
+sudo chown -R vermicelli:vermicelli /opt/vermicelli
+sudo cp deploy/vermicelli.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now vermicelli
+```
+
+Gunicorn listens on `127.0.0.1:8000`; put nginx ([`deploy/nginx.conf`](deploy/nginx.conf)) in front of it.
+
+### Building the image
+
+```bash
+docker build -t vermicelli:local .
+docker build --build-arg PYTHON_VERSION=3.14.5 -t vermicelli:local .   # pin Python in CI
+```
+
+Use `vermicelli:local` in place of `namigg/vermicelli:latest` in any option above.
+
+### Database commands in a container
+
+```bash
+docker exec vermicelli python scripts/init_db.py     # apply migrations
+docker exec vermicelli python scripts/seed_demo.py   # add sample data
+docker exec vermicelli python scripts/reset_db.py    # drop every table and start over
+```
+
+More options and troubleshooting are in the in-app Documentation and the [wiki](https://github.com/namig7/vermicelli/wiki).
+
+## Releasing from CI
+
+Create an increment on an application, store its API key as a CI secret and call the API after each build:
+
+```bash
+curl -X POST "https://vermicelli.example.com/app/APP_ID/update_version" \
+  -H "X-API-Key: $VERMICELLI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"release_notes": "Add Apple Pay support", "commit": "'"$GITHUB_SHA"'"}'
+# {"new_version": "2.5.0", ...}
+```
+
+`update.sh` wraps the same request:
+
+```bash
+./update.sh --appid 10 --apikey "$VERMICELLI_API_KEY" --releasenotes "$RELEASE_NOTES" --url https://vermicelli.example.com
+```
+
+Optional flags: `--commit <sha>` (also read from `$GITHUB_SHA`, `$CI_COMMIT_SHA`, `$GITEA_SHA` or `$BITBUCKET_COMMIT`) and `--prerelease <label>`. Use your CI's commit message for `--releasenotes`, for example `$GITHUB_EVENT_HEAD_COMMIT_MESSAGE` on GitHub or `$CI_COMMIT_MESSAGE` on GitLab; without notes the version stores `No release notes available.`
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,88 @@
+.system-settings-page {
+    --resource-accent-soft: var(--brand-soft);
+    --resource-accent-text: var(--brand-ink);
+    --resource-border: var(--line);
+    --resource-muted: var(--ink-muted);
+    --resource-surface: var(--surface);
+}
+
+.system-settings-page .system-tab-panel.hidden {
+    display: none;
+}
+
+.system-settings-page .logs-box {
+    min-height: 24rem;
+    overflow: visible;
+}
+
+.system-settings-page .log-entry {
+    display: grid;
+    grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr) auto;
+    gap: 1rem;
+    align-items: start;
+}
+
+#importBackupButton {
+    background-color: var(--admin);
+    color: var(--surface);
+}
+
+#importBackupButton:hover {
+    background-color: var(--admin);
+    color: var(--surface);
+}
+
+html[data-theme="dark"] #importBackupButton,
+html[data-theme="dark"] #importBackupButton:hover {
+    color: var(--on-brand);
+}
+
+@media (max-width: 640px) {
+    .system-settings-page .log-entry {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.vm-base-url-form { max-width: 720px; }
+.vm-base-url-row { display: flex; gap: var(--space-3); align-items: center; }
+.vm-base-url-row input { flex: 1 1 auto; min-width: 0; font-family: var(--font-mono) !important; }
+@media (max-width: 560px) { .vm-base-url-row { flex-direction: column; align-items: stretch; } }
+
+/* Project statuses editor */
+.vm-statuses-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.vm-status-row { display: grid; grid-template-columns: 40px minmax(10rem, 16rem) minmax(0, 1fr) auto auto; gap: var(--space-3); align-items: center; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.vm-status-color { width: 36px; height: 32px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
+.vm-status-name { height: 34px; padding: 0 10px; border: 1px solid var(--line-control, var(--line)); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-size: 14px; }
+.vm-status-usage { color: var(--ink-muted); font-size: 13px; white-space: nowrap; }
+.vm-status-move { display: inline-flex; gap: 2px; }
+.vm-status-btn { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-body); cursor: pointer; font-size: 15px; line-height: 1; }
+.vm-status-btn:hover:not(:disabled) { background: var(--surface-muted); }
+.vm-status-btn:disabled { opacity: .4; cursor: not-allowed; }
+.vm-statuses-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-4); }
+@media (max-width: 720px) { .vm-status-row { grid-template-columns: 40px minmax(0, 1fr); } }
+.vm-base-url-form fieldset { margin: 0; padding: 0; border: 0; }
+.vm-provider-list { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.vm-provider { display: inline-flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.vm-provider:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); }
+.vm-provider input { width: 16px; height: 16px; margin: 0; accent-color: var(--brand); }
+.vm-base-url-form + .vm-base-url-form { margin-top: var(--space-6, 24px); padding-top: var(--space-6, 24px); border-top: 1px solid var(--line); }
+.vm-setting-switch { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-6, 24px); }
+.vm-setting-switch > label { flex: none; margin-top: 2px; cursor: pointer; }
+
+/* Grouped settings inside one card (System settings → Projects) */
+.vm-settings-section { margin-top: var(--space-6); padding-top: var(--space-5); border-top: 1px solid var(--line); }
+.vm-settings-section-title { margin: 0; color: var(--ink); font-size: 15px; font-weight: 600; }
+.vm-settings-section-text { margin: var(--space-1) 0 var(--space-4); max-width: 68ch; color: var(--ink-muted); font-size: 13px; }
+.vm-status-row.is-default .vm-status-name { background: var(--surface-muted); border-color: var(--line); color: var(--ink-body); cursor: default; }
+@media (max-width: 720px) { .vm-status-row { grid-template-columns: 40px minmax(0, 1fr) auto; } .vm-status-row .vm-status-preview { grid-column: 2; } }
+html:not(#vm-a):not(#vm-b):not(#vm-c):not(#vm-d) .vm-status-row.is-default .vm-status-name { background: var(--surface-muted) !important; border-color: transparent !important; color: var(--ink-body) !important; cursor: default; box-shadow: none !important; }
+
+/* Status sets: one block per set */
+.vm-status-sets { display: grid; gap: var(--space-4); }
+.vm-status-set { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-sunken); }
+.vm-status-set-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.vm-status-set-name { flex: 0 1 18rem; font-weight: 600; }
+html:not(#vm-a):not(#vm-b):not(#vm-c):not(#vm-d) .vm-status-set.is-default .vm-status-set-name { background: transparent !important; border-color: transparent !important; padding-left: 0 !important; font-size: 15px !important; font-weight: 600; color: var(--ink) !important; }
+.vm-status-set-usage { margin-left: auto; }
+.vm-status-set .vm-status-row { background: var(--surface); }
+.vm-status-add { justify-self: start; }

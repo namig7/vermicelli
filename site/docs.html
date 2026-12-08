@@ -1,0 +1,33 @@
+{% extends '_layout.html' %}
+{% set page = 'docs.html' %}
+{% block title %}{{ t.title }} · Vermicelli{% endblock %}
+{% block description %}{{ t.sub }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ root }}assets/guide.css">{% endblock %}
+{% block main %}
+  <div class="page-head">
+    <div class="wrap page-head-row">
+      <div>
+        <p class="kicker">Vermicelli {{ version }}</p>
+        <h1>{{ t.title }}</h1>
+        <p>{{ t.sub }}</p>
+      </div>
+      <nav class="lang-switch" aria-label="{{ t.language }}">
+        {% for code, name, file in languages %}
+        <a href="{{ file }}" hreflang="{{ code }}" lang="{{ code }}"{% if code == lang %} aria-current="page"{% endif %}>{{ name }}</a>
+        {% endfor %}
+      </nav>
+    </div>
+  </div>
+  <div class="wrap docs">
+    <nav class="toc" aria-label="{{ t.on_page }}">
+      <p>{{ t.on_page }}</p>
+      {% for group, id, title in toc %}
+      {% if group %}<span class="toc-group">{{ group }}</span>{% endif %}
+      <a href="#{{ id }}">{{ title }}</a>
+      {% endfor %}
+    </nav>
+    <div class="vm-guide-body prose-docs">
+{{ body }}
+    </div>
+  </div>
+{% endblock %}

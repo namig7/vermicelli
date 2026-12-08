@@ -1,0 +1,185 @@
+{% extends '_layout.html' %}
+{% set page = 'index.html' %}
+{% block title %}Vermicelli: the release control room for teams that ship many applications{% endblock %}
+{% block main %}
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <a class="eyebrow" href="changelog.html"><span class="eyebrow-tag">New</span>Version {{ version }}: much more than version numbers {{ icon('arrow-right') }}</a>
+        <h1>Know which version runs <em>where</em>.</h1>
+        <p class="hero-lead">Vermicelli is a self-hosted release control room for teams that ship many applications. It numbers every release, checks what each environment actually runs and whether it is healthy, and shows who changed what along the way.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="install.html">{{ icon('download') }}Install Vermicelli</a>
+          <a class="btn btn-secondary" href="docs.html">{{ icon('book-open') }}Documentation</a>
+        </div>
+        <p class="hero-meta">Free and open source · MIT License · SQLite or PostgreSQL · English, Spanish and Russian</p>
+      </div>
+      <div class="hero-shot">
+        {{ shot('overview', 'The Vermicelli overview: deployments up, 30-day uptime, applications on the latest version, my applications and activity.', eager=True) }}
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="flow" aria-labelledby="flow-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">How it fits</p>
+        <h2 id="flow-title">From commit to production</h2>
+        <p>Every release goes through the same steps. Vermicelli keeps track of each one, so nobody has to ask which version runs where.</p>
+      </div>
+      <ol class="flow">
+        <li>{{ icon('branch') }}<b>Commit</b><span>Branches and builds from GitHub, GitLab or Gitea</span></li>
+        <li>{{ icon('tag') }}<b>Release</b><span>The next version number, notes and author</span></li>
+        <li>{{ icon('server') }}<b>Deploy</b><span>Dev, Test, Stage and Prod report their version</span></li>
+        <li>{{ icon('activity') }}<b>Monitor</b><span>Health, uptime and outages, on a schedule</span></li>
+        <li>{{ icon('trending-up') }}<b>Promote</b><span>Drift and time to production</span></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section" id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">What it does</p>
+        <h2 id="features-title">Versions, environments and people, in one place</h2>
+        <p>Vermicelli started as a version counter. Today it follows a release all the way to production.</p>
+      </div>
+      <div class="pillars">
+        <article class="pillar">
+          <h3><span class="feature-icon">{{ icon('tag') }}</span>Release</h3>
+          <ul>
+            <li>Semantic versions with pre-release and build labels in your own pattern</li>
+            <li>One API call from CI per release, with a separate key per increment</li>
+            <li>A release timeline with search, filters, export and version comparison</li>
+            <li>Commit links and the last build of each repository branch</li>
+          </ul>
+        </article>
+        <article class="pillar">
+          <h3><span class="feature-icon">{{ icon('server') }}</span>Watch</h3>
+          <ul>
+            <li>Scheduled checks of each deployment's version and health</li>
+            <li>A pipeline of every environment with drift and releases behind</li>
+            <li>Application health, 30-day uptime, outages and time to recover</li>
+            <li>Public status pages and version badges for READMEs</li>
+          </ul>
+        </article>
+        <article class="pillar">
+          <h3><span class="feature-icon">{{ icon('users') }}</span>Work together</h3>
+          <ul>
+            <li>Projects with managers and operators, plus access per application</li>
+            <li>An overview for each person: their applications, activity and what needs attention</li>
+            <li>Notifications in the app and webhooks to Slack, Teams or any JSON endpoint</li>
+            <li>A record of every change: who, what and when</li>
+          </ul>
+        </article>
+        <article class="pillar">
+          <h3><span class="feature-icon">{{ icon('shield-check') }}</span>Run it your way</h3>
+          <ul>
+            <li>Self-hosted with SQLite or PostgreSQL: Docker, Compose, Kubernetes or systemd</li>
+            <li>Encrypted backups, server logs and system settings for admins</li>
+            <li>English, Spanish and Russian; light and dark themes; personal preferences</li>
+            <li>A command palette and keyboard shortcuts for everything</li>
+          </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="screenshots" aria-labelledby="shots-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">A look inside</p>
+        <h2 id="shots-title">Screenshots</h2>
+        <p>Switch the theme at the top to see the dark versions. All data is fictional; load the same sample data into your own installation with <code>scripts/seed_demo.py</code>.</p>
+      </div>
+      <div class="shots">
+        {{ shot('app-overview', '<b>Application overview.</b> Which version each environment runs, uptime and time to production.') }}
+        {{ shot('app-health', '<b>Application health.</b> Every deployment by its last check, with 30-day uptime and outages.') }}
+        {{ shot('overview-pipeline', '<b>Pipeline.</b> One row per application, one column per environment: drift at a glance.') }}
+        {{ shot('app-timeline', '<b>Release timeline.</b> Every version with notes, author and commit; filter, compare and export.') }}
+        {{ shot('increment-details', '<b>Increments.</b> The next version, its API key and ready-made CI snippets.') }}
+        {{ shot('status-page', '<b>Status page.</b> A public, read-only page per project with versions and uptime.') }}
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="versions" aria-labelledby="semver-title">
+    <div class="wrap">
+      <div class="semver">
+        <div>
+          <p class="kicker">Versioning</p>
+          <h2 id="semver-title">How version numbers work</h2>
+          <p>Vermicelli follows Semantic Versioning: each part of the number tells people what to expect from a release.</p>
+          <dl>
+            <div class="major"><dt>Major</dt><dd>Breaking changes. <code>2.4.1 → 3.0.0</code></dd></div>
+            <div class="minor"><dt>Minor</dt><dd>New features that keep compatibility. <code>2.4.1 → 2.5.0</code></dd></div>
+            <div class="patch"><dt>Patch</dt><dd>Bug fixes only. <code>2.4.1 → 2.4.2</code></dd></div>
+          </dl>
+        </div>
+        <div class="semver-number" aria-hidden="true"><span class="major">2</span><span class="dot">.</span><span class="minor">4</span><span class="dot">.</span><span class="patch">1</span></div>
+        <p class="semver-extra">The <strong>increment</strong> behind an API key decides which part goes up, so a pipeline never makes a bigger change than it was set up for. Pre-release labels and build numbers are optional per application, in the pattern you choose, for example <code>3.0.0-rc.1</code> or <code>2.4.1+42</code>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="ci" aria-labelledby="ci-title">
+    <div class="wrap ci-grid">
+      <div>
+        <p class="kicker">CI integration</p>
+        <h2 id="ci-title">Release from your pipeline</h2>
+        <p>Create an increment on an application, put its API key in your CI secrets and call it after each build. The answer holds the new version, ready to tag your image or build.</p>
+        <ul class="ticks">
+          <li>{{ icon('terminal') }}GitHub Actions, GitLab CI, Bitbucket Pipelines, Jenkins or any shell</li>
+          <li>{{ icon('layers') }}The increment decides the part: major, minor, patch or pre-release</li>
+          <li>{{ icon('message-square-text') }}Release notes come from the commit message</li>
+        </ul>
+        <p><a href="docs.html#doc-ci">Releasing from CI in the documentation {{ icon('arrow-right') }}</a></p>
+      </div>
+      <div class="code">
+        <div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>curl -X POST "https://vermicelli.example.com/app/APP_ID/update_version" \
+  -H "X-API-Key: $VERMICELLI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"release_notes": "Add Apple Pay support",
+       "commit": "'"$GITHUB_SHA"'"}'
+
+<span class="c"># {"new_version": "2.5.0", ...}</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="start" aria-labelledby="start-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Get started</p>
+        <h2 id="start-title">Running in five minutes</h2>
+      </div>
+      <div class="start-grid">
+        <div class="code">
+          <div class="code-head"><span>Try it with Docker</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>mkdir -p data
+docker run -d --name vermicelli -p 8000:8000 \
+  -e SECRET_KEY="$(openssl rand -hex 32)" \
+  -e DB_ENGINE=sqlite -e DB=data/verdb \
+  -v "$(pwd)/data:/app/data" \
+  namigg/vermicelli:latest</pre>
+        </div>
+        <ol class="steps">
+          <li><b>Open it and set it up</b>Go to <code>http://localhost:8000</code>. A short wizard asks for the language, the database and the first administrator.</li>
+          <li><b>Add a project and an application</b>Group related services in a project and add each application with its first version.</li>
+          <li><b>Release from CI and add deployments</b>Call the API after each build and add the address of each environment.</li>
+        </ol>
+      </div>
+      <div class="cta">
+        <div>
+          <h2>Ready to try it?</h2>
+          <p>Free and open source under the MIT License. Compose, Kubernetes and systemd files are in the repository.</p>
+        </div>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="install.html">All install options</a>
+          <a class="btn btn-secondary" href="{{ repo }}">View on GitHub</a>
+        </div>
+      </div>
+    </div>
+  </section>
+{% endblock %}

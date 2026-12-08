@@ -1,0 +1,709 @@
+.users-page {
+    --users-blue: #73A5CA;
+    --users-blue-soft: #EAF3F9;
+    --users-blue-border: #BBD5E8;
+    --users-blue-text: #376A90;
+    --users-blue-strong: #24597D;
+    --users-accent: var(--brand);
+    --users-accent-soft: var(--brand-soft);
+    --users-accent-hover: var(--brand-soft-hover);
+    --users-accent-text: var(--brand-ink);
+    --users-accent-strong: var(--ing-crust);
+    --users-accent-shadow: rgba(245, 158, 11, 0.35);
+    --users-coral-border: var(--admin);
+    --users-coral-bg: var(--admin-soft);
+    --users-coral-chip: var(--admin-line);
+    --users-coral-text: var(--admin-ink);
+}
+
+.users-page .btn:focus,
+.users-page-primary:focus {
+    box-shadow: 0 0 0 2px var(--users-accent-shadow);
+}
+
+.users-page .btn-primary,
+.users-page-primary,
+.users-page .tab-link.active {
+    background-color: var(--users-accent-soft);
+    color: var(--users-accent-text);
+}
+
+.users-page .btn-primary,
+.users-page-primary {
+    box-shadow: 0 1px 2px rgba(180, 83, 9, 0.12);
+}
+
+.users-page .btn-primary:hover,
+.users-page-primary:hover {
+    background-color: var(--users-accent-hover);
+    color: var(--users-accent-strong);
+}
+
+.users-page .tab-link.btn-secondary:hover {
+    background-color: var(--surface-sunken);
+    color: var(--ink);
+}
+
+.users-page .tab-link.btn-primary:hover {
+    background-color: var(--users-accent-hover);
+    color: var(--users-accent-strong);
+}
+
+.users-page .btn-primary svg,
+.users-page-primary svg {
+    color: currentColor !important;
+}
+
+.users-blue-surface {
+    border-color: var(--users-blue-border) !important;
+    background-color: rgba(115, 165, 202, 0.16) !important;
+}
+
+.users-blue-text {
+    color: var(--users-blue-text) !important;
+}
+
+.users-blue-strong {
+    color: var(--users-blue-strong) !important;
+}
+
+        .users-shield-icon {
+    color: var(--users-blue) !important;
+}
+
+.users-coral-icon {
+    color: var(--users-coral-text) !important;
+}
+
+.users-page .manager-access-marker {
+    color: var(--users-accent);
+}
+
+.users-page .admin-access-summary-card {
+    border-color: var(--users-coral-border) !important;
+    background-color: var(--users-coral-bg) !important;
+    border-radius: 0.75rem;
+}
+
+.users-page .admin-access-summary-title,
+.users-page .admin-access-summary-text {
+    color: var(--users-coral-text) !important;
+}
+
+html[data-theme="dark"] .users-page .btn-primary,
+html[data-theme="dark"] .users-page-primary,
+html[data-theme="dark"] .users-page .tab-link.active {
+    background-color: var(--users-accent);
+    color: var(--on-brand);
+}
+
+html[data-theme="dark"] .users-page .btn-primary:hover,
+html[data-theme="dark"] .users-page-primary:hover {
+    background-color: var(--brand-hover);
+    color: var(--on-brand);
+}
+
+html[data-theme="dark"] .users-page .tab-link.btn-secondary:hover {
+    background-color: var(--surface-muted);
+    color: #f6ead0;
+}
+
+html[data-theme="dark"] .users-page .tab-link.btn-primary:hover {
+    background-color: var(--brand-hover);
+    color: var(--on-brand);
+}
+
+html[data-theme="dark"] .users-page .admin-access-summary-card {
+    background-color: var(--admin-soft) !important;
+    border-color: var(--admin) !important;
+}
+
+html[data-theme="dark"] .users-page .admin-access-summary-title,
+html[data-theme="dark"] .users-page .admin-access-summary-text{
+    color: var(--admin-ink) !important;
+}
+
+.users-page .users-sort-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    transition: color 0.2s ease;
+}
+
+.users-page .users-sort-button:hover {
+    color: var(--users-accent-text);
+}
+
+.users-page .users-sort-indicator {
+    display: inline-flex;
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: 0 0 1.25rem;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-muted);
+}
+
+.users-page .users-sort-icon {
+    width: 1.15rem;
+    height: 1.15rem;
+    flex: 0 0 1.15rem;
+}
+
+.users-page .user-form-input {
+    min-height: 2.375rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+.users-page .user-password-input {
+    padding-right: 3rem;
+}
+
+.users-page .password-visibility-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    color: var(--ink-muted);
+    transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.users-page .password-visibility-button:hover {
+    color: var(--users-accent-text);
+}
+
+.users-page .user-detail-field,
+.users-page .user-detail-meta {
+    min-height: 2.375rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 0.375rem;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgba(17, 24, 39, 0.05);
+}
+
+.users-page .user-detail-field-label {
+    width: 8.25rem;
+    flex: 0 0 8.25rem;
+}
+
+.users-page .user-detail-divider {
+    width: 1px;
+    height: 1.5rem;
+    flex: 0 0 1px;
+    background: var(--surface-muted);
+}
+
+.users-page .user-detail-setting {
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: var(--surface-sunken);
+}
+
+.users-page .user-detail-icon-button {
+    display: inline-flex;
+    width: 1.9rem;
+    height: 1.9rem;
+    flex: 0 0 1.9rem;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--ink-muted);
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.users-page .user-detail-icon-button:hover {
+    background: var(--users-accent-soft);
+    color: var(--users-accent-strong);
+}
+
+.users-page .user-detail-icon-button svg {
+    width: 1rem;
+    height: 1rem;
+    flex: 0 0 1rem;
+}
+
+.users-page .access-mode-button {
+    border-radius: 9999px;
+}
+
+.users-page .access-mode-button.is-active {
+    background-color: var(--brand-soft-hover);
+    color: var(--brand-ink);
+    box-shadow: 0 1px 2px rgba(180, 83, 9, 0.12);
+}
+
+.users-page .access-mode-button:not(.is-active) {
+    color: var(--ink-body);
+}
+
+.users-page .access-mode-button:not(.is-active):hover {
+    background-color: var(--users-accent-soft);
+    color: var(--users-accent);
+}
+
+.users-page .detail-role-button,
+.users-page .platform-role-button,
+.users-page .membership-role-button {
+    border-radius: 9999px;
+}
+
+.users-page .detail-role-button.is-active,
+.users-page .platform-role-button.is-active,
+.users-page .membership-role-button.is-active {
+    background-color: var(--brand-soft-hover);
+    color: var(--brand-ink);
+    box-shadow: 0 1px 2px rgba(180, 83, 9, 0.12);
+}
+
+.users-page .detail-role-button:not(.is-active),
+.users-page .platform-role-button:not(.is-active),
+.users-page .membership-role-button:not(.is-active) {
+    color: var(--ink-body);
+}
+
+.users-page .detail-role-button:not(.is-active):not(:disabled):hover,
+.users-page .platform-role-button:not(.is-active):not(:disabled):hover,
+.users-page .membership-role-button:not(.is-active):not(:disabled):not(.is-unavailable):hover {
+    background-color: var(--users-accent-soft);
+    color: var(--users-accent);
+}
+
+.users-page .membership-role-button.is-unavailable:not(.is-active) {
+    color: var(--ink-muted);
+}
+
+.users-page #accessModalMessage {
+    color: var(--users-accent);
+}
+
+.users-page .delete-project-access:hover,
+.users-page .delete-application-access:hover {
+    background: transparent !important;
+    color: var(--danger) !important;
+}
+
+#deleteUserFromDetails {
+    background-color: var(--admin);
+    color: var(--surface);
+}
+
+#deleteUserFromDetails:hover {
+    background-color: var(--admin);
+    color: var(--surface);
+}
+
+.users-page #saveUserDetailsChanges {
+    border: 1px solid var(--users-accent-hover);
+    box-shadow: 0 1px 2px rgba(180, 83, 9, 0.14);
+}
+
+.users-page #detailUserStatusToggle,
+.users-page #detailProjectCreationToggle {
+    border-width: 1px;
+    box-shadow: 0 1px 2px rgba(17, 24, 39, 0.08);
+}
+
+.users-page #projectCreationToggle,
+.users-page #detailUserStatusToggle,
+.users-page #detailProjectCreationToggle {
+    height: 1.75rem;
+    width: 3rem;
+}
+
+.users-page #projectCreationToggleKnob,
+.users-page #detailUserStatusToggleKnob,
+.users-page #detailProjectCreationToggleKnob {
+    height: 1.25rem;
+    width: 1.25rem;
+}
+
+.users-page #userDetailsModal > div {
+    display: flex;
+    max-height: calc(100dvh - 1rem);
+    flex-direction: column;
+}
+
+.users-page #userDetailsContent {
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.users-page-swal {
+    background: var(--surface) !important;
+    color: var(--ink-body) !important;
+}
+
+.users-page-swal .users-page-primary {
+    border: 1px solid var(--brand-soft-hover) !important;
+    background-color: var(--brand-soft) !important;
+    color: var(--brand-ink) !important;
+    box-shadow: 0 1px 2px rgba(180, 83, 9, 0.14) !important;
+}
+
+.users-page-swal .users-page-primary:hover {
+    border-color: var(--brand) !important;
+    background-color: var(--brand-soft-hover) !important;
+    color: var(--brand-ink) !important;
+}
+
+.users-page-swal .btn-secondary {
+    border: 1px solid var(--line-strong) !important;
+    background-color: var(--surface) !important;
+    color: var(--ink-body) !important;
+}
+
+.users-page-swal .btn-secondary:hover {
+    background-color: var(--surface-sunken) !important;
+    color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .users-page #userDetailsModal .bg-white,
+html[data-theme="dark"] .users-page #newUserModal .bg-white,
+html[data-theme="dark"] .users-page #accessModal .bg-white,
+html[data-theme="dark"] .users-page #userPasswordModal .bg-white,
+html[data-theme="dark"] .users-page #userFieldEditModal .bg-white {
+    background-color: var(--canvas) !important;
+    color: var(--ink);
+}
+
+html[data-theme="dark"] .users-page #userDetailsModal .bg-gray-100,
+html[data-theme="dark"] .users-page #newUserModal .bg-gray-100,
+html[data-theme="dark"] .users-page #accessModal .bg-gray-100,
+html[data-theme="dark"] .users-page #userPasswordModal .bg-gray-100,
+html[data-theme="dark"] .users-page #userFieldEditModal .bg-gray-100 {
+    background-color: var(--surface) !important;
+    border-color: var(--line) !important;
+}
+
+html[data-theme="dark"] .users-page #userDetailsModal .bg-gray-50,
+html[data-theme="dark"] .users-page #newUserModal .bg-gray-50,
+html[data-theme="dark"] .users-page #accessModal .bg-gray-50 {
+    background-color: var(--surface) !important;
+}
+
+html[data-theme="dark"] .users-page #newUserModal .bg-white,
+html[data-theme="dark"] .users-page #accessModal .bg-white {
+    background-color: var(--surface) !important;
+    color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .users-page #newUserModal .bg-gray-100,
+html[data-theme="dark"] .users-page #newUserModal .bg-gray-50,
+html[data-theme="dark"] .users-page #accessModal .bg-gray-100,
+html[data-theme="dark"] .users-page #accessModal .bg-gray-50 {
+    background-color: var(--canvas) !important;
+    color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .users-page #userDetailsModal .border-gray-200,
+html[data-theme="dark"] .users-page #newUserModal .border-gray-200,
+html[data-theme="dark"] .users-page #accessModal .border-gray-200,
+html[data-theme="dark"] .users-page #userPasswordModal .border-gray-200,
+html[data-theme="dark"] .users-page #userFieldEditModal .border-gray-200 {
+    border-color: var(--line) !important;
+}
+
+html[data-theme="dark"] .users-page #userDetailsModal .text-gray-800,
+html[data-theme="dark"] .users-page #newUserModal .text-gray-800,
+html[data-theme="dark"] .users-page #accessModal .text-gray-800,
+html[data-theme="dark"] .users-page #userPasswordModal .text-gray-800,
+html[data-theme="dark"] .users-page #userFieldEditModal .text-gray-800 {
+    color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .users-page #userDetailsModal .text-gray-700,
+html[data-theme="dark"] .users-page #newUserModal .text-gray-700,
+html[data-theme="dark"] .users-page #accessModal .text-gray-700,
+html[data-theme="dark"] .users-page #userPasswordModal .text-gray-700,
+html[data-theme="dark"] .users-page #userFieldEditModal .text-gray-700 {
+    color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .users-page #userDetailsModal .text-gray-600,
+html[data-theme="dark"] .users-page #userDetailsModal .text-gray-500,
+html[data-theme="dark"] .users-page #userDetailsModal .text-gray-400,
+html[data-theme="dark"] .users-page #newUserModal .text-gray-600,
+html[data-theme="dark"] .users-page #newUserModal .text-gray-500,
+html[data-theme="dark"] .users-page #newUserModal .text-gray-400,
+html[data-theme="dark"] .users-page #accessModal .text-gray-600,
+html[data-theme="dark"] .users-page #accessModal .text-gray-500,
+html[data-theme="dark"] .users-page #accessModal .text-gray-400,
+html[data-theme="dark"] .users-page #userPasswordModal .text-gray-600,
+html[data-theme="dark"] .users-page #userPasswordModal .text-gray-500,
+html[data-theme="dark"] .users-page #userPasswordModal .text-gray-400,
+html[data-theme="dark"] .users-page #userFieldEditModal .text-gray-600,
+html[data-theme="dark"] .users-page #userFieldEditModal .text-gray-500,
+html[data-theme="dark"] .users-page #userFieldEditModal .text-gray-400 {
+    color: var(--ink-muted) !important;
+}
+
+html[data-theme="dark"] .users-page .user-detail-field,
+html[data-theme="dark"] .users-page .user-detail-meta,
+html[data-theme="dark"] .users-page .user-detail-setting {
+    border-color: var(--line) !important;
+    background: var(--canvas) !important;
+    box-shadow: none;
+}
+
+html[data-theme="dark"] .users-page .user-detail-icon-button {
+    color: var(--ink-muted);
+}
+
+html[data-theme="dark"] .users-page .user-detail-icon-button:hover {
+    background: var(--surface-muted);
+    color: var(--brand-ink);
+}
+
+html[data-theme="dark"] .users-page #newUserModal input,
+html[data-theme="dark"] .users-page #accessModal input,
+html[data-theme="dark"] .users-page #accessModal button[aria-haspopup="listbox"],
+html[data-theme="dark"] .users-page #userPasswordModal input,
+html[data-theme="dark"] .users-page #userFieldEditModal input {
+    border-color: var(--line-strong) !important;
+    background-color: var(--canvas) !important;
+    color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .users-page #newUserModal input:focus,
+html[data-theme="dark"] .users-page #accessModal input:focus,
+html[data-theme="dark"] .users-page #accessModal button[aria-haspopup="listbox"]:focus,
+html[data-theme="dark"] .users-page #userPasswordModal input:focus,
+html[data-theme="dark"] .users-page #userFieldEditModal input:focus {
+    border-color: var(--brand) !important;
+    box-shadow: 0 0 0 1px var(--brand) !important;
+}
+
+html[data-theme="dark"] .users-page #accessProjectDropdownPanel,
+html[data-theme="dark"] .users-page #accessApplicationDropdownPanel,
+html[data-theme="dark"] .users-page #accessUserDropdownPanel {
+    background-color: var(--canvas) !important;
+    border: 1px solid var(--line);
+    color: var(--ink);
+}
+
+html[data-theme="dark"] .users-page #accessProjectList li,
+html[data-theme="dark"] .users-page #accessApplicationList li,
+html[data-theme="dark"] .users-page #accessUserList li {
+    color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .users-page #accessProjectList li:hover,
+html[data-theme="dark"] .users-page #accessApplicationList li:hover,
+html[data-theme="dark"] .users-page #accessUserList li:hover {
+    background-color: var(--surface-muted) !important;
+}
+
+html[data-theme="dark"] .users-page #accessUserList li[aria-disabled="true"],
+html[data-theme="dark"] .users-page #accessUserList li[aria-disabled="true"]:hover {
+    background-color: transparent !important;
+    color: var(--ink-muted) !important;
+}
+
+html[data-theme="dark"] .users-page .users-coral-icon {
+    color: var(--admin-ink) !important;
+}
+
+html[data-theme="dark"] .users-page .detail-role-button:not(.is-active),
+html[data-theme="dark"] .users-page .platform-role-button:not(.is-active),
+html[data-theme="dark"] .users-page .membership-role-button:not(.is-active) {
+    color: var(--ink-body) !important;
+}
+
+html[data-theme="dark"] .users-page .detail-role-button.is-active,
+html[data-theme="dark"] .users-page .platform-role-button.is-active,
+html[data-theme="dark"] .users-page .membership-role-button.is-active {
+    background-color: var(--brand) !important;
+    color: var(--on-brand) !important;
+}
+
+html[data-theme="dark"] .users-page .access-mode-tabs {
+    border-color: var(--line) !important;
+    background-color: var(--canvas) !important;
+}
+
+html[data-theme="dark"] .users-page .access-mode-button.is-active {
+    background-color: var(--brand);
+    color: var(--on-brand);
+}
+
+html[data-theme="dark"] .users-page .access-mode-button:not(.is-active) {
+    color: var(--ink-body);
+}
+
+html[data-theme="dark"] .users-page .access-mode-button:not(.is-active):hover {
+    background-color: var(--surface-muted);
+    color: var(--brand-ink);
+}
+
+html[data-theme="dark"] .users-page .detail-role-button:not(.is-active):not(:disabled):hover,
+html[data-theme="dark"] .users-page .platform-role-button:not(.is-active):not(:disabled):hover,
+html[data-theme="dark"] .users-page .membership-role-button:not(.is-active):not(:disabled):not(.is-unavailable):hover {
+    background-color: var(--surface-muted) !important;
+    color: var(--brand-ink) !important;
+}
+
+html[data-theme="dark"] .users-page .membership-role-button.is-unavailable:not(.is-active) {
+    color: var(--ink-muted) !important;
+}
+
+html[data-theme="dark"] .users-page #accessModalMessage {
+    color: var(--brand-ink) !important;
+}
+
+html[data-theme="dark"] .users-page .delete-project-access:hover,
+html[data-theme="dark"] .users-page .delete-application-access:hover {
+    background: transparent !important;
+    color: var(--danger) !important;
+}
+
+html[data-theme="dark"] .users-page #saveAccessButton {
+    background-color: var(--brand) !important;
+    color: var(--on-brand) !important;
+    box-shadow: 0 1px 2px rgba(245, 158, 11, 0.18) !important;
+}
+
+html[data-theme="dark"] .users-page #saveAccessButton:hover {
+    background-color: var(--brand-hover) !important;
+    color: var(--on-brand) !important;
+}
+
+html[data-theme="dark"] .users-page #userPasswordModalClose,
+html[data-theme="dark"] .users-page #userFieldEditModalClose,
+html[data-theme="dark"] .users-page #userDetailsModal button[onclick="closeUserDetailsModal()"] {
+    color: var(--ink-muted) !important;
+    background-color: transparent !important;
+}
+
+html[data-theme="dark"] .users-page #userPasswordModalClose:hover,
+html[data-theme="dark"] .users-page #userFieldEditModalClose:hover,
+html[data-theme="dark"] .users-page #userDetailsModal button[onclick="closeUserDetailsModal()"]:hover {
+    color: var(--ink) !important;
+    background-color: transparent !important;
+}
+
+html[data-theme="dark"] .users-page #applicationAccessEnabledToggle.bg-gray-100,
+html[data-theme="dark"] .users-page #applicationAccessToggle.bg-gray-100 {
+    border-color: var(--line-strong) !important;
+    background-color: var(--surface) !important;
+}
+
+html[data-theme="dark"] .users-page #applicationAccessEnabledToggle.bg-yellow-100,
+html[data-theme="dark"] .users-page #applicationAccessToggle.bg-yellow-100 {
+    border-color: var(--brand) !important;
+    background-color: var(--brand-soft) !important;
+}
+
+html[data-theme="dark"] .users-page #applicationAccessEnabledToggleTrack.bg-gray-300,
+html[data-theme="dark"] .users-page #applicationAccessToggleTrack.bg-gray-300 {
+    background-color: var(--surface-muted) !important;
+}
+
+html[data-theme="dark"] .users-page #applicationAccessEnabledToggleTrack.bg-yellow-400,
+html[data-theme="dark"] .users-page #applicationAccessToggleTrack.bg-yellow-400 {
+    background-color: var(--ing-egg) !important;
+}
+
+html[data-theme="dark"] .users-page #applicationAccessEnabledToggleKnob,
+html[data-theme="dark"] .users-page #applicationAccessToggleKnob {
+    background-color: var(--surface-muted) !important;
+}
+
+html[data-theme="dark"] .users-page #saveUserDetailsChanges {
+    border-color: var(--brand);
+    background-color: var(--brand);
+    color: var(--on-brand);
+}
+
+html[data-theme="dark"] #deleteUserFromDetails,
+html[data-theme="dark"] #deleteUserFromDetails:hover {
+    color: var(--on-brand);
+}
+
+html[data-theme="dark"] .users-page-swal {
+    background: var(--canvas) !important;
+    color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .users-page-swal .users-page-primary {
+    border-color: var(--brand) !important;
+    background-color: var(--brand) !important;
+    color: var(--on-brand) !important;
+}
+
+html[data-theme="dark"] .users-page-swal .users-page-primary:hover {
+    border-color: var(--brand-soft-hover) !important;
+    background-color: var(--brand-hover) !important;
+    color: var(--on-brand) !important;
+}
+
+html[data-theme="dark"] .users-page-swal .btn-secondary {
+    border-color: var(--line-strong) !important;
+    background-color: var(--surface) !important;
+    color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .users-page-swal .btn-secondary:hover {
+    border-color: var(--line-control) !important;
+    background-color: var(--surface-muted) !important;
+    color: var(--ink) !important;
+}
+
+@keyframes shield-shake {
+    0%, 100% { transform: rotate(0deg) scale(1); }
+    15% { transform: rotate(-10deg) scale(1.03); }
+    30% { transform: rotate(10deg) scale(1.06); }
+    45% { transform: rotate(-8deg) scale(1.08); }
+    60% { transform: rotate(8deg) scale(1.06); }
+    75% { transform: rotate(-4deg) scale(1.03); }
+}
+
+/* Access tab: compact project cards, one line per role and per application. */
+.vm-access-card { padding: var(--space-4) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.vm-access-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.vm-access-title { margin: 0; font: 600 16px/22px var(--font-sans); color: var(--ink); }
+.vm-access-desc { margin: 2px 0 0; font-size: 13px; color: var(--ink-muted); }
+.vm-access-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-2) var(--space-6); padding-bottom: var(--space-3); }
+.vm-access-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: center; gap: var(--space-2); min-height: 32px; }
+.vm-access-label { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-muted); }
+.vm-access-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.vm-access-none { font-size: 13px; color: var(--ink-muted); }
+.vm-access-appgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-3); padding-top: var(--space-3); border-top: 0; background: var(--vm-wave) repeat-x 0 0 / 24px 6px; padding-top: 18px; }
+.vm-access-appcard { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.vm-access-appcard-head { display: grid; grid-template-columns: minmax(0, 1fr) 28px; column-gap: 6px; align-items: center; margin-bottom: 2px; }
+.vm-access-appcard-head .vm-access-app-name { grid-column: 1; font: 600 14px/20px var(--font-sans); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vm-access-appcard-head .vm-icon-btn { grid-column: 2; grid-row: 1 / span 2; width: 28px; height: 28px; }
+.vm-access-appcard-row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: center; gap: 6px; min-height: 28px; }
+
+/* Users table: selection, work line under the name, disabled tag. */
+.users-work { display: block; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.users-disabled-tag { margin-left: 6px; font-size: 11px; }
+#usersTableBody tr.is-selected td { background: var(--brand-soft, #fbf1dc); }
+#usersTableBody .user-status-dot { margin-right: 8px; vertical-align: middle; }
+
+/* Access: compact chips that never spill out of their card */
+.vm-access-card { padding: var(--space-3) var(--space-4); }
+.vm-access-card-head { margin-bottom: var(--space-2); }
+.vm-access-roles { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); padding-bottom: var(--space-2); }
+.vm-access-row { grid-template-columns: 5.5rem minmax(0, 1fr); min-height: 28px; }
+.vm-access-appgrid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--space-2); padding-top: 14px; }
+.vm-access-appcard { gap: 4px; padding: 8px 10px; min-width: 0; }
+.vm-access-appcard-head { grid-template-columns: minmax(0, 1fr) 26px; margin-bottom: 0; }
+.vm-access-appcard-head .vm-access-app-name { grid-row: 1; }
+.vm-access-appcard-head .vm-icon-btn { grid-row: 1; width: 26px; height: 26px; }
+.vm-access-appcard-row { grid-template-columns: 4.6rem minmax(0, 1fr); min-height: 26px; }
+.vm-access-appcard-row .vm-access-label { font-size: 10.5px; }
+
+/* New user form: paired fields side by side so the dialog fits without scrolling */
+@media (min-width: 640px) {
+    #userForm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-4); }
+    #userForm > * { grid-column: 1 / -1; margin-top: 0 !important; }
+    #userForm > :is(:has(#fullName), :has(#email), :has(#jobTitle), :has(#organization), :has(#department), :has(#userLocation), :has(#password), :has(#passwordConfirmation)) { grid-column: auto; }
+}

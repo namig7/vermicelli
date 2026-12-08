@@ -1,0 +1,296 @@
+{% from 'docs/_macros.html' import shot, note, code %}
+
+<section id="doc-intro" data-group="Basics">
+    <h2>What Vermicelli is</h2>
+    <p class="vm-guide-lead">Vermicelli is a self-hosted release control room. It numbers every release of every application, checks which version each environment really runs and whether it is healthy, and records who changed what.</p>
+    <p>It answers the questions a team asks every day: <em>What did we ship? What runs in production right now? Is it healthy? Who changed this, and when?</em></p>
+    <h3>The main ideas</h3>
+    <div class="vm-guide-cards">
+        <div class="vm-guide-card"><b>Application</b>One deployable thing (a service, an app, a site) with its own version history.</div>
+        <div class="vm-guide-card"><b>Version</b>One release, such as <code>2.3.0</code>, with notes, an author, a time and an optional commit.</div>
+        <div class="vm-guide-card"><b>Project</b>A group of applications. Access given on a project covers every application in it.</div>
+        <div class="vm-guide-card"><b>Increment</b>A named API key that lets one CI pipeline release new versions of one application.</div>
+        <div class="vm-guide-card"><b>Deployment</b>One place where an application runs. Vermicelli reads its version and checks its health.</div>
+        <div class="vm-guide-card"><b>Environment</b>The kind of deployment: Development, Testing, Staging or Production (plus Other).</div>
+    </div>
+    <h3>Signing in</h3>
+    <p>Open Vermicelli and sign in with your username and password. If an administrator allowed it, <strong>Create an account</strong> under the form lets you sign up yourself; a new account sees nothing until someone shares a project or an application with it. The links under the form switch the language.</p>
+    {{ shot('login', 'The sign-in page.') }}
+</section>
+
+<section id="doc-setup">
+    <h2>Install and first start</h2>
+    <p>Vermicelli runs as one web application with SQLite or PostgreSQL. The <a href="/about" data-page="about">About</a> page has ready-to-copy commands for Docker, Docker Compose, Kubernetes and Python with systemd; the repository holds the matching files in <code>deploy/</code>. Always set a long random <code>SECRET_KEY</code> and put HTTPS in front of it.</p>
+    <p>The first visit to a new installation opens a short setup wizard. It runs once: as soon as an administrator exists, everyone signs in normally.</p>
+    <ol class="vm-guide-steps">
+        <li><strong>Choose a language</strong> for the setup, the sign-in page and new accounts.</li>
+        <li><strong>Start fresh or restore.</strong> Choose <strong>Start initial setup</strong> for an empty installation, or <strong>Restore from backup</strong> to move an existing Vermicelli here.</li>
+        <li><strong>Choose a database.</strong> SQLite keeps everything in one file and needs nothing else; PostgreSQL suits shared or larger installations. For PostgreSQL enter the host, port, database, user and password and press <strong>Test connection</strong>.</li>
+        <li><strong>Git providers</strong> — the CI systems your teams use, so release snippets show only those.</li>
+        <li><strong>Create the administrator</strong> — username, full name, e-mail and password — and press <strong>Finish</strong>. This account becomes the first platform admin.</li>
+    </ol>
+    {{ shot('setup-welcome', 'The first step of the setup wizard.') }}
+    {{ shot('setup-database', 'Choosing where Vermicelli keeps its data.') }}
+    {{ shot('setup-admin', 'Creating the first administrator.') }}
+    <h3>Restoring from a backup</h3>
+    <p>Upload the <code>.vmbak</code> file, enter its password and press <strong>Verify backup before restore</strong>. Vermicelli checks the file before anything is written; then type <code>RESTORE</code> to confirm. Users, projects, applications, history and settings come back, and you sign in with an account from the backup.</p>
+    {% call note() %}After setup, open <strong>System settings → General</strong> and enter the address people and CI use to reach Vermicelli. Release scripts, badges, API answers and webhook messages use it.{% endcall %}
+    <h3>Upgrading</h3>
+    <p>Back up the database, replace the application (a new image or <code>git pull</code>) and start it again. Database changes are applied automatically on start. See <strong>What's new</strong> in the footer for the changes in this version.</p>
+</section>
+
+<section id="doc-navigation">
+    <h2>Finding your way around</h2>
+    <p>The header is the same on every page: <strong>Overview</strong>, <strong>Applications</strong> and <strong>Projects</strong> on the left; search, notifications and your account menu on the right. The account menu holds your settings, the theme switch, this documentation, <strong>What's new</strong>, <strong>Send feedback</strong>, the keyboard shortcuts and, for administrators, <strong>Users</strong> and <strong>System settings</strong>.</p>
+    <h3>Search and command palette</h3>
+    <p>Press <kbd>Ctrl</kbd> + <kbd>K</kbd> (<kbd>⌘</kbd> + <kbd>K</kbd> on a Mac) or <kbd>/</kbd> anywhere. Type part of a name to find applications (with their latest version), projects and pages, then press <kbd>Enter</kbd>.</p>
+    {{ shot('palette', 'The command palette.') }}
+    <h3>Keyboard shortcuts</h3>
+    <div class="vm-guide-table-wrap"><table class="vm-guide-table">
+        <thead><tr><th>Keys</th><th>What they do</th></tr></thead>
+        <tbody>
+            <tr><td><kbd>Ctrl</kbd> + <kbd>K</kbd>, <kbd>/</kbd></td><td>Open the command palette.</td></tr>
+            <tr><td><kbd>g</kbd> then <kbd>o</kbd> / <kbd>a</kbd> / <kbd>p</kbd> / <kbd>s</kbd></td><td>Go to Overview, Applications, Projects or Account settings.</td></tr>
+            <tr><td><kbd>g</kbd> then <kbd>u</kbd> / <kbd>g</kbd></td><td>Go to Users (administrators) or to this documentation.</td></tr>
+            <tr><td><kbd>r</kbd></td><td>Refresh the current page.</td></tr>
+            <tr><td><kbd>?</kbd></td><td>Show every shortcut.</td></tr>
+            <tr><td><kbd>Esc</kbd></td><td>Close the palette or any dialog.</td></tr>
+        </tbody>
+    </table></div>
+    <h3>Notifications</h3>
+    <p>The bell collects what happened in the applications you follow: releases, deployments, failing and recovered health checks, and changes. A number shows how many are new; open the bell to read them and mark them as seen.</p>
+    {{ shot('notifications', 'Notifications under the bell.') }}
+    <h3>Theme and language</h3>
+    <p>Pick <strong>System</strong>, <strong>Light</strong> or <strong>Dark</strong> in the account menu. Vermicelli speaks English, Spanish and Russian; choose yours in <strong>Account settings → Preferences</strong>. This documentation follows your language too.</p>
+</section>
+
+<section id="doc-overview" data-group="Daily work">
+    <h2>Overview</h2>
+    <p class="vm-guide-lead">The home page answers two questions: what shipped recently, and what is running where.</p>
+    {{ shot('overview', 'The overview: headline numbers and My applications.') }}
+    <h3>Headline numbers</h3>
+    <ul>
+        <li><strong>Deployments up</strong> — deployments whose last health check passed, with a bar of up, down and unknown.</li>
+        <li><strong>Uptime, 30 days</strong> — the share of passing checks, overall and per environment.</li>
+        <li><strong>On latest version</strong> — deployments that run the latest release, per environment.</li>
+        <li><strong>Time to production</strong> — the median time a version takes from staging to production.</li>
+    </ul>
+    <h3>My applications</h3>
+    <p>Every application you can open, starred ones first, with the latest version, when it was released, its health and your access. Click the star on a card (or next to the name on an application page) to star it. Stars are personal.</p>
+    <h3>Activity and Needs attention</h3>
+    <p><strong>Activity</strong> is a feed of releases, deployments, health changes and edits from the last 7 days. <strong>Mine</strong> shows the applications you can change, <strong>All</strong> everything you can see; the chips filter by kind. <strong>Mark all as seen</strong> clears the “new” highlight.</p>
+    <p><strong>Needs attention</strong> lists problems you can fix: deployments that are <strong>Down</strong> (with <strong>Check now</strong>) and <strong>Housekeeping</strong> for release keys — keys unused for more than 90 days and keys whose owner was disabled or lost access.</p>
+    {{ shot('overview-activity', 'Activity and Needs attention.') }}
+    <h3>Pipeline</h3>
+    <p>One row per application, one column per environment: Development → Testing → Staging → Production. Each dot is a deployment, coloured by state; a number on the line tells how many releases an environment is behind. <strong>Drifting</strong> shows only applications where something is down or behind; <strong>All</strong> shows every application with deployments. The environment list narrows it to one environment.</p>
+    {{ shot('overview-pipeline', 'The pipeline with drift.') }}
+    <h3>Release activity and Time to production</h3>
+    <p><strong>Release activity</strong> counts releases in a period you pick (30 days to a year, or a custom range) and draws the busiest applications as strands: a big loop for a major release, a small loop for a minor one and a wave for a patch. <strong>Time to production</strong> shows how long versions take from one environment to a later one, with the fastest and the slowest applications.</p>
+    {{ shot('overview-charts', 'Release activity and Time to production.') }}
+    <h3>Make it yours</h3>
+    <p>The project list at the top narrows the whole page to one project (only projects you belong to are listed). <strong>Customize</strong> (the grid button) turns modules on and off; the choice is saved to your account. The expand button on a module opens it full size.</p>
+</section>
+
+<section id="doc-applications">
+    <h2>Applications</h2>
+    <p>Every application you can access, grouped by project, with the latest version, environments, labels and your access. Search filters as you type; click a column title to sort (your order is remembered). Tick rows to change or delete several at once.</p>
+    {{ shot('applications', 'The applications list.') }}
+    <p><strong>Create application</strong> asks for a name, a project, an optional repository link, labels and the first version. Labels are short tags such as <code>backend</code> or <code>mobile</code> that help you group and filter.</p>
+    <h3>The application page</h3>
+    <p>An application has five tabs: <strong>Overview</strong>, <strong>Versions</strong>, <strong>Access</strong>, <strong>Deployments</strong> and <strong>Activity</strong>. It always opens on Overview.</p>
+    {{ shot('app-overview', 'Overview tab: environments, health, recent releases and details.') }}
+    <ul>
+        <li><strong>Environments</strong> — which version runs in Dev, Test, Stage and Prod, and how long promotion to production takes.</li>
+        <li><strong>Application health</strong> — every deployment by its last check: down, behind the latest release, healthy and current, or not checked. Pick one environment or all of them; uptime for 30 days is below.</li>
+        <li><strong>Recent releases</strong>, <strong>About this application</strong> (project, labels, owner, on call), <strong>Outages, 30 days</strong>, the <strong>Repository</strong> branch with its last commit and build, and the <strong>Version badge</strong>.</li>
+    </ul>
+    {{ shot('app-health', 'Application health for one environment.') }}
+</section>
+
+<section id="doc-releases">
+    <h2>Versions and releases</h2>
+    <p>New versions come from your CI pipeline: every release can be traced to a pipeline run. The <strong>Versions</strong> tab shows the latest release, the release keys (increments) and the full timeline.</p>
+    {{ shot('app-versions', 'Versions tab.') }}
+    <h3>Increments: release keys for CI</h3>
+    <p>An increment is a named API key bound to one application and one part of the version, for example “GitHub Actions → patch”. Your pipeline sends the key; Vermicelli works out the next number.</p>
+    <ol class="vm-guide-steps">
+        <li>Click <strong>New increment</strong>, name it after the pipeline and choose the part to increase.</li>
+        <li>Open the increment and copy its API key; it is shown in full only to its owner.</li>
+        <li>Store it in your CI as a secret named <code>VERMICELLI_API_KEY</code> and call the API after each build (see <a href="#doc-ci">Releasing from CI</a>). The increment window has ready-made snippets for curl, GitHub Actions, GitLab CI and Bitbucket Pipelines.</li>
+    </ol>
+    {{ shot('increment-details', 'Increment details: the next release, labels and the API key.') }}
+    <p>The switch pauses an increment without deleting it, and the refresh icon rotates its key. Pre-release (<code>3.0.0-rc.1</code>) and build (<code>2.4.1+42</code>) parts are supported; <strong>Versioning</strong> lets you choose how a pre-release is written.</p>
+    <h3>Set a version by hand</h3>
+    <p>Platform admins can repair the history with <strong>Set version</strong> on the Versions tab: type the new number and an optional note, then confirm with your password.</p>
+    {% call note('is-warning') %}A version set by hand is not built by your pipeline. The next CI release counts up from it, so use it only to repair the history.{% endcall %}
+    <h3>Release timeline</h3>
+    <p>Every version with its notes, author, source (Web or the CI increment), commit and the environments that run it. Filter by Major, Minor or Patch, search the notes, compare two versions, or export the history as Markdown or JSON.</p>
+    {{ shot('app-timeline', 'The release timeline.') }}
+    <h3>Version badge</h3>
+    <p>Each application can publish an SVG badge with its latest version for READMEs and wikis. Turn it on in the <strong>Version badge</strong> card on the Overview tab, then paste:</p>
+    {% call code('Markdown') %}![version]({{ base_url }}/badge/1.svg){% endcall %}
+    <p>Add <code>?env=production</code> to show the version a production deployment reports, or <code>?label=api</code> to change the label. A badge that is not public shows “unknown”.</p>
+</section>
+
+<section id="doc-deployments">
+    <h2>Deployments and health</h2>
+    <p>Tell Vermicelli where an application runs, and it checks which version is live and whether it is healthy.</p>
+    {{ shot('app-deployments', 'Deployments tab: health, reported version, uptime and last check.') }}
+    <p>Click <strong>New deployment</strong> and enter a name, the base URL and the environment. Leave the environment on <strong>Auto-detect from /version</strong> to take it from the <code>environment</code> field of the <code>/version</code> answer. Vermicelli calls:</p>
+    <div class="vm-guide-table-wrap"><table class="vm-guide-table">
+        <thead><tr><th>Address</th><th>Expected answer</th></tr></thead>
+        <tbody>
+            <tr><td><code>&lt;base URL&gt;</code></td><td>Any answer: the service is reachable.</td></tr>
+            <tr><td><code>&lt;base URL&gt;/version</code></td><td>JSON such as <code>{"version": "2.2.0", "environment": "staging"}</code>.</td></tr>
+            <tr><td><code>&lt;base URL&gt;/health</code></td><td>JSON such as <code>{"status": "ok"}</code>; <code>ok</code>, <code>healthy</code>, <code>up</code> and <code>pass</code> count as healthy.</td></tr>
+        </tbody>
+    </table></div>
+    <p>Checks run on the schedule an administrator sets (every 15 minutes by default), or on a deployment's own interval. The refresh icon on a row (<strong>Check deployment</strong>) checks it now; the terminal icon shows the raw answers. Results feed health, uptime, outages, drift, time to production and notifications.</p>
+    <h3>States</h3>
+    <ul>
+        <li><strong>Healthy and current</strong> — the check passed and the deployment runs the latest release.</li>
+        <li><strong>Behind</strong> — it works, but runs an older version.</li>
+        <li><strong>Down</strong> — the last health check failed.</li>
+        <li><strong>Not checked</strong> — no result or no reported version yet.</li>
+    </ul>
+</section>
+
+<section id="doc-access">
+    <h2>Access and roles</h2>
+    <p>Who can see and change what. Access is given on a project (covering all its applications) or on a single application.</p>
+    {{ shot('app-access', 'Access tab: platform admins, project access, then application access.') }}
+    <div class="vm-guide-table-wrap"><table class="vm-guide-table">
+        <thead><tr><th>Role</th><th>Given on</th><th>What it allows</th></tr></thead>
+        <tbody>
+            <tr><td>Platform admin</td><td>Users page</td><td>Everything: every project and application, users, system settings, backups and logs.</td></tr>
+            <tr><td>Manager</td><td>A project</td><td>Manage the project, its applications, notifications and who has access.</td></tr>
+            <tr><td>Operator</td><td>A project</td><td>Work with the project's applications.</td></tr>
+            <tr><td>Can change</td><td>An application</td><td>Edit deployments and increments of that application.</td></tr>
+            <tr><td>View only</td><td>An application</td><td>See the application and its history; change nothing.</td></tr>
+        </tbody>
+    </table></div>
+    <p>Each person appears as a chip with a dot: green for an active account, grey for a disabled one. <strong>×</strong> removes access, <strong>New access</strong> adds someone. Administrators can click any username, anywhere, to open that person's details.</p>
+</section>
+
+<section id="doc-activity">
+    <h2>Activity log</h2>
+    <p>The <strong>Activity</strong> tab of an application lists releases, edits, deployment changes and access changes, newest first, with who made them. Your own history across the platform is in <strong>Account settings → My activity</strong>.</p>
+    {{ shot('app-activity', 'Activity tab of an application.') }}
+</section>
+
+<section id="doc-projects">
+    <h2>Projects</h2>
+    <p>Projects group applications and share access to all of them at once. The list shows each project's status, applications and your access; pin the projects you use most so they stay on top.</p>
+    {{ shot('projects', 'The projects list.') }}
+    <p>Click a project to open it: status, description, link, the linked applications with their environments, and who has access.</p>
+    {{ shot('project-modal', 'A project.') }}
+    <h3>Notifications</h3>
+    <p>Managers can post to Slack, Microsoft Teams or any JSON webhook when a version is released or a deployment turns unhealthy: paste the webhook URL, choose the events, <strong>Save notifications</strong>, then <strong>Send test</strong>.</p>
+    <h3>Public status page</h3>
+    <p><strong>Turn on status page</strong> creates a read-only link that shows each application's environments, versions and 30-day uptime to anyone with the link. Deployment addresses and release notes are never shown. Creating a new link makes the old one stop working.</p>
+    {{ shot('status-page', 'A public status page.') }}
+</section>
+
+<section id="doc-users" data-group="Administration">
+    <h2>Users</h2>
+    <p>Platform admins create accounts, choose roles and turn accounts off without deleting them. Tick several rows to change role or status at once.</p>
+    {{ shot('users', 'The users list.') }}
+    <p>Click a user to open their details: profile, role, status, the projects and applications they can reach, password reset and deletion. The same window opens from any username on the platform.</p>
+    {{ shot('user-details', 'User details.') }}
+    {% call note() %}Admins cannot disable or demote their own account, so there is always someone who can sign in and manage the platform.{% endcall %}
+</section>
+
+<section id="doc-system">
+    <h2>System settings</h2>
+    <p>For platform admins, in four tabs.</p>
+    <ul>
+        <li><strong>General</strong> — the Vermicelli URL, the deployment check schedule (or <strong>Check all now</strong>), the Git providers your teams use, sign-up from the sign-in page and the default language.</li>
+        <li><strong>Projects</strong> — status sets: the statuses a project can have, their colours and order.</li>
+        <li><strong>Backups</strong> — export an encrypted backup with everything in it, or restore one.</li>
+        <li><strong>Logs</strong> — recent server messages and the audit log of changes, with download.</li>
+    </ul>
+    {{ shot('system-general', 'System settings → General.') }}
+    {{ shot('system-backups', 'Encrypted backups.') }}
+    {% call note('is-warning') %}Restoring replaces everything. Export a fresh backup before you restore an older one.{% endcall %}
+    {{ shot('system-logs', 'Logs.') }}
+</section>
+
+<section id="doc-account" data-group="Your account">
+    <h2>Account settings</h2>
+    <p>Open the account menu (your initials, top right) and choose <strong>Settings</strong>. Each tab has its own address: <code>/settings#preferences</code>, <code>#security</code>, <code>#activity</code>.</p>
+    <ul>
+        <li><strong>Profile</strong> — avatar colour, name, e-mail, job title, organization, department and location, and the access you have.</li>
+        <li><strong>Preferences</strong> — language, time zone and date format; theme and table density; the start page; the Overview modules. Changes are saved at once.</li>
+        <li><strong>Security</strong> — your password and every browser signed in to your account, with device, address and time. Sign out one session, all others, or everywhere.</li>
+        <li><strong>My activity</strong> — releases you made and changes you saved.</li>
+    </ul>
+    {{ shot('settings-profile', 'Profile.') }}
+    {{ shot('settings-preferences', 'Preferences.') }}
+    {{ shot('settings-sessions', 'Security: password and active sessions.') }}
+    {% call note() %}Sign out everywhere after you change your password on a shared or lost device.{% endcall %}
+    {{ shot('settings-activity', 'My activity.') }}
+</section>
+
+<section id="doc-ci" data-group="Integration">
+    <h2>Releasing from CI</h2>
+    <p>One HTTP call per release. Vermicelli picks the next version from the increment's settings and answers with it, so the pipeline can tag the image or build.</p>
+    {% call code('HTTP') %}POST {{ base_url }}/app/&lt;application id&gt;/update_version
+X-API-Key: $VERMICELLI_API_KEY
+Content-Type: application/json
+
+{"release_notes": "Fix rounding of tax totals", "commit": "&lt;sha&gt;"}{% endcall %}
+    <p>A successful call answers <code>200</code> with <code>new_version</code>. Notes are optional (without them Vermicelli uses commit messages from the payload). With <code>commit</code> each version links to its commit, and two releases get a compare link. The key can also go in <code>Authorization: Bearer …</code>.</p>
+    <h3>update.sh</h3>
+    <p>The repository ships <code>update.sh</code>, a small wrapper around the call (it needs <code>curl</code> and <code>jq</code>; <code>--commit</code> also reads <code>$GITHUB_SHA</code>, <code>$CI_COMMIT_SHA</code>, <code>$GITEA_SHA</code> and <code>$BITBUCKET_COMMIT</code>):</p>
+    {% call code('Shell') %}./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --releasenotes "$RELEASE_NOTES" --url "{{ base_url }}"{% endcall %}
+    {% if 'github' in git_providers %}
+    <h3>GitHub Actions</h3>
+    {% call code('.github/workflows/release.yml') %}{% raw %}name: Release
+on:
+  push:
+    branches: [main]
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the release in Vermicelli
+        env:
+          VERMICELLI_API_KEY: ${{ secrets.VERMICELLI_API_KEY }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --releasenotes "$NOTES" --url "{% endraw %}{{ base_url }}"{% endcall %}
+    {% endif %}
+    {% if 'gitlab' in git_providers %}
+    <h3>GitLab CI</h3>
+    {% call code('.gitlab-ci.yml') %}release:
+  stage: deploy
+  image: alpine:3.20
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - apk add --no-cache bash curl jq
+    - ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --releasenotes "$CI_COMMIT_MESSAGE" --url "{{ base_url }}"{% endcall %}
+    {% endif %}
+    <p>The increment window also offers a Bitbucket Pipelines snippet. Its <strong>URL in scripts</strong> switch writes either the address or <code>$VERMICELLI_URL</code> for pipelines that keep the address in a CI variable.</p>
+    <h3>Other API answers</h3>
+    <p><code>GET /api/application/&lt;id&gt;</code> returns an application with its versions and links (signed-in users). The answer of a release includes <code>application_url</code>, built from the Vermicelli URL.</p>
+</section>
+
+<section id="doc-feedback">
+    <h2>Feedback and help</h2>
+    <p><strong>Send feedback</strong> in the account menu or the footer opens a short form: what it is about (a problem, an idea or a question), a summary and details. If the administrator set <code>VERMICELLI_FEEDBACK_TOKEN</code> on the server (a GitHub token allowed to create issues), <strong>Send</strong> files the issue right away and shows its link. Otherwise <strong>Continue on GitHub</strong> opens the same issue, filled in, for you to submit.</p>
+    {{ shot('feedback', 'The feedback form.') }}
+    <h3>Troubleshooting</h3>
+    <div class="vm-guide-table-wrap"><table class="vm-guide-table">
+        <thead><tr><th>You see</th><th>Why, and what to do</th></tr></thead>
+        <tbody>
+            <tr><td><code>401</code> API key is required / Invalid API key</td><td>The key is missing, mistyped, rotated or belongs to another application. Copy it again from the increment.</td></tr>
+            <tr><td><code>403</code> This release increment is disabled</td><td>Turn the increment's switch back on.</td></tr>
+            <tr><td><code>403</code> The API key owner is disabled</td><td>Turn the owner back on, or create a new increment under an active user.</td></tr>
+            <tr><td><code>404</code> No versions found</td><td>The application has no first version yet. Create it in the browser first.</td></tr>
+            <tr><td>A deployment stays grey</td><td>It has never been checked: click the refresh icon on its row, or look at the schedule in System settings.</td></tr>
+            <tr><td>A deployment is red</td><td>Its <code>/health</code> answer is not 2xx or reports another status. Open the raw result from its row.</td></tr>
+            <tr><td>A webhook never arrives</td><td>Use <strong>Send test</strong> in the project and read the error, then look at System settings → Logs.</td></tr>
+        </tbody>
+    </table></div>
+</section>

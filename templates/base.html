@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="{{ ui_language or 'en' }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="vm-version" content="{{ app_version }}">
+    <title>{% block title %}Vermicelli{% endblock %}</title>
+    <link rel="shortcut icon" href="{{ url_for('static', filename='public/favicon.ico') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    {% block tailwind %}
+    <link href="{{ url_for('static', filename='css/tailwind.css') }}" rel="stylesheet">
+    {% endblock %}
+    <link href="{{ url_for('static', filename='css/tokens.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/components.css') }}" rel="stylesheet">
+    {% if ui_language and ui_language != 'en' %}<script>window.VM_I18N = {{ ui_translations(ui_language) | tojson }};</script>{% endif %}
+    <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
+    <script>
+        /* Theme pre-paint: stored preference (light/dark/system), else the OS setting. */
+        (function() {
+            var media = window.matchMedia('(prefers-color-scheme: dark)');
+            function stored() {
+                try {
+                    var value = localStorage.getItem('themePreference');
+                    return value === 'light' || value === 'dark' || value === 'system' ? value : 'system';
+                } catch (error) {
+                    return 'system';
+                }
+            }
+            function apply() {
+                var preference = stored();
+                var theme = preference === 'system' ? (media.matches ? 'dark' : 'light') : preference;
+                document.documentElement.dataset.theme = theme;
+                document.documentElement.style.colorScheme = theme;
+            }
+            apply();
+            var onChange = function() {
+                if (stored() === 'system') apply();
+            };
+            if (media.addEventListener) {
+                media.addEventListener('change', onChange);
+            } else if (media.addListener) {
+                media.addListener(onChange);
+            }
+        })();
+    </script>
+    {% block head %}{% endblock %}
+    <link href="{{ url_for('static', filename='css/unified.css') }}" rel="stylesheet">
+</head>
+<body{% block body_attrs %}{% endblock %}>
+{% block body %}{% endblock %}
+<script src="{{ url_for('static', filename='js/vm-icons.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vm-ui.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vm-people.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vm-feedback.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vm-whats-new.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
