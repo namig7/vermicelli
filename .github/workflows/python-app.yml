@@ -19,10 +19,12 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    - name: Set up Python (the version in .python-version, 3.14)
+    # The newest 3.14.x built for the runner. An exact patch (.python-version says 3.14.5) breaks when
+    # ubuntu-latest moves to a release that has no build of that patch: 3.14.5 has none for 26.04.
+    - name: Set up Python 3.14
       uses: actions/setup-python@v5
       with:
-        python-version-file: ".python-version"
+        python-version: "3.14"
     - uses: actions/cache@v4
       with:
         path: ~/.cache/pip
