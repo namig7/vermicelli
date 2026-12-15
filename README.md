@@ -83,7 +83,7 @@ DB=verdb
 
 Vermicelli targets Python 3.14.5. If you use `pyenv` or another version manager, the repository includes `.python-version`.
 
-Quick start (local, SQLite):
+Quick start (local development, SQLite). To run Vermicelli on a server, follow [Installation](#installation) instead: each option there starts the app for you, and `python main.py` is not part of any of them.
 
 ```bash
 cp .env.example .env
@@ -96,6 +96,12 @@ python main.py
 
 Then open `http://localhost:8000`. The first visit opens initial setup, where you create the first administrator. `python main.py` reloads code and templates when files change (`FLASK_RELOAD=0` turns that off; the Docker image does). `FLASK_DEBUG=1` also enables the interactive debugger — local development only, because it runs code sent from the browser.
 
+### Trying the deployment checks
+
+Each deployment is checked on its interval (System settings, or per deployment): Vermicelli requests its base URL, `/version` and `/health`. `/version` may answer JSON with `version` (and `environment`, which fills in a deployment left on Auto-detect) or plain text such as `1.2.0`; `/health` answers JSON with `status` (`ok`, `healthy`, `up` or `pass` mean healthy). Without a `/health` endpoint the deployment is judged by its base URL. A failed check is repeated once a few seconds later before the deployment counts as down, and a project webhook hears when it goes down and when it recovers.
+
+To try this without real services, run fake deployments with any tool that serves `/version` and `/health`, such as Mockaroni. Add their URLs as deployments. To have releases recorded here, point the tool's release call at `POST /app/<id>/update_version` with the `X-API-Key` header of a version increment.
+
 ### Database migrations
 
 The schema is managed with [Alembic](https://alembic.sqlalchemy.org/). The app applies pending migrations automatically on startup and on the first request, so upgrading usually needs no manual step. Existing databases created before Alembic are adopted by the baseline migration without data loss.
@@ -104,6 +110,7 @@ The schema is managed with [Alembic](https://alembic.sqlalchemy.org/). The app a
 python scripts/init_db.py      # apply all migrations (same as: alembic upgrade head)
 python scripts/reset_db.py     # drop every table and migrate from scratch
 python scripts/seed_demo.py    # add sample projects, applications, releases and deployments (existing users untouched)
+python scripts/seed_demo.py --remove   # remove those sample projects and applications again
 alembic current                # show the applied revision
 alembic check                  # verify the models match the migrations
 ```
@@ -126,7 +133,7 @@ alembic revision --autogenerate -m "describe the change"
 | `static/css/` | `tokens.css` (design tokens), `tailwind.css` (purged utilities), `components.css`, `shell.css` (signed-in shell), `unified.css` (final theme layer), `pages/*.css` |
 | `static/js/` | Shared scripts and `pages/*.js` for page-specific behaviour |
 | `static/i18n/` | Interface translations (`es.json`, `ru.json`) used by `static/js/i18n.js` |
-| `deploy/` | Docker Compose (SQLite, PostgreSQL), Kubernetes, systemd and nginx examples |
+| `deploy/` | Docker Compose (SQLite, PostgreSQL), Kubernetes, systemd and nginx (HTTPS and plain HTTP) examples |
 | `scripts/` | `init_db.py`, `reset_db.py`, `seed_demo.py`, `check_deployments.py` (checks from cron), `build_site.py` (the website), `purge_tailwind.py`, `unify_icons.py` |
 | `site/` | Website templates and styles, built by `scripts/build_site.py` |
 
@@ -210,18 +217,54 @@ kubectl -n vermicelli port-forward svc/vermicelli 8000:80   # or add an Ingress
 ### Python and systemd
 
 ```bash
+sudo apt install -y git python3-venv                   # Debian/Ubuntu; a new system has no venv module
 sudo useradd --system --home /opt/vermicelli vermicelli
 sudo git clone https://github.com/namig7/vermicelli /opt/vermicelli
 cd /opt/vermicelli
 sudo python3 -m venv .venv
 sudo .venv/bin/pip install -r requirements.txt gunicorn
-sudo cp .env.example .env                              # set SECRET_KEY
+sudo cp .env.example .env
+sudo sed -i "s|^SECRET_KEY=.*|SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')|" .env
 sudo chown -R vermicelli:vermicelli /opt/vermicelli
 sudo cp deploy/vermicelli.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now vermicelli
 ```
 
-Gunicorn listens on `127.0.0.1:8000`; put nginx ([`deploy/nginx.conf`](deploy/nginx.conf)) in front of it.
+Gunicorn listens on `127.0.0.1:8000` only, so the site cannot be opened from another machine until nginx is in front of it: [`deploy/nginx.conf`](deploy/nginx.conf) for HTTPS on a domain, or [`deploy/nginx-http.conf`](deploy/nginx-http.conf) for plain HTTP on an internal network or a test machine opened by its IP address:
+
+```bash
+sudo apt install -y nginx
+sudo cp deploy/nginx-http.conf /etc/nginx/conf.d/vermicelli.conf   # or nginx.conf, with your domain and certificates
+sudo rm -f /etc/nginx/sites-enabled/default                         # nginx's welcome page also claims port 80
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+The last command starts Vermicelli: the unit applies database migrations once (`scripts/init_db.py`) and then starts two gunicorn workers. Check that it is running:
+
+```bash
+systemctl status vermicelli
+journalctl -u vermicelli -f
+curl -I http://127.0.0.1:8000/        # a 302 to initial setup means it works
+```
+
+Then open the site through nginx and create the first administrator. With SQLite the database is created as `/opt/vermicelli/instance/verdb.db`. Initial setup saves its settings to `.env`, and both workers switch to them at once; no restart is needed. After you change `.env` yourself, run `sudo systemctl restart vermicelli`.
+
+To update, run git and pip as the service user, so every file stays writable by the service:
+
+```bash
+cd /opt/vermicelli
+sudo -u vermicelli git pull
+sudo -u vermicelli .venv/bin/pip install -r requirements.txt gunicorn
+sudo cp deploy/vermicelli.service /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemctl restart vermicelli
+```
+
+Do not run `python main.py` on this server: the service already holds port 8000, and the files in `/opt/vermicelli` belong to the `vermicelli` user. Started as your own user, `main.py` stops with a message that names the folders it cannot write. To run it by hand for debugging, stop the service first and use the virtualenv as that user:
+
+```bash
+sudo systemctl stop vermicelli
+cd /opt/vermicelli && sudo -u vermicelli .venv/bin/python main.py
+```
 
 ### Building the image
 
@@ -261,6 +304,39 @@ curl -X POST "https://vermicelli.example.com/app/APP_ID/update_version" \
 ```
 
 Optional flags: `--commit <sha>` (also read from `$GITHUB_SHA`, `$CI_COMMIT_SHA`, `$GITEA_SHA` or `$BITBUCKET_COMMIT`) and `--prerelease <label>`. Use your CI's commit message for `--releasenotes`, for example `$GITHUB_EVENT_HEAD_COMMIT_MESSAGE` on GitHub or `$CI_COMMIT_MESSAGE` on GitLab; without notes the version stores `No release notes available.`
+
+### Checking that the release was deployed
+
+A version that CI creates may never reach a server (the deploy job failed, the rollout was rolled back). Vermicelli marks a release **verified** the first time a deployment that passes its health check reports that version, and shows it in the version history. Overview lists under **Needs attention**, with what to do: the newest release if no healthy deployment reports it within the rollout window (System settings, 1 hour by default), deployments still on an older release after that window, and at once any deployment that reports a version that was never released (with **Record** to add it to the history when it is newer than the latest release).
+
+Every release item in Needs attention has **Options**. Vermicelli does not deploy or roll back anything: the item says what to do with your own deploy tool, and the options are what can be done here.
+
+| Option | What it does |
+| --- | --- |
+| **Check now** | Asks the deployment for its version and health, shows the answer in the dialog, and closes the item if the problem is gone |
+| **Record X as a release** | Adds a version that a deployment already runs to the release history. Suggested when it is the next patch, minor or major after the latest release; a version that skips numbers or a pre-release gets a warning |
+| **Hide while I deploy / roll back** | Hides the item for the rollout window. It returns if the deployment still reports the same version |
+| **Hide until the next release** | For a deployment that stays on an older release on purpose |
+| **Hide until the version changes** | For a test or hotfix build that stays without being released (warned on production) |
+| **Hide for a while** | 1 h to 3 days, for a slow or scheduled rollout of the latest release |
+| **Mark X as withdrawn** | For a release that will not ship: the deploy failed, the build is broken or the bump was a mistake |
+
+Marking a release as withdrawn changes the release history in Vermicelli only; tags, images, registries and servers stay as they are. The release stays in the history marked *Withdrawn*, it is no longer expected on any deployment, deployments are compared with the release before it, and a deployment that still runs it is listed. Its number is never reused (the next increment comes after it), because it may already be on tags, artifacts or images. **Undo withdrawal** in the version history reverts it. Hidden items are listed under *hidden items* with **Show again**.
+
+CI asks with the same API key:
+
+```bash
+curl -H "X-API-Key: $VERMICELLI_API_KEY" \
+  "https://vermicelli.example.com/app/APP_ID/release_status?version=2.5.0&environment=production"
+# {"status": "verified", "verified": true, "verified_in": "Production · prod-eu", "deployments": [...], ...}
+```
+
+`status` is one of `verified`, `pending` (no deployment reports it yet), `failing` (reported, but the health check fails), `overdue` (not reported within the rollout window), `skipped` (a newer release was deployed instead), `untracked` (replaced before the deployments were first checked), `withdrawn` or `unmonitored` (the application has no deployments). `update.sh` can wait and fail the job:
+
+```bash
+./update.sh --appid 10 --apikey "$VERMICELLI_API_KEY" --url https://vermicelli.example.com --wait-verified 900 --environment production
+./update.sh --appid 10 --apikey "$VERMICELLI_API_KEY" --url https://vermicelli.example.com --verify 2.5.0 --wait-verified 600   # check only
+```
 
 ## License
 

@@ -10,6 +10,8 @@ Usage:
     python scripts/seed_demo.py --no-backup  # skip the copy of a SQLite file before writing
     python scripts/seed_demo.py --refresh    # remove the sample projects and applications first, then
                                              # create them again with fresh dates (other records stay)
+    python scripts/seed_demo.py --remove     # only remove the sample projects and applications
+                                             # (the sample users stay; nothing else is touched)
 
 New users get random passwords that are not printed; an admin can set one on the Users page.
 """
@@ -403,6 +405,7 @@ def main():
     parser.add_argument('--no-backup', action='store_true', help='do not copy a SQLite database file before writing')
     parser.add_argument('--seed', type=int, default=7, help='random seed for repeatable data')
     parser.add_argument('--refresh', action='store_true', help='remove the sample projects and applications first and create them again')
+    parser.add_argument('--remove', action='store_true', help='only remove the sample projects and applications')
     args = parser.parse_args()
 
     with app.app_context():
@@ -413,6 +416,10 @@ def main():
         if backup:
             print(f'Backup: {backup}')
     with app.app_context():
+        if args.remove:
+            removed = clear_samples()
+            print('Removed: ' + ', '.join(f'{count} {kind}' for kind, count in removed.items()))
+            return
         if args.refresh:
             removed = clear_samples()
             print('Removed: ' + ', '.join(f'{count} {kind}' for kind, count in removed.items()))

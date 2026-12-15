@@ -1,12 +1,29 @@
 """Apps routes."""
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from flask import Blueprint, jsonify, make_response, render_template, request
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from core import (
+    AttentionAcknowledgement,
+    ACK_KINDS,
+    ACK_ACTIONS,
+    ACK_ACTION_TEXT,
+    ACK_SNOOZE_CHOICES,
+    latest_active_version,
+    rollout_window_minutes,
+    utc_now,
+    live_deployments_payload,
+    release_index,
+    deployment_release_relation,
+    VERIFIED_HEALTH,
+    mark_release_verified,
+    normalize_release_number,
+    release_verifications,
+    release_status_message,
+    DEPLOYMENT_TYPE_ALIASES,
     CHECK_INTERVAL_CHOICES,
     deployment_check_interval,
     normalize_check_interval,
@@ -223,7 +240,7 @@ def application_version_badge(application_id):
     app_obj = db.session.get(Application, application_id)
     value, state = 'unknown', 'unknown'
     if app_obj and app_obj.badge_public:
-        latest = latest_version_for_app(app_obj.id)
+        latest = latest_active_version(app_obj.id)
         if environment:
             label = label or deployment_type_label(environment).lower()
             matches = [d for d in app_obj.deployments if normalize_deployment_type(d.deployment_type) == environment]
@@ -347,6 +364,26 @@ def bulk_update_applications():
     return jsonify({'updated': len(updated), 'skipped': skipped + missing, 'message': summary})
 
 
+APP_WARMUP_MINUTES = 10
+
+
+def application_warmup(app_obj, now=None):
+    """Its first 10 minutes: the details page says that versions, uptime and charts are still coming in."""
+    if not app_obj.created_at:
+        return None
+    total = APP_WARMUP_MINUTES * 60
+    left = total - ((now or utc_now()) - app_obj.created_at).total_seconds()
+    if left <= 0:
+        return None
+    watched = [d for d in app_obj.deployments if (d.base_url or '').strip()]
+    return {
+        'seconds_left': int(left),
+        'total_seconds': total,
+        'deployments': len(watched),
+        'check_interval': deployment_check_interval(),
+    }
+
+
 @bp.route('/content/application_details/<int:app_id>')
 @login_required
 def application_details_content(app_id):
@@ -392,6 +429,7 @@ def application_details_content(app_id):
             for increment in sorted(app_obj.version_increments, key=lambda item: (item.created_at or datetime.min, item.id))
         ] if can_edit else [],
         script_username=current.username if current else 'USERNAME',
+        warmup=application_warmup(app_obj),
     )
 
 
@@ -439,6 +477,7 @@ def application_details_page(app_id):
             for increment in sorted(app_obj.version_increments, key=lambda item: (item.created_at or datetime.min, item.id))
         ] if can_edit else [],
         script_username=current.username if current else 'USERNAME',
+        warmup=application_warmup(app_obj),
     )
 
 
@@ -574,6 +613,13 @@ def delete_application_deployment(deployment_id):
     return jsonify({'message': 'Deployment deleted.'})
 
 
+@bp.route('/api/deployments/live', methods=['GET'])
+@login_required
+def live_deployments():
+    """Health and version of every deployment the user can see; pages poll it to update live."""
+    return jsonify(live_deployments_payload(get_current_user(), request.args.get('application_id', type=int), request.args.get('since')))
+
+
 @bp.route('/api/application_deployments/<int:deployment_id>/check', methods=['POST'])
 @login_required
 def check_deployment(deployment_id):
@@ -589,6 +635,164 @@ def check_deployment(deployment_id):
         'deployment': serialize_application_deployment(deployment, current),
     }
     return jsonify(payload), 200
+
+
+@bp.route('/api/application_deployments/<int:deployment_id>/record_version', methods=['POST'])
+@login_required
+def record_deployment_release(deployment_id):
+    """Resolve a deployment that runs a version newer than every release: record that version as a release."""
+    deployment = db.get_or_404(ApplicationDeployment, deployment_id)
+    app_obj = deployment.application
+    current = get_current_user()
+    if not can_write_application(current, app_obj):
+        return json_error('You do not have permission to add releases to this application.', 403)
+    reported = reported_deployment_version(deployment.version_response)
+    index = release_index([app_obj.id])
+    latest, known, withdrawn = index.get(app_obj.id, (None, set(), set()))
+    if latest is None:
+        return json_error('The application has no releases yet.', 400)
+    if deployment_release_relation(reported, latest.number, known, withdrawn) != 'ahead':
+        return json_error('Only a version newer than the latest release can be recorded from a deployment.', 400)
+    number = reported.strip()
+    if number[:1] in ('v', 'V'):
+        number = number[1:]
+    number = number[:20]
+    try:
+        parse_version_number(number)
+    except ValueError as error:
+        return json_error(f'{number} is not a version Vermicelli can store: {error}', 400)
+    version = Version(application_id=app_obj.id, number=number, version_type=latest.version_type,
+                      notes=f'Recorded from deployment {deployment.name}, which already ran this version.',
+                      actor_username=current.username, source=f'Deployment · {deployment.name}'[:120])
+    db.session.add(version)
+    db.session.flush()
+    if deployment.health_status in VERIFIED_HEALTH:
+        mark_release_verified(deployment, number, deployment.last_checked_at)
+    log_change('created', 'version', version.id, number,
+               f'Recorded {number} for application "{app_obj.name}" from deployment "{deployment.name}".', current)
+    db.session.commit()
+    notify_release(app_obj, latest.number, number, version.notes, current.username, f'Deployment · {deployment.name}')
+    return jsonify({'message': f'{number} recorded as a release of {app_obj.name}.', 'version': number})
+
+
+# --- Resolving Needs attention items --------------------------------------------------------
+# Hide an item after deciding what to do (rolling back, deploying, keeping a build on purpose,
+# giving a slow rollout more time), and withdraw releases that will not ship.
+
+@bp.route('/api/application/<int:app_id>/attention/acknowledge', methods=['POST'])
+@login_required
+def acknowledge_attention(app_id):
+    app_obj = db.get_or_404(Application, app_id)
+    current = get_current_user()
+    if not can_write_application(current, app_obj):
+        return json_error('You do not have permission to change this application.', 403)
+    payload = request.get_json(silent=True) or {}
+    kind = str(payload.get('kind') or '')
+    action = str(payload.get('action') or '')
+    if kind not in ACK_KINDS or action not in ACK_ACTIONS[kind]:
+        return json_error('Unknown resolution.', 400)
+    version = normalize_release_number(str(payload.get('version') or ''))[:64]
+    if not version:
+        return json_error('The version is missing.', 400)
+    deployment_id = None
+    if kind != 'unverified':
+        try:
+            deployment_id = int(payload.get('deployment_id'))
+        except (TypeError, ValueError):
+            return json_error('The deployment is missing.', 400)
+        if not any(d.id == deployment_id for d in app_obj.deployments):
+            return json_error('The deployment does not belong to this application.', 400)
+    until = None
+    if action in ('redeploy', 'deploy'):
+        until = utc_now() + timedelta(minutes=rollout_window_minutes())
+    elif action == 'snooze':
+        try:
+            minutes = int(payload.get('minutes'))
+        except (TypeError, ValueError):
+            return json_error('Choose how long to wait.', 400)
+        if minutes not in ACK_SNOOZE_CHOICES:
+            return json_error('Choose how long to wait.', 400)
+        until = utc_now() + timedelta(minutes=minutes)
+    note = str(payload.get('note') or '').strip()[:300] or None
+    AttentionAcknowledgement.query.filter_by(application_id=app_id, kind=kind, deployment_id=deployment_id, version=version).delete()
+    ack = AttentionAcknowledgement(application_id=app_id, deployment_id=deployment_id, kind=kind, version=version,
+                                   action=action, until=until, note=note, created_by=current.username)
+    db.session.add(ack)
+    deployment = db.session.get(ApplicationDeployment, deployment_id) if deployment_id else None
+    where = f' on deployment "{deployment.name}"' if deployment else ''
+    log_change('updated', 'application', app_obj.id, app_obj.name,
+               f'Needs attention: {ACK_ACTION_TEXT[action].lower()}, {version}{where}' + (f' ({note})' if note else '') + '.', current)
+    db.session.commit()
+    return jsonify({'message': 'Hidden.', 'id': ack.id})
+
+
+@bp.route('/api/attention/acknowledgements/<int:ack_id>', methods=['DELETE'])
+@login_required
+def undo_attention_acknowledgement(ack_id):
+    ack = db.get_or_404(AttentionAcknowledgement, ack_id)
+    app_obj = db.get_or_404(Application, ack.application_id)
+    current = get_current_user()
+    if not can_write_application(current, app_obj):
+        return json_error('You do not have permission to change this application.', 403)
+    db.session.delete(ack)
+    log_change('updated', 'application', app_obj.id, app_obj.name, f'Needs attention: shown again, {ack.version}.', current)
+    db.session.commit()
+    return jsonify({'message': 'Brought back.'})
+
+
+def _find_version(app_id, number):
+    wanted = normalize_release_number(number)
+    if not wanted:
+        return None
+    return next((v for v in Version.query.filter_by(application_id=app_id).all()
+                 if normalize_release_number(v.number) == wanted), None)
+
+
+@bp.route('/api/application/<int:app_id>/versions/withdraw', methods=['POST'])
+@login_required
+def withdraw_release(app_id):
+    """The release will not ship. It stays in the history and its number is never reused; deployments are
+    compared with the newest release that is not withdrawn."""
+    app_obj = db.get_or_404(Application, app_id)
+    current = get_current_user()
+    if not can_write_application(current, app_obj):
+        return json_error('You do not have permission to change releases of this application.', 403)
+    payload = request.get_json(silent=True) or {}
+    version = _find_version(app_id, str(payload.get('version') or ''))
+    if version is None:
+        return json_error('That version is not in the release history.', 404)
+    if version.withdrawn_at:
+        return json_error(f'{version.number} is already withdrawn.', 409)
+    version.withdrawn_at = utc_now()
+    version.withdrawn_reason = str(payload.get('reason') or '').strip()[:300] or None
+    version.withdrawn_by = current.username
+    log_change('updated', 'version', version.id, version.number,
+               f'Withdrew {version.number} of "{app_obj.name}"' + (f': {version.withdrawn_reason}' if version.withdrawn_reason else '') + '.', current)
+    db.session.commit()
+    latest = latest_active_version(app_id)
+    return jsonify({'message': f'{version.number} marked as withdrawn.' + (f' Deployments are compared with {latest.number}.' if latest else ''),
+                    'latest': latest.number if latest else None})
+
+
+@bp.route('/api/application/<int:app_id>/versions/restore', methods=['POST'])
+@login_required
+def restore_release(app_id):
+    app_obj = db.get_or_404(Application, app_id)
+    current = get_current_user()
+    if not can_write_application(current, app_obj):
+        return json_error('You do not have permission to change releases of this application.', 403)
+    payload = request.get_json(silent=True) or {}
+    version = _find_version(app_id, str(payload.get('version') or ''))
+    if version is None:
+        return json_error('That version is not in the release history.', 404)
+    if not version.withdrawn_at:
+        return json_error(f'{version.number} is not withdrawn.', 409)
+    version.withdrawn_at = None
+    version.withdrawn_reason = None
+    version.withdrawn_by = None
+    log_change('updated', 'version', version.id, version.number, f'Restored withdrawn release {version.number} of "{app_obj.name}".', current)
+    db.session.commit()
+    return jsonify({'message': f'{version.number} is a normal release again.'})
 
 
 @bp.route('/api/application/<int:app_id>/repository/refresh', methods=['POST'])
@@ -784,7 +988,8 @@ def get_app_versions(app_id):
     if not can_view_application(current, app_obj):
         return json_error('You do not have access to this application.', 403)
     versions = Version.query.filter_by(application_id=app_id).order_by(Version.change_date.desc()).all()
-    versions_data = [serialize_version(version, current) for version in versions]
+    verifications = release_verifications(app_id, versions)
+    versions_data = [serialize_version(version, current, verifications.get(version.id)) for version in versions]
     return jsonify(versions_data)
 
 
@@ -1238,6 +1443,7 @@ def update_version(application_id):
 
         return jsonify({
             'new_version': new_version_number,
+            'release_status_url': public_url(f'app/{app_obj.id}/release_status?version={new_version_number}'),
             'notes': release_notes,
             'increment': increment.name,
             'generated_by': api_user.username,
@@ -1247,6 +1453,44 @@ def update_version(application_id):
         db.session.rollback()
         logging.error(f"Error updating version for application {application_id}: {str(e)}")
         return jsonify({'error': 'Server error while updating version'}), 500
+
+
+@bp.route('/app/<int:application_id>/release_status', methods=['GET'])
+def release_status(application_id):
+    """For CI: has a release reached a healthy deployment yet? Same API key as update_version.
+
+    ?version=1.4.0   the release to ask about (default: the latest one)
+    ?environment=production   only count deployments of this environment
+    """
+    _increment, api_user, auth_error = version_increment_from_request_key(application_id)
+    if auth_error:
+        message, status_code = auth_error
+        return jsonify({'error': message}), status_code
+    app_obj = db.get_or_404(Application, application_id)
+    if not can_view_application(api_user, app_obj):
+        return jsonify({'error': 'You do not have access to this application.'}), 403
+    environment = (request.args.get('environment') or '').strip().lower() or None
+    environment = DEPLOYMENT_TYPE_ALIASES.get(environment, environment)
+    if environment and environment not in DEPLOYMENT_TYPES:
+        return jsonify({'error': f'Unknown environment "{environment}". Use one of: {", ".join(DEPLOYMENT_TYPES)}.'}), 400
+    versions = Version.query.filter_by(application_id=application_id).order_by(Version.change_date.desc(), Version.id.desc()).all()
+    if not versions:
+        return jsonify({'error': 'No versions found for this application'}), 404
+    wanted = normalize_release_number(request.args.get('version'))
+    version = next((v for v in versions if normalize_release_number(v.number) == wanted), None) if wanted else versions[0]
+    if version is None:
+        return jsonify({'error': f'Version {request.args.get("version")} was never released for this application.'}), 404
+    info = release_verifications(application_id, versions, environment=environment)[version.id]
+    deployments = [{
+        'name': d.name,
+        'environment': normalize_deployment_type(d.deployment_type),
+        'version': reported_deployment_version(d.version_response) or None,
+        'health': d.health_status or 'unknown',
+        'checked_at': d.last_checked_at.isoformat() + 'Z' if d.last_checked_at else None,
+    } for d in sorted(app_obj.deployments, key=lambda d: d.name.lower())]
+    return jsonify(dict(info, version=version.number, latest=version.id == versions[0].id,
+                        message=release_status_message(version.number, info),
+                        application=app_obj.name, deployments=deployments))
 
 
 @bp.route('/app/<int:application_id>/versioning', methods=['PUT'])

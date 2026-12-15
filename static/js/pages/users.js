@@ -1155,7 +1155,7 @@ var usersPageData = JSON.parse(document.getElementById('usersData').textContent)
                                 }))}</span></div>
                             </div>`;
                     }).join('')}
-                </div>` : '<p class="vm-access-none">No applications are linked to this project.</p>';
+                </div>` : VM.emptyHtml('', 'No applications are linked to this project.', { inline: true });
 
             const haystack = [
                 project.name,

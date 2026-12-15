@@ -129,12 +129,14 @@ kubectl -n vermicelli port-forward svc/vermicelli 8000:80</pre><button type="but
             </div>
             <div class="vm-about-install-panel" role="tabpanel" id="installPython" aria-labelledby="installTabPython" hidden>
                 <p>A virtual machine without containers: gunicorn under systemd, nginx in front for HTTPS.</p>
-                <div class="vm-about-code"><pre data-i18n-skip>sudo git clone https://github.com/namig7/vermicelli /opt/vermicelli
+                <div class="vm-about-code"><pre data-i18n-skip>sudo apt install -y git python3-venv   # Debian/Ubuntu
+sudo useradd --system --home /opt/vermicelli vermicelli
+sudo git clone https://github.com/namig7/vermicelli /opt/vermicelli
 cd /opt/vermicelli
 sudo python3 -m venv .venv
 sudo .venv/bin/pip install -r requirements.txt gunicorn
-sudo cp .env.example .env   # set SECRET_KEY
-sudo useradd --system --home /opt/vermicelli vermicelli
+sudo cp .env.example .env
+sudo sed -i "s|^SECRET_KEY=.*|SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')|" .env
 sudo chown -R vermicelli:vermicelli /opt/vermicelli
 sudo cp deploy/vermicelli.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now vermicelli</pre><button type="button" class="vm-btn vm-btn-ghost vm-btn-sm vm-about-copy">Copy</button></div>

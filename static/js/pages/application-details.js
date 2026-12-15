@@ -11,6 +11,31 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
     });
 }());
 
+// "Collecting the first data" banner of a new application: counts down its 10 minutes, then fades
+// out. The server sends the seconds left, so a wrong clock in the browser does not matter.
+(function () {
+    var banner = document.getElementById('appWarmup');
+    if (!banner) return;
+    var left = parseInt(banner.getAttribute('data-seconds-left'), 10) || 0;
+    var total = parseInt(banner.getAttribute('data-total'), 10) || 600;
+    var end = Date.now() + left * 1000;
+    var label = document.getElementById('appWarmupLeft');
+    var bar = document.getElementById('appWarmupBar');
+    var timer = null;
+    function tick() {
+        if (!banner.isConnected) { clearInterval(timer); return; }   // the user opened another page
+        var seconds = Math.max(0, Math.round((end - Date.now()) / 1000));
+        bar.style.width = ((1 - seconds / total) * 100).toFixed(2) + '%';
+        label.textContent = seconds >= 60 ? Math.ceil(seconds / 60) + ' min left' : seconds + ' s left';
+        if (seconds > 0) return;
+        clearInterval(timer);
+        banner.classList.add('is-done');
+        setTimeout(function () { banner.remove(); }, 450);
+    }
+    tick();
+    timer = setInterval(tick, 1000);
+}());
+
 (function() {
     const currentAppId = $('#app-details').data('app-id');
     const activeTabStorageKey = `applicationDetailsActiveTab:${currentAppId}`;
@@ -760,21 +785,29 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
     }
 
     function versionSummary(deployment) {
-        const payload = deployment.version_response && deployment.version_response.json;
-        if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-            const reported = String(payload.version || '');
-            const latest = pageData.latestVersion ? currentApplicationInfo.latestVersion : '';
-            const ships = reported && latest && reported !== latest
-                ? ` <button type="button" class="vm-dep-ships" data-ships-app="${currentAppId}" data-ships-name="${escapeAttribute(currentApplicationInfo.name || '')}" data-ships-from="${escapeAttribute(reported)}" data-ships-to="${escapeAttribute(latest)}" title="Releases between ${escapeAttribute(reported)} and ${escapeAttribute(latest)}">What ships</button>`
-                : '';
-            return escapeHtml(reported || 'N/A') + ships;
+        const reported = deployment.reported_version || '';
+        if (!reported) {
+            return escapeHtml(deployment.version_status_code ? `HTTP ${deployment.version_status_code}` : 'Not checked');
         }
-        return escapeHtml(deployment.version_status_code ? `HTTP ${deployment.version_status_code}` : 'Not checked');
+        const latest = deployment.latest_release || '';
+        const relation = deployment.release_relation;
+        if (relation === 'ahead' || relation === 'unreleased' || relation === 'withdrawn') {
+            const why = relation === 'withdrawn'
+                ? `${reported} was withdrawn. Roll back to ${latest}, or undo the withdrawal in the version history. See Overview > Needs attention.`
+                : relation === 'ahead'
+                ? `${reported} is newer than the latest release ${latest} and was never released. See Overview > Needs attention.`
+                : `${reported} is not in the release history. See Overview > Needs attention.`;
+            return `${escapeHtml(reported)} <span class="vm-dep-unreleased" title="${escapeAttribute(why)}">${relation === 'withdrawn' ? 'Withdrawn' : 'Not released'}</span>`;
+        }
+        const ships = relation === 'behind' && latest
+            ? ` <button type="button" class="vm-dep-ships" data-ships-app="${currentAppId}" data-ships-name="${escapeAttribute(currentApplicationInfo.name || '')}" data-ships-from="${escapeAttribute(reported)}" data-ships-to="${escapeAttribute(latest)}" title="Releases between ${escapeAttribute(reported)} and ${escapeAttribute(latest)}">What ships</button>`
+            : '';
+        return escapeHtml(reported) + ships;
     }
 
     function deploymentTypeBadge(deployment) {
         const typeValue = deployment.deployment_type || 'other';
-        return `<span class="deployment-type-badge deployment-type-${escapeAttribute(typeValue)}">${escapeHtml(deployment.deployment_type_label || typeValue)}</span>`;
+        return `<span class="deployment-type-badge vm-env ${VM.envClass(typeValue)}">${escapeHtml(deployment.deployment_type_label || typeValue)}</span>`;
     }
 
     // 30 cells, one per day: green = every check passed, red = every check failed, amber = some failed.
@@ -788,6 +821,19 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
         return `<span class="vm-uptime" role="img" aria-label="Uptime ${escapeAttribute(percent)} over ${uptime.days} days"><span class="vm-uptime-bar" aria-hidden="true">${cells}</span><span class="vm-uptime-value">${escapeHtml(percent)}</span></span>`;
     }
 
+    // How long the base URL took at the last check: plain under a second, amber from 1 s, red from 3 s.
+    function responseTime(deployment) {
+        const ms = deployment.response_ms;
+        if (ms === null || ms === undefined) return '';
+        const tone = ms >= 3000 ? ' is-slow' : (ms >= 1000 ? ' is-warn' : '');
+        const text = ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+        return `<span class="vm-dep-ms${tone}" title="Response time of the base URL at the last check">${escapeHtml(text)}</span>`;
+    }
+
+    function deploymentProblem(deployment) {
+        return deployment.last_error ? `<span class="vm-dep-error" title="${escapeAttribute(deployment.last_error)}">${escapeHtml(deployment.last_error)}</span>` : '';
+    }
+
     function deploymentRow(deployment) {
         const statusState = deployment.health_status || 'unknown';
         const dotClass = statusState === 'healthy' || statusState === 'reachable' ? `is-${statusState}` : (statusState === 'unhealthy' || statusState === 'unreachable' ? 'is-unhealthy' : 'is-disabled');
@@ -797,7 +843,7 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
         ` : '';
         return `
             <tr>
-                <td class="col-status" data-label="Status"><span class="deployment-status-dot ${dotClass}" title="${escapeAttribute(deployment.health_status_label)}"></span></td>
+                <td class="col-status" data-label="Status"><span class="deployment-status-dot ${dotClass}" title="${escapeAttribute(deployment.health_status_label + (deployment.last_error ? `: ${deployment.last_error}` : ''))}"></span></td>
                 <td class="font-medium" data-label="Name">${escapeHtml(deployment.name)}</td>
                 <td data-label="Type">${deploymentTypeBadge(deployment)}</td>
                 <td data-label="URL">
@@ -807,7 +853,7 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
                 </td>
                 <td data-label="Version">${versionSummary(deployment)}</td>
                 <td data-label="Uptime, 30 days">${uptimeBar(deployment.uptime)}</td>
-                <td class="date-time-text metadata-date" data-label="Last check">${escapeHtml(deployment.last_checked_display || 'Never checked')}${intervalNote(deployment)}</td>
+                <td class="date-time-text metadata-date" data-label="Last check">${escapeHtml(deployment.last_checked_display || 'Never checked')} ${responseTime(deployment)}${intervalNote(deployment)}${deploymentProblem(deployment)}</td>
                 <td class="col-actions" data-label="Actions">
                     <div class="table-actions ${canEditApplication ? 'deployment-actions' : ''}">
                         <button type="button" class="table-action-button" onclick="checkDeployment(${deployment.id}); return false;" aria-label="Check deployment" title="Check deployment">${deploymentCheckIcon}</button>
@@ -858,7 +904,7 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
                 return `<span class="vm-tl-seg ${tone}" style="left:${left.toFixed(3)}%;width:${width.toFixed(3)}%" title="${escapeAttribute(title)}">${text}</span>`;
             }).join('');
             const body = blocks || '<span class="vm-tl-empty">No version reported in this period</span>';
-            return `<div class="vm-tl-row"><div class="vm-tl-name" title="${escapeAttribute(item.name)}">${escapeHtml(item.name)}<small>${escapeHtml(item.type_label || '')}</small></div><div class="vm-tl-track">${body}</div></div>`;
+            return `<div class="vm-tl-row"><div class="vm-tl-name" title="${escapeAttribute(item.name)}">${escapeHtml(item.name)}<small>${item.type ? VM.envTagHtml(item.type, item.type_label) : escapeHtml(item.type_label || '')}</small></div><div class="vm-tl-track">${body}</div></div>`;
         };
         const ticks = (data.releases || []).map(function(release) {
             return `<span class="vm-tl-tick" style="left:${pct(release.at).toFixed(3)}%" title="${escapeAttribute(`${release.version} · ${release.date}`)}"></span>`;
@@ -968,13 +1014,16 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
     }
 
     function deploymentEndpointBlock(label, url, statusCode, response) {
+        const tone = !statusCode ? 'is-none' : (statusCode < 400 ? 'is-ok' : 'is-bad');
         const status = statusCode ? `HTTP ${statusCode}` : 'No response';
         return `
-            <section class="detail-tile">
-                <p class="detail-label">${escapeHtml(label)}</p>
-                <p class="mt-1 text-sm text-gray-600">${escapeHtml(url || 'N/A')}</p>
-                <p class="mt-2 text-sm font-semibold">${escapeHtml(status)}</p>
-                <pre class="deployment-response mt-2">${responseSummary(response)}</pre>
+            <section class="vm-check-endpoint">
+                <header class="vm-check-endpoint-head">
+                    <span class="vm-check-endpoint-label">${escapeHtml(label)}</span>
+                    <code class="vm-check-endpoint-url" title="${escapeAttribute(url || '')}">GET ${escapeHtml(url || 'N/A')}</code>
+                    <span class="vm-check-code ${tone}">${escapeHtml(status)}</span>
+                </header>
+                <pre class="vm-check-body">${responseSummary(response)}</pre>
             </section>
         `;
     }
@@ -984,25 +1033,20 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
             return item.id === deploymentId;
         });
         if (!deployment) return;
-        $('#deploymentResultTitle').text(`${deployment.name} Result`);
+        const health = deployment.health_status || 'unknown';
+        const healthTone = health === 'healthy' || health === 'reachable' ? 'is-ok' : (health === 'unhealthy' ? 'is-bad' : 'is-none');
+        $('#deploymentResultTitle').text(`Check result · ${deployment.name}`);
         $('#deploymentResultContent').html(`
-            <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <div>
-                    <p class="detail-label">Type</p>
-                    <p class="detail-value">${escapeHtml(deployment.deployment_type_label)}</p>
-                </div>
-                <div>
-                    <p class="detail-label">Version</p>
-                    <p class="detail-value">${versionSummary(deployment)}</p>
-                </div>
-                <div>
-                    <p class="detail-label">Last check</p>
-                    <p class="detail-value date-time-text">${escapeHtml(deployment.last_checked_display || 'Never checked')}</p>
-                </div>
+            <div class="vm-check-summary">
+                <div class="vm-check-stat"><span>Status</span><b><span class="vm-check-code ${healthTone}">${escapeHtml(deployment.health_status_label || health)}</span></b></div>
+                <div class="vm-check-stat"><span>Environment</span><b>${VM.envTagHtml(deployment.deployment_type, deployment.deployment_type_label)}</b></div>
+                <div class="vm-check-stat"><span>Version</span><b>${versionSummary(deployment)}</b></div>
+                <div class="vm-check-stat"><span>Last check</span><b class="date-time-text">${escapeHtml(deployment.last_checked_display || 'Never checked')} ${responseTime(deployment)}</b></div>
             </div>
-            ${deploymentEndpointBlock('Base request', deployment.base_check_url, deployment.base_status_code, deployment.base_response)}
-            ${deploymentEndpointBlock('Version request', deployment.version_check_url, deployment.version_status_code, deployment.version_response)}
-            ${deploymentEndpointBlock('Health request', deployment.health_check_url, deployment.health_status_code, deployment.health_response)}
+            ${deployment.last_error ? `<p class="vm-check-problem"><b>Why the check failed</b>${escapeHtml(deployment.last_error)}</p>` : ''}
+            ${deploymentEndpointBlock('Base URL', deployment.base_check_url, deployment.base_status_code, deployment.base_response)}
+            ${deploymentEndpointBlock('Version', deployment.version_check_url, deployment.version_status_code, deployment.version_response)}
+            ${deploymentEndpointBlock('Health', deployment.health_check_url, deployment.health_status_code, deployment.health_response)}
         `);
         $('#deploymentResultModal').removeClass('hidden').addClass('flex');
     }
@@ -2689,6 +2733,34 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
         });
     }
 
+    function verificationHtml(version) {
+        const info = version.verification;
+        if (!info) return '';
+        let text = info.label;
+        let title = info.label;
+        if (info.status === 'verified') {
+            text = 'Verified in ' + (info.verified_in || 'a deployment');
+            title = 'A deployment that passed its health check reported this release' + (info.verified_at_display ? ' on ' + info.verified_at_display : '') + '.';
+        } else if (info.status === 'overdue') {
+            text = 'Not deployed after ' + info.age_label;
+            title = 'No deployment has reported this release. The build may have failed to deploy.';
+        } else if (info.status === 'failing') {
+            title = 'Reported by ' + (info.seen_in || []).join(', ') + ', but the health check never passed with it.';
+        } else if (info.status === 'skipped') {
+            title = 'No deployment ever reported this release; a newer one was deployed instead.';
+        } else if (info.status === 'pending') {
+            title = 'Released ' + info.age_label + ' ago. Waiting for a deployment to report it.';
+        } else if (info.status === 'untracked') {
+            title = 'Replaced before Vermicelli started checking the deployments.';
+        } else if (info.status === 'unmonitored') {
+            title = 'Add a deployment with a base URL to verify releases.';
+        } else if (info.status === 'withdrawn') {
+            title = 'Withdrawn' + (version.withdrawn_by ? ' by ' + version.withdrawn_by : '') + (version.withdrawn_at ? ' on ' + version.withdrawn_at : '') +
+                (version.withdrawn_reason ? ': ' + version.withdrawn_reason : '') + '. It will not be deployed; its number is not reused.';
+        }
+        return `<span class="vm-verify is-${escapeAttribute(info.status)}" title="${escapeAttribute(title)}"><i aria-hidden="true"></i>${escapeHtml(text)}</span>`;
+    }
+
     function versionMetadataHtml(version) {
         const chips = [
             version.version_type_short_label || version.version_type_label || 'SemVer'
@@ -2742,6 +2814,42 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
             : ` · <code class="vm-commit" title="Commit ${escapeAttribute(version.commit_sha || '')}">${label}</code>`;
     }
 
+    // Withdraw a release that will not ship (deploy failed, broken build, a bump by mistake), or undo that.
+    function withdrawButtonHtml(version) {
+        if (!canEditApplication) return '';
+        return version.withdrawn
+            ? `<button type="button" class="vm-btn vm-btn-ghost vm-btn-sm" data-version-restore="${escapeAttribute(version.number)}">Undo withdrawal</button>`
+            : `<button type="button" class="vm-btn vm-btn-ghost vm-btn-sm" data-version-withdraw="${escapeAttribute(version.number)}" title="This release will not ship">Mark as withdrawn</button>`;
+    }
+
+    function afterReleaseChange(message) {
+        VM.toast({ type: 'success', title: message });
+        loadVersionHistory(function() { displayVersions(currentPage); updatePaginationControls(); });
+        refreshLatestVerification(true);
+    }
+
+    $(document).off('click.vmWithdraw').on('click.vmWithdraw', '[data-version-withdraw]', function() {
+        const number = this.getAttribute('data-version-withdraw');
+        VM.dialog({
+            title: 'Mark ' + number + ' as withdrawn?',
+            text: 'For a release that will not ship. This changes the release history in Vermicelli only: tags, images and servers stay as they are. ' + number + ' is no longer expected anywhere, and deployments are compared with the release before it. Its number is never reused: the next increment comes after it.',
+            input: 'text', inputLabel: 'Reason (optional)', inputPlaceholder: 'Deploy failed, broken build, bumped by mistake…',
+            confirmButtonText: 'Mark as withdrawn', showCancelButton: true, danger: true
+        }).then(function(result) {
+            if (!result.isConfirmed) return;
+            VM.jsonRequest('POST', '/api/application/' + currentAppId + '/versions/withdraw', { version: number, reason: result.value || '' })
+                .then(function(data) { afterReleaseChange(data.message); })
+                .catch(function(error) { VM.toast({ type: 'error', title: 'Could not withdraw', text: error.message }); });
+        });
+    });
+
+    $(document).off('click.vmRestore').on('click.vmRestore', '[data-version-restore]', function() {
+        const number = this.getAttribute('data-version-restore');
+        VM.jsonRequest('POST', '/api/application/' + currentAppId + '/versions/restore', { version: number })
+            .then(function(data) { afterReleaseChange(data.message); })
+            .catch(function(error) { VM.toast({ type: 'error', title: 'Could not undo the withdrawal', text: error.message }); });
+    });
+
     // Function to display versions on the current page
     function displayVersions(page) {
         let startIndex = (page - 1) * versionsPager.size;
@@ -2757,7 +2865,7 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
                                 <h4 class="font-bold text-gray-800">Version ${escapeHtml(version.number || 'N/A')}</h4>
                                 <p class="date-time-text text-sm text-gray-600">Released on: ${escapeHtml(version.change_date || 'N/A')}${commitHtml(version)}</p>
                             </div>
-                            <div class="flex flex-wrap gap-2">${versionMetadataHtml(version)}</div>
+                            <div class="flex flex-wrap items-center gap-2">${verificationHtml(version)}${versionMetadataHtml(version)}${withdrawButtonHtml(version)}</div>
                         </div>
                         <p class="mt-3 text-sm text-gray-600">${escapeHtml(version.notes || 'No release notes available.')}</p>
                     </div>`;
@@ -2794,7 +2902,7 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
 
     function versionPrintRows(versions) {
         if (!versions.length) {
-            return '<tr><td colspan="5">No versions available.</td></tr>';
+            return `<tr><td colspan="5">${VM.emptyHtml('', 'No versions yet. CI records one with each release, or add the first one by hand.', { inline: true })}</td></tr>`;
         }
         return versions.map(function(version) {
             return `
@@ -2811,7 +2919,7 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
 
     function repositoryPrintRows(branches) {
         if (!branches.length) {
-            return '<tr><td colspan="4">No repository branch data available.</td></tr>';
+            return `<tr><td colspan="4">${VM.emptyHtml('', 'No branch data yet. Add the repository link and refresh.', { inline: true })}</td></tr>`;
         }
         return branches.map(function(branch) {
             const branchLabel = branch.branch_url
@@ -2830,7 +2938,7 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
 
     function deploymentPrintRows(deployments) {
         if (!deployments.length) {
-            return '<tr><td colspan="6">No deployments configured.</td></tr>';
+            return `<tr><td colspan="6">${VM.emptyHtml('', 'No deployments yet. Add one so Vermicelli can check its version and health.', { inline: true })}</td></tr>`;
         }
         return deployments.map(function(deployment) {
             return `
@@ -3006,8 +3114,39 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
     window.closeDeploymentResultModal = closeDeploymentResultModal;
     window.closeVersionIncrementDetailEditModal = closeVersionIncrementDetailEditModal;
 
+    // Live: rows change as soon as the scheduler checks a deployment (static/js/vm-live.js).
+    function watchDeploymentsLive() {
+        if (!window.VM || !VM.live || !currentAppId) return;
+        VM.live.on('app-details', function(event) {
+            if (!document.getElementById('deploymentsBody') || !event.applicationDeployments) return;
+            const known = {};
+            currentDeployments.forEach(function(item) { known[item.id] = true; });
+            // Keep rows added or removed on this page in step; take everything else from the server.
+            const fresh = event.applicationDeployments.filter(function(item) { return known[item.id]; });
+            if (fresh.length) renderDeployments(fresh.concat(currentDeployments.filter(function(item) {
+                return !fresh.some(function(row) { return row.id === item.id; });
+            })).sort(function(a, b) { return a.id - b.id; }));
+            refreshLatestVerification();
+        }, { applicationId: currentAppId });
+    }
+
+    // The latest release's chip follows the deployments: it turns green once a healthy one reports it.
+    function refreshLatestVerification(force) {
+        const chip = document.querySelector('[data-vm-latest-verify]');
+        if (!chip || (!force && chip.classList.contains('is-verified'))) return;
+        $.getJSON('/app/' + currentAppId + '/versions').done(function(versions) {
+            const latest = versions && versions[0];
+            if (!latest || !latest.verification) return;
+            chip.outerHTML = verificationHtml(latest).replace('<span class="vm-verify', '<span data-vm-latest-verify class="vm-verify');
+            if (!force && latest.verification.status === 'verified' && window.VM && VM.toast) {
+                VM.toast({ title: latest.number + ' verified', text: 'Reported by ' + latest.verification.verified_in + '.', type: 'success' });
+            }
+        });
+    }
+
     $(function() {
         renderDeployments(currentDeployments);
+        watchDeploymentsLive();
         resetAccessModal();
         $('#projectEditDropdownButton').on('click', function(event) {
             event.stopPropagation();

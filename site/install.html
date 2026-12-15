@@ -164,12 +164,14 @@ kubectl -n vermicelli port-forward svc/vermicelli 8000:80   <span class="c"># or
         <h2>Python and systemd</h2>
         <p class="lead">A virtual machine without containers: gunicorn under systemd, nginx in front. Vermicelli targets Python 3.14.</p>
         <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
-<pre>sudo useradd --system --home /opt/vermicelli vermicelli
+<pre>sudo apt install -y git python3-venv                   <span class="c"># Debian/Ubuntu; a new system has no venv module</span>
+sudo useradd --system --home /opt/vermicelli vermicelli
 sudo git clone https://github.com/namig7/vermicelli /opt/vermicelli
 cd /opt/vermicelli
 sudo python3 -m venv .venv
 sudo .venv/bin/pip install -r requirements.txt gunicorn
-sudo cp .env.example .env                              <span class="c"># set SECRET_KEY</span>
+sudo cp .env.example .env
+sudo sed -i "s|^SECRET_KEY=.*|SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')|" .env
 sudo chown -R vermicelli:vermicelli /opt/vermicelli
 sudo cp deploy/vermicelli.service /etc/systemd/system/
 sudo systemctl daemon-reload &amp;&amp; sudo systemctl enable --now vermicelli</pre></div>
@@ -185,6 +187,8 @@ User=vermicelli
 Group=vermicelli
 WorkingDirectory=/opt/vermicelli
 EnvironmentFile=/opt/vermicelli/.env
+# Bring the database to the latest migration once, before the workers start.
+ExecStartPre=/opt/vermicelli/.venv/bin/python /opt/vermicelli/scripts/init_db.py
 ExecStart=/opt/vermicelli/.venv/bin/gunicorn --workers 2 --bind 127.0.0.1:8000 main:app
 Restart=on-failure
 NoNewPrivileges=true
@@ -193,7 +197,7 @@ PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target</pre></div>
-        <p>Gunicorn listens on <code>127.0.0.1:8000</code> only; put <a href="#nginx">nginx</a> in front of it. Check the service with <code>systemctl status vermicelli</code> and its output with <code>journalctl -u vermicelli</code>.</p>
+        <p>Gunicorn listens on <code>127.0.0.1:8000</code> only, so the site cannot be opened from another machine until <a href="#nginx">nginx</a> is in front of it. Check the service with <code>systemctl status vermicelli</code> and its output with <code>journalctl -u vermicelli</code>.</p>
       </section>
 
       <section id="nginx">
@@ -228,6 +232,13 @@ server {
     }
 }</pre></div>
         <div class="note"><p>After the first sign-in, open <strong>System settings → General</strong> and enter the public address (for example <code>https://vermicelli.example.com</code>). Release scripts, CI snippets, badges, API responses and webhook messages use it. See <a href="guide.html#system">System settings</a>.</p></div>
+              <h3>Plain HTTP on an internal network</h3>
+        <p>For a test machine or an internal network opened by its IP address, <a href="https://github.com/namig7/vermicelli/blob/master/deploy/nginx-http.conf">deploy/nginx-http.conf</a> forwards port 80 to Vermicelli without certificates. Do not use it on the internet.</p>
+        <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
+<pre>sudo apt install -y nginx
+sudo cp deploy/nginx-http.conf /etc/nginx/conf.d/vermicelli.conf
+sudo rm -f /etc/nginx/sites-enabled/default   <span class="c"># nginx's welcome page also claims port 80</span>
+sudo nginx -t &amp;&amp; sudo systemctl reload nginx</pre></div>
       </section>
 
       <section id="configuration">
@@ -271,7 +282,7 @@ DB_SSLMODE=require</pre></div>
           <li><strong>Docker:</strong> <code>docker pull namigg/vermicelli:latest</code>, then remove and recreate the container with the same volume and <code>SECRET_KEY</code>.</li>
           <li><strong>Compose:</strong> <code>docker compose -f deploy/docker-compose.&lt;sqlite|postgres&gt;.yaml pull</code>, then <code>up -d</code>.</li>
           <li><strong>Kubernetes:</strong> <code>kubectl -n vermicelli rollout restart deployment/vermicelli</code> (the image uses the <code>latest</code> tag).</li>
-          <li><strong>systemd:</strong> <code>git pull</code>, <code>.venv/bin/pip install -r requirements.txt gunicorn</code>, then <code>systemctl restart vermicelli</code>.</li>
+          <li><strong>systemd:</strong> as the service user, <code>sudo -u vermicelli git pull</code> and <code>sudo -u vermicelli .venv/bin/pip install -r requirements.txt gunicorn</code>, then <code>sudo systemctl restart vermicelli</code>. Running them as root leaves files the service cannot write.</li>
         </ul>
         <p>Database migrations are applied on start; existing databases created before migrations existed are adopted without data loss. Export a backup first from <strong>System settings → Backups</strong>.</p>
         <h3>Database commands in a container</h3>

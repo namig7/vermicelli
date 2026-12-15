@@ -68,6 +68,17 @@
   /* Inner line of a pasta bar and the ridges of a rigatoni column */
   --pasta-core: rgba(255, 255, 255, 0.62);
   --pasta-ridge: rgba(255, 255, 255, 0.32);
+  /* Environments: the same color wherever an environment appears (dots, rings, bars, columns).
+     One color in both themes. */
+  /* Environments: platform ingredients, cool for the early ones, warm for the late ones (cornflower,
+     blueberry, wholewheat, beet). None is spinach, egg or tomato, which mean healthy, behind and down.
+     They point at the ingredient tokens, so the dark theme gets the ingredients' dark shades. */
+  --env-development: var(--ing-cornflower);
+  --env-testing: var(--ing-blueberry);
+  --env-staging: var(--ing-wholewheat);
+  --env-production: var(--ing-beet);
+  --env-other: var(--ing-olive);
+  --env-edge: rgba(74, 46, 8, 0.18);
   /* Wavy section divider: one strand of semolina instead of a straight rule */
   --vm-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='6' viewBox='0 0 24 6'%3E%3Cpath d='M0 3 C4 0.6 8 0.6 12 3 S20 5.4 24 3' fill='none' stroke='%23e6d09a' stroke-width='1.4'/%3E%3C/svg%3E");
   /* Status */
@@ -180,6 +191,7 @@ html { scrollbar-color: var(--line-strong) transparent; }
   --pasta-5: #f6d28a;
   --pasta-core: rgba(39, 38, 38, 0.55);
   --pasta-ridge: rgba(39, 38, 38, 0.3);
+  --env-edge: rgba(255, 255, 255, 0.12);
   --vm-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='6' viewBox='0 0 24 6'%3E%3Cpath d='M0 3 C4 0.6 8 0.6 12 3 S20 5.4 24 3' fill='none' stroke='%235e4f31' stroke-width='1.4'/%3E%3C/svg%3E");
   --success: #8fc489;
   --success-soft: #1f2a1d;

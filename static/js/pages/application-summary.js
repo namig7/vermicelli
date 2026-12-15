@@ -110,7 +110,7 @@
             row.appendChild(el('li', { class: 'vm-app-pipe-step is-' + worst }, [
                 el('div', { class: 'vm-app-pipe-head' }, [
                     el('span', { class: 'vm-app-pipe-index', text: String(index + 1) }),
-                    el('span', { class: 'vm-app-pipe-env', text: group ? group.type_label : (ENV_LABELS[type] || type) })
+                    el('span', { class: 'vm-app-pipe-env vm-env env-' + (ENV_LABELS[type] ? type : 'other'), text: group ? group.type_label : (ENV_LABELS[type] || type) })
                 ]),
                 group
                     ? el('ul', { class: 'vm-deps' }, group.deployments.map(depChip))

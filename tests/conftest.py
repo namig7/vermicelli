@@ -14,3 +14,5 @@ os.environ['SESSION_TYPE'] = 'filesystem'
 os.environ['DB_ENGINE'] = 'sqlite'
 os.environ['DB'] = 'testdb'
 os.environ['VERMICELLI_SCHEDULER'] = '0'
+# Never let settings written to .env by initial setup replace the test database above.
+os.environ['VERMICELLI_SETUP_ENV'] = '0'

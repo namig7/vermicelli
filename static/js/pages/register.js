@@ -20,7 +20,6 @@
     const continueDatabaseChoice = document.getElementById('continueDatabaseChoice');
     const databaseConfigTitle = document.getElementById('databaseConfigTitle');
     const databaseConfigDescription = document.getElementById('databaseConfigDescription');
-    const sqliteConfigPanel = document.getElementById('sqliteConfigPanel');
     const continueDatabaseConfig = document.getElementById('continueDatabaseConfig');
     const databaseConfigMessage = document.getElementById('databaseConfigMessage');
     const testPostgresButton = document.getElementById('testPostgresConnection');
@@ -93,7 +92,6 @@
         databaseConfigDescription.textContent = isPostgres
             ? 'Enter the connection details and confirm they work before continuing.'
             : 'Database and application configuration are generated automatically.';
-        sqliteConfigPanel.classList.toggle('hidden', isPostgres);
         postgresSetupForm.classList.toggle('hidden', !isPostgres);
         showMessage(databaseConfigMessage, '', false);
         showPanel('databaseConfigStep');
@@ -132,8 +130,14 @@
             setSelectedDatabase(button.dataset.databaseChoice || 'sqlite');
         });
     });
+    // SQLite needs no settings, so it goes straight on; only PostgreSQL has a configuration step.
     continueDatabaseChoice.addEventListener('click', function() {
-        showDatabaseConfiguration();
+        if (selectedDatabase === 'postgres') {
+            showDatabaseConfiguration();
+            return;
+        }
+        setDatabaseHiddenFields(sqliteSetupFormData());
+        showPanel('gitProvidersStep');
     });
 
     document.querySelectorAll('.setup-back').forEach(function(button) {
@@ -146,7 +150,8 @@
         showPanel('gitProvidersStep');
     });
     document.getElementById('providersBackButton').addEventListener('click', function() {
-        showDatabaseConfiguration();
+        if (selectedDatabase === 'postgres') showDatabaseConfiguration();
+        else showPanel('databaseChoiceStep');
     });
     // Switching the language reloads the setup in that language, still on this first step.
     document.getElementById('setupLanguage').addEventListener('change', function() {
@@ -293,7 +298,7 @@
             showMessage(validationMessage, 'Verify backup before restore.', true);
             return;
         }
-        showPanel('restoreTargetStep');
+        showPanel('restoreConfirmStep');  // SQLite is the only restore target, so there is nothing to choose
     });
 
     continueRestoreConfirm.addEventListener('click', function() {

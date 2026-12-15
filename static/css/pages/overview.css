@@ -13,8 +13,10 @@
 .vm-ov-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-muted); }
 .vm-ov-foot .vm-legend { margin: 0; }
 .vm-overview .vm-card { position: relative; }
+/* The expand button ("View all") has one place in every card: its top right corner. The head keeps
+   room for it, so the title and the other controls wrap before they reach it. */
 .vm-overview .vm-card:has(> .vm-card-head .vm-ov-viewall:not([hidden])) > .vm-card-head { padding-right: 44px; }
-.vm-icon-btn.vm-ov-viewall { position: absolute; top: 16px; right: 16px; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.vm-icon-btn.vm-ov-viewall { position: absolute; top: var(--space-5, 20px); right: var(--space-5, 20px); z-index: 1; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-muted); }
 .vm-icon-btn.vm-ov-viewall:hover { border-color: var(--line-strong); color: var(--ink); background: var(--surface-muted); }
 .vm-icon-btn.vm-ov-viewall .vm-icon { width: 16px; height: 16px; }
 .vm-ov-viewall[hidden] { display: none; }
@@ -22,6 +24,7 @@
 @media (max-width: 560px) {
     .vm-overview { --ov-gap: var(--space-4, 16px); }
     .vm-overview .vm-card { padding: var(--space-4, 16px); }
+    .vm-icon-btn.vm-ov-viewall { top: var(--space-4, 16px); right: var(--space-4, 16px); }
     .vm-card-head-actions { justify-content: flex-start; }
 }
 
@@ -94,13 +97,28 @@
 .vm-attn-group-head span { margin-left: auto; font-variant-numeric: tabular-nums; }
 .vm-attn-list { list-style: none; margin: 0; padding: 0; }
 .vm-attn-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: 40px; padding: 6px 0; border-top: 1px solid var(--line); }
-.vm-attn-main { display: flex; align-items: baseline; gap: 4px var(--space-2); min-width: 0; }
+.vm-attn-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-2); min-width: 0; }
+.vm-attn-fix { flex: 1 0 100%; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.vm-attn-fix::before { content: "→ "; color: var(--brand-ink); }
 .vm-attn-main .vm-release-app { flex: 0 1 auto; min-width: 0; font-size: 13px; }
 .vm-attn-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-muted); }
 .vm-attn-text b { font-weight: 600; color: var(--ink-body); }
 .vm-attn-text .vm-version { font-size: 12px; }
 .vm-btn.vm-attn-act { min-height: 0; height: 28px; padding: 0 10px; font-size: 12px; }
 .vm-attn-act[disabled] { opacity: .6; }
+/* How a never-released version follows the latest release */
+.vm-attn-tag { align-self: center; padding: 0 6px; border-radius: var(--radius-full); font-size: 11px; line-height: 17px; font-weight: 600; background: var(--surface-sunken); color: var(--ink-body); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.vm-attn-tag.is-next { background: var(--success-soft); color: var(--success); box-shadow: none; }
+.vm-attn-tag:is(.is-jump, .is-older) { background: var(--warning-soft); color: var(--warning); box-shadow: none; }
+/* Set aside items, folded under the list */
+.vm-attn-ack { flex: 1 0 100%; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.vm-attn-ack b { color: var(--ink-body); font-weight: 600; }
+.vm-attn-hidden { margin-top: var(--space-3); border-top: 1px dashed var(--line-strong); padding-top: var(--space-2); }
+.vm-attn-hidden > summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--ink-muted); list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+.vm-attn-hidden > summary::-webkit-details-marker { display: none; }
+.vm-attn-hidden > summary::before { content: "▸"; transition: transform .15s; }
+.vm-attn-hidden[open] > summary::before { transform: rotate(90deg); }
+.vm-attn-hidden .vm-attn-row { opacity: .8; }
 
 /* Latest releases: a dense table, details on hover */
 .vm-rel { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
@@ -213,8 +231,6 @@
 :is(.vm-feed-app, .vm-attn-main .vm-release-app) .vm-app-label-project { flex-shrink: 3; min-width: 2.5em; }
 @media (max-width: 560px) { .vm-feed-body { flex-wrap: wrap; } .vm-feed-text { white-space: normal; } .vm-feed-app { max-width: 100%; } }
 .vm-feed-unseen { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: var(--radius-full); background: var(--brand); color: #1b1408; font: 600 11px/16px var(--font-sans); vertical-align: 2px; }
-.vm-drift-env { width: auto; min-width: 150px; height: 32px; padding-top: 0; padding-bottom: 0; font-size: 13px; }
-.vm-drift-env[hidden] { display: none !important; }
 
 /* Release activity: summary, columns split by bump, most active applications */
 .vm-act-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--space-3) var(--space-5, 20px); margin-bottom: var(--space-4); }
@@ -226,28 +242,13 @@
 .vm-act-note.down { color: var(--danger); }
 .vm-act-cols { display: grid; gap: 3px; align-items: end; height: 120px; border-bottom: 1px solid var(--line); }
 .vm-act-col { display: flex; align-items: flex-end; height: 100%; }
-.vm-act-stack { display: flex; flex-direction: column-reverse; gap: 1px; width: 100%; min-height: 0; border-radius: 3px 3px 0 0; overflow: hidden; }
-.vm-act-stack i { display: block; min-height: 2px; flex-basis: 0; }
 .vm-act-axis { display: grid; gap: 3px; margin-top: 4px; font-size: 11px; line-height: 14px; color: var(--ink-muted); }
 .vm-act-axis span { white-space: nowrap; overflow: visible; }
-.vm-act-legend { margin-top: var(--space-2); margin-bottom: var(--space-4); }
-.vm-act-swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .vm-act-top { list-style: none; margin: 0; padding: 0; }
 .vm-act-row { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) 2.5rem; align-items: center; gap: var(--space-3); padding: 6px 0; border-top: 1px solid var(--line); }
 .vm-act-row .vm-release-app { font-size: 13px; }
-/* Release strand: one line per application, a knot per release (see overview.js releaseStrand). */
-.vm-strand { position: relative; display: block; height: 28px; min-width: 0; margin: 0 6px; }
-.vm-strand-line { position: absolute; left: -6px; right: -6px; bottom: 3px; height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--ing-egg) 70%, var(--surface)); }
-.vm-strand-knot { position: absolute; bottom: 1px; overflow: visible; }
-.vm-strand-knot path { fill: none; stroke: var(--ing-egg); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.vm-strand-knot.is-major path { stroke-width: 2.4; }
-.vm-strand-knot.is-patch path { stroke: color-mix(in srgb, var(--ing-egg) 80%, var(--ing-crust)); }
-.vm-strand-knot.is-last path { stroke: var(--ing-crust); }
-.vm-strand-key { display: flex; flex-wrap: wrap; gap: 4px var(--space-4); margin: 0 0 var(--space-2); font-size: 12px; color: var(--ink-muted); }
-.vm-strand-key span { display: inline-flex; align-items: flex-end; gap: 6px; }
-.vm-strand-key svg { position: static; margin: 0 !important; }
 .vm-act-total { font: 600 12px/16px var(--font-mono); color: var(--ink); text-align: right; }
-@media (max-width: 560px) { .vm-act-row { grid-template-columns: minmax(0, 1fr) 2.5rem; }  .vm-strand { grid-column: 1 / -1; grid-row: 2; } }
+@media (max-width: 560px) { .vm-act-row { grid-template-columns: minmax(0, 1fr) 2.5rem; }  .vm-act-share { grid-column: 1 / -1; grid-row: 2; } }
 
 /* KPI cards that open their details */
 .vm-stat.is-link { cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease; }
@@ -335,7 +336,6 @@
 .vm-flow-line.is-behind { stroke-width: 2; stroke-dasharray: 6 5; opacity: .8; }
 .vm-flow-line.is-down { stroke: var(--ing-tomato); }
 .vm-flow-line:is(.is-unknown, .is-unchecked) { stroke: var(--line-control); stroke-width: 2; stroke-dasharray: 1.5 5; }
-.vm-flow-head { position: absolute; top: 0; transform: translateX(-50%); font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--ink-muted); white-space: nowrap; }
 .vm-flow-stop { --flow: var(--ing-egg); position: absolute; width: 0; height: 0; }
 .vm-flow-knot { position: absolute; left: -7px; top: -7px; z-index: 1; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); box-shadow: inset 0 0 0 3.5px var(--flow), 0 0 0 3px var(--surface); }
 .vm-flow-knot::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--flow); }
@@ -351,10 +351,6 @@
 .vm-flow-stop:is(.is-unknown, .is-unchecked) .vm-flow-version { color: var(--ink-muted); }
 html:not(#vm-a):not(#vm-b) .vm-flow-behind { position: absolute; z-index: 2; transform: translate(-50%, -50%); min-height: 0 !important; height: 18px !important; padding: 0 6px !important; border-radius: 9px !important; border: 1px solid color-mix(in srgb, var(--ing-egg) 60%, var(--surface)) !important; background: var(--surface) !important; color: var(--warning) !important; font: 600 11px/16px var(--font-mono) !important; cursor: pointer; box-shadow: none !important; }
 html:not(#vm-a):not(#vm-b) .vm-flow-behind:hover { background: var(--brand-soft) !important; }
-html:not(#vm-a):not(#vm-b) .vm-legend i.vm-flow-swatch { width: 18px; height: 3px; border-radius: 2px; background: var(--ing-egg); }
-html:not(#vm-a):not(#vm-b) .vm-legend i.vm-flow-swatch.is-behind { height: 2px; background: repeating-linear-gradient(90deg, var(--ing-egg) 0 6px, transparent 6px 9px); }
-html:not(#vm-a):not(#vm-b) .vm-legend i.vm-flow-swatch.is-down { background: linear-gradient(90deg, var(--ing-tomato) 0 40%, transparent 40% 60%, var(--ing-tomato) 60%); }
-html:not(#vm-a):not(#vm-b) .vm-legend i.vm-flow-swatch.is-unknown { height: 2px; background: repeating-linear-gradient(90deg, var(--line-control) 0 2px, transparent 2px 5px); }
 
 /* Pasta bars. Horizontal bars are strands: an outline, a light core and a centre line, like the
    three-line strand in the release charts. Columns are rigatoni: rounded, with vertical ridges.
@@ -376,30 +372,20 @@ html:not(#vm-a):not(#vm-b) .vm-legend i.vm-flow-swatch.is-unknown { height: 2px;
  .vm-promo-dot.is-very-slow { background: var(--ing-tomato); }
 .vm-kpi-env .vm-kpi-track { height: 11px; background: linear-gradient(var(--line-strong), var(--line-strong)) center / 100% 1px no-repeat; overflow: visible; border-radius: 0; }
 .vm-kpi-env .vm-kpi-track i { display: block; height: 100%; min-width: 9px; }
-.vm-kpi-env.is-development .vm-kpi-track i { --c: var(--pasta-2); }
-.vm-kpi-env.is-testing .vm-kpi-track i { --c: var(--pasta-3); }
-.vm-kpi-env.is-staging .vm-kpi-track i { --c: var(--pasta-4); }
-.vm-kpi-env.is-production .vm-kpi-track i { --c: var(--pasta-5); }
-.vm-kpi-env.is-clear .vm-kpi-track i { --c: var(--ing-basil); }
+.vm-kpi-env .vm-kpi-track i { --c: var(--env-c, var(--env-other)); }
+/* Same type as the uptime ring legend beside it: muted name, strong number. */
+.vm-kpi-env { font-size: 12px; line-height: 16px; }
+.vm-kpi-env > span:last-child { color: var(--ink); font-weight: 600; }
+.vm-kpi-env .vm-kpi-track i.is-zero { display: none; }
 .vm-kpi-keys i.is-ok { background: var(--ing-basil) !important; }
 
 /* Rigatoni columns */
-.vm-act-stack { gap: 2px; overflow: visible; border-radius: 0; }
-.vm-act-stack i, .vm-kpi-week i:not(.is-zero) {
+.vm-kpi-week i:not(.is-zero) {
     border-radius: 5px;
     background-color: var(--c);
     background-image: repeating-linear-gradient(90deg, transparent 0 4px, var(--pasta-ridge) 4px 5.5px);
     background-position: 2px 0;
 }
-.vm-act-stack i { min-height: 5px; }
-.vm-act-stack .is-major { --c: var(--pasta-5); }
-.vm-act-stack .is-minor { --c: var(--pasta-3); }
-.vm-act-stack .is-patch { --c: var(--pasta-2); }
-.vm-act-stack .is-other { --c: var(--ing-olive); }
-.vm-act-swatch.is-major { background: var(--pasta-5); }
-.vm-act-swatch.is-minor { background: var(--pasta-3); }
-.vm-act-swatch.is-patch { background: var(--pasta-2); }
-.vm-act-swatch.is-other { background: var(--ing-olive); }
 .vm-kpi-week i:not(.is-zero) { --c: var(--pasta-3); }
 .vm-kpi-week span:last-child i:not(.is-zero) { --c: var(--pasta-5); }
 .vm-flow-behind-key { font: 600 11px/14px var(--font-mono); color: var(--warning); padding: 0 5px; border: 1px solid color-mix(in srgb, var(--ing-egg) 60%, var(--surface)); border-radius: 8px; }
@@ -409,7 +395,6 @@ html:not(#vm-a):not(#vm-b) .vm-legend i.vm-flow-swatch.is-unknown { height: 2px;
 .vm-flow-stop.is-end .vm-flow-version { bottom: auto; top: -8px; }
 .vm-flow-stop.is-end:has(.vm-flow-name) .vm-flow-version { top: -16px; }
 .vm-flow-stop.is-end .vm-flow-name { top: 0; }
-.vm-flow-head { transform: translateX(-12px); }
 
 /* Kitchen timer in the Staging to production card. */
 .vm-promo-timer { display: block; width: 100%; max-width: 172px; height: auto; margin: 0 auto 2px; overflow: visible; }
@@ -424,11 +409,8 @@ html:not(#vm-a):not(#vm-b) .vm-legend i.vm-flow-swatch.is-unknown { height: 2px;
 .vm-timer-hub-core { fill: var(--ing-egg); }
 
 /* Release activity "View all": same columns and strands as the card. */
-.vm-act-modal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.vm-act-modal-head .vm-attn-group-head { margin: 0; }
 .vm-act-modal .vm-act-chart { margin: 8px 0 16px; }
 .vm-act-modal .vm-act-cols { height: 140px; }
-.vm-act-all { margin-top: 8px; }
 
 /* Times coloured by the same zones as the kitchen timer, as small pasta pills. */
 .vm-time-pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font: 600 12px/18px var(--font-mono); color: var(--ink);
@@ -441,6 +423,7 @@ html:not(#vm-a):not(#vm-b) .vm-legend i.vm-flow-swatch.is-unknown { height: 2px;
 
 /* Time to production card. */
 #overviewLeadCard .vm-pipe-summary { grid-template-columns: auto auto minmax(260px, 1fr); }
+.vm-lead-pair { width: 420px; max-width: 100%; margin: 0 0 var(--space-5); }
 .vm-lead-list { margin: 0; padding: 0; list-style: none; }
 .vm-lead-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
 .vm-lead-row:first-child { border-top: 0; }
@@ -469,8 +452,68 @@ html:not(#vm-a):not(#vm-b) .vm-legend i.vm-flow-swatch.is-unknown { height: 2px;
 .vm-flow-stop.is-none .vm-flow-version { color: var(--ink-muted); }
 .vm-flow-stop.is-none .vm-flow-knot { left: -5px; top: -5px; width: 10px; height: 10px; box-shadow: inset 0 0 0 1.5px var(--flow), 0 0 0 3px var(--surface); }
 .vm-flow-stop.is-none .vm-flow-knot::after { display: none; }
-html:not(#vm-a):not(#vm-b) .vm-legend i.vm-flow-swatch.is-none { width: 10px; height: 10px; border-radius: 50%; background: none; box-shadow: inset 0 0 0 1.5px var(--line-control); }
-.vm-ov-halves .vm-act-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (min-width: 1500px) { .vm-ov-halves .vm-act-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.vm-ov-halves .vm-act-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* The slowest-first list takes whatever height the neighbouring card leaves, and scrolls */
 html:not(#vm-a):not(#vm-b) .vm-ov-halves .vm-lead-scroll { flex: 1 1 0; min-height: 140px; max-height: none; }
+
+/* Pipeline: a knot has the color of its environment; the state is its shape.
+   current = filled, behind = hollow (and a dashed line), down = red cross, unknown = faded ring. */
+.vm-flow-line { stroke: var(--line-strong); }
+.vm-flow-stop { --flow: var(--env-c, var(--env-other)); }
+.vm-flow-stop.is-behind .vm-flow-knot { opacity: 1; }
+.vm-flow-stop.is-behind .vm-flow-knot::after { background: var(--surface); }
+.vm-flow-stop.is-down { --flow: var(--env-c, var(--env-other)); }
+.vm-flow-stop.is-down .vm-flow-knot::after { --flow: var(--ing-tomato); }
+.vm-flow-stop:is(.is-unknown, .is-unchecked) { --flow: var(--env-c, var(--env-other)); }
+.vm-flow-stop:is(.is-unknown, .is-unchecked) .vm-flow-knot { opacity: .45; }
+.vm-flow-stop:is(.is-unknown, .is-unchecked) .vm-flow-knot::after { display: none; }
+.vm-flow-stop.is-none { --flow: var(--line-control); }
+
+/* Release activity: one colour of bars, a ranked list of applications with a bar for their count. */
+.vm-act-chart { margin: 0 0 var(--space-4); }
+.vm-act-caption { margin: 0 0 6px; font-size: 12px; color: var(--ink-muted); }
+.vm-act-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; }
+.vm-act-scale { display: flex; flex-direction: column; justify-content: space-between; font: 500 10.5px/12px var(--font-mono); color: var(--ink-muted); text-align: right; padding-bottom: 1px; }
+.vm-act-cols { height: 96px; gap: 2px; border-bottom: 1px solid var(--line-strong); background: linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
+.vm-act-modal .vm-act-cols { height: 140px; }
+.vm-act-plot .vm-act-axis { gap: 2px; margin-top: 4px; }
+.vm-act-bar { display: block; width: 100%; min-height: 0; border-radius: 3px 3px 0 0; background: var(--brand); }
+.vm-act-col:hover .vm-act-bar { background: var(--brand-hover); }
+.vm-act-head { margin-bottom: 2px; }
+.vm-act-name { display: grid; gap: 1px; min-width: 0; }
+.vm-act-split { font-size: 11.5px; line-height: 15px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vm-act-share { display: block; height: 8px; min-width: 0; border-radius: 4px; background: var(--surface-muted); overflow: hidden; }
+.vm-act-share i { display: block; height: 100%; border-radius: 4px; background: color-mix(in srgb, var(--brand) 70%, var(--surface)); }
+.vm-act-modal-head { margin: 0 0 var(--space-3); font-size: 13px; color: var(--ink-muted); }
+.vm-act-modal-head b { color: var(--ink); }
+.vm-act-modal .vm-act-row { padding: 8px 0; }
+
+/* Pipeline legend: a line of environment colours, a line of states. Its samples are the diagram's own
+   circles; the general legend rule (.vm-legend i: 10px rounded squares) must not reach them. */
+.vm-flow-legend { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 14px; width: 100%; font-size: 12px; color: var(--ink-muted); }
+.vm-flow-legend-label { font-size: 10.5px; line-height: 14px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-muted); }
+.vm-flow-legend-items { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.vm-flow-legend-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.vm-flow-legend .vm-flow-key { position: relative; display: inline-block; flex: none; width: 14px; height: 14px; }
+.vm-flow-legend .vm-flow-key .vm-flow-knot { left: 0; top: 0; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 3.5px var(--flow); }
+.vm-flow-legend .vm-flow-key.is-none .vm-flow-knot { left: 2px; top: 2px; width: 10px; height: 10px; box-shadow: inset 0 0 0 1.5px var(--flow); }
+.vm-flow-legend .vm-flow-key.env-other { --env-c: var(--ink-muted); }
+.vm-flow-legend .vm-flow-behind-key { flex: none; }
+@container (max-width: 420px) { .vm-flow-legend { grid-template-columns: 1fr; gap: 4px; } .vm-flow-legend-items + .vm-flow-legend-label { margin-top: 6px; } }
+
+/* Pipeline "View all": legend on top, then roomier rows so the version labels of neighbouring
+   columns and rows do not run into each other. */
+.vm-ov-modal-list { container-type: inline-size; }
+.vm-pipe-modal > .vm-flow-legend { margin: 0 0 var(--space-3); padding: 0 0 var(--space-3); border-bottom: 1px solid var(--line); }
+.vm-pipe-modal .vm-pipe-row { grid-template-columns: minmax(11rem, 15rem) minmax(320px, 1fr) 7rem; gap: var(--space-3) var(--space-6); padding: var(--space-4) var(--space-2); }
+.vm-pipe-modal .vm-pipe-row:first-child { padding-top: var(--space-2); }
+.vm-pipe-modal .vm-pipe-row:nth-child(even) { background: var(--surface-sunken); }
+.vm-pipe-modal .vm-pipe-deps { margin: 0 var(--space-5); }
+@container (max-width: 700px) {
+    .vm-pipe-modal .vm-pipe-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .vm-pipe-modal .vm-pipe-deps { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* Release activity: the period switch has its own row under the title. */
+.vm-ov-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: calc(-1 * var(--space-2)) 0 var(--space-4); }
+.vm-ov-toolbar + .vm-heat-custom { margin-top: calc(-1 * var(--space-2)); }

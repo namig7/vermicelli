@@ -302,6 +302,27 @@ dialog.vm-modal.vm-modal-wide { max-width: min(680px, calc(100vw - 32px)); }
 .vm-range button:hover { color: var(--ink); }
 .vm-range button.is-active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
 
+/* Discrete range picker (VM.rangeSlider): the segmented look of .vm-period, with the chosen span
+   raised on the strip like a pressed option. Its ends read in brand ink and carry a small grip. */
+.vm-slider { --vm-slider-n: 4; --vm-slider-from: 0; --vm-slider-to: 3; --vm-slider-cell: calc((100% - 4px) / var(--vm-slider-n));
+  position: relative; display: grid; grid-template-columns: repeat(var(--vm-slider-n), minmax(0, 1fr)); width: 100%; min-width: 240px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-muted); box-sizing: border-box; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.vm-slider[hidden] { display: none !important; }
+.vm-slider-span { position: absolute; top: 2px; bottom: 2px; left: calc(2px + var(--vm-slider-cell) * var(--vm-slider-from)); width: calc(var(--vm-slider-cell) * (var(--vm-slider-to) - var(--vm-slider-from) + 1)); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-sm); transition: left .18s ease, width .18s ease; }
+.vm-slider-stop { position: relative; display: flex; align-items: center; justify-content: center; height: 32px; padding: 0 var(--space-3); color: var(--ink-muted); font: 500 13px/1 var(--font-sans); white-space: nowrap; transition: color .15s ease; }
+.vm-slider-stop:hover { color: var(--ink); }
+.vm-slider-stop.is-in { color: var(--ink); }
+.vm-slider-stop.is-end { color: var(--brand-ink); font-weight: 600; }
+.vm-slider-arrow { position: absolute; top: 50%; left: calc(2px + var(--vm-slider-cell) * var(--vm-slider-to)); display: none; color: var(--ink-muted); font: 500 13px/1 var(--font-sans); transform: translate(-50%, -50%); pointer-events: none; }
+.vm-slider.is-adjacent .vm-slider-arrow { display: block; }
+.vm-slider-grip { position: absolute; top: 11px; bottom: 11px; width: 3px; border-radius: 2px; background: var(--line-control); opacity: .7; cursor: ew-resize; transition: left .18s ease, opacity .15s ease; }
+.vm-slider-grip::before { content: ""; position: absolute; inset: -11px -8px; }
+.vm-slider-grip[data-end="from"] { left: calc(2px + var(--vm-slider-cell) * var(--vm-slider-from) + 6px); }
+.vm-slider-grip[data-end="to"] { left: calc(2px + var(--vm-slider-cell) * (var(--vm-slider-to) + 1) - 9px); }
+.vm-slider-grip:hover, .vm-slider.is-dragging .vm-slider-grip { opacity: 1; }
+.vm-slider-grip:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; opacity: 1; }
+.vm-slider.is-dragging { cursor: ew-resize; }
+.vm-slider.is-dragging .vm-slider-span, .vm-slider.is-dragging .vm-slider-grip { transition: none; }
+
 /* Environment timeline: one lane per deployment, version segments placed by time */
 .vm-timeline { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4) var(--space-4); background: var(--surface); }
 .vm-timeline-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); flex-wrap: wrap; }
@@ -427,16 +448,13 @@ dialog.vm-modal.vm-modal-history > form { display: flex; flex-direction: column;
 .vm-rings .vm-ring-track { stroke-width: 1.2; stroke: color-mix(in srgb, var(--ing-tomato) 45%, var(--surface)); stroke-dasharray: 1.5 2.5; }
 .vm-rings :is(.vm-ring-arc, .vm-ring-core, .vm-ring-mid) { stroke-linecap: round; }
 .vm-rings .vm-ring-arc { stroke-width: 5; }
-.vm-rings .vm-ring-core { stroke-width: 2.4; stroke: var(--surface); }
+.vm-rings .vm-ring-core { stroke-width: 2.4; stroke: color-mix(in srgb, var(--env-c, var(--env-other)) 38%, var(--surface)); }
 .vm-rings .vm-ring-mid { stroke-width: .9; }
-.vm-rings .is-production { stroke: var(--pasta-5); background: var(--pasta-5); }
-.vm-rings .is-staging { stroke: var(--pasta-4); background: var(--pasta-4); }
-.vm-rings .is-testing { stroke: var(--pasta-3); background: var(--pasta-3); }
-.vm-rings .is-development { stroke: var(--pasta-2); background: var(--pasta-2); }
-.vm-rings .is-other { stroke: var(--ing-olive); background: var(--ing-olive); }
+.vm-rings :is(.vm-ring-arc, .vm-ring-mid) { stroke: var(--env-c, var(--env-other)); }
+.vm-rings li.vm-env { display: flex; }
+.vm-rings li.vm-env::before { width: 8px; height: 8px; }
 .vm-rings ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; min-width: 0; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .vm-rings li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.vm-rings li i { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
 .vm-rings li b { margin-left: auto; padding-left: 8px; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Version change: the changed part carries the colour of its kind. */
@@ -545,6 +563,10 @@ body:has(.login-main, .error-page, .setup-main) { background-image: url("../publ
 [data-theme="dark"] .vm-art-jar:is(.vm-empty, .vm-empty-hint)::before, [data-theme="dark"] .vm-art.vm-art-jar { background-image: url("../art/jar-dark.webp"); }
 .vm-empty.is-compact { padding: var(--space-5) var(--space-4); gap: var(--space-1); }
 .vm-empty.is-compact p { margin: 0; font-size: 13px; }
+.vm-empty.is-compact h3 { font-size: 14px; line-height: 20px; }
+.vm-empty.is-inline { padding: var(--space-4); border-color: var(--line); background: var(--surface-muted); }
+.vm-empty.is-inline p { max-width: 60ch; }
+td > .vm-empty.is-inline { margin: var(--space-2) 0; }
 .vm-palette-empty.vm-empty { border: 0; background: transparent; }
 
 /* SweetAlert's loading state uses the same strand. */
@@ -689,3 +711,64 @@ html:not(#vm-a):not(#vm-b) .vm-app-footer-version:hover { border-color: var(--br
 .vm-whats-new-foot a { color: var(--brand-ink); }
 @media (max-width: 720px) { .vm-whats-new-grid { grid-template-columns: minmax(0, 1fr); } .vm-whats-new-hero { flex-direction: column; align-items: flex-start; } }
 dialog.vm-modal.vm-whats-new-modal { max-width: min(860px, calc(100vw - 32px)); }
+
+/* Live status badge (static/js/vm-live.js): a pulsing spinach dot while updates arrive. */
+.vm-live { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface-muted); color: var(--ink-muted); font: 500 12px/1 var(--font-sans); white-space: nowrap; }
+.vm-live[hidden] { display: none !important; }
+.vm-live::before { content: ""; width: 7px; height: 7px; border-radius: var(--radius-full); background: var(--ing-spinach); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ing-spinach) 60%, transparent); animation: vm-live-pulse 2s ease-out infinite; }
+.vm-live.is-paused::before { animation: none; background: var(--line-control); }
+.vm-live.is-offline { color: var(--ing-tomato); }
+.vm-live.is-offline::before { animation: none; background: var(--ing-tomato); }
+@keyframes vm-live-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ing-spinach) 60%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .vm-live::before { animation: none; } }
+
+/* Release verification: did a healthy deployment report this release? */
+.vm-verify { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--surface); color: var(--ink-body); font: 500 12px/1 var(--font-sans); white-space: nowrap; }
+.vm-verify i { width: 7px; height: 7px; border-radius: 50%; background: var(--line-control); flex: none; }
+.vm-verify.is-verified { border-color: color-mix(in srgb, var(--success) 35%, var(--line)); color: var(--success); }
+.vm-verify.is-verified i { background: var(--success); }
+.vm-verify.is-pending i { background: var(--warning); animation: vm-verify-wait 1.6s ease-in-out infinite; }
+.vm-verify.is-overdue, .vm-verify.is-failing { border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); background: var(--danger-soft, var(--surface)); color: var(--danger); }
+.vm-verify.is-overdue i, .vm-verify.is-failing i { background: var(--danger); }
+.vm-verify.is-skipped, .vm-verify.is-untracked, .vm-verify.is-unmonitored, .vm-verify.is-withdrawn { color: var(--ink-muted); }
+.vm-verify.is-withdrawn { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--ink-muted) 60%, transparent); }
+@keyframes vm-verify-wait { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .vm-verify.is-pending i { animation: none; } }
+
+/* Resolving a Needs attention item: the situation, then every option with what it does. */
+.vm-resolve { display: grid; gap: var(--space-4); }
+.vm-resolve-situation p { margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--ink-body); font-size: 13px; line-height: 19px; }
+.vm-resolve-options[hidden], .vm-resolve-situation[hidden], .vm-resolve-outcome[hidden] { display: none; }
+.vm-resolve-links { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.vm-resolve .vm-resolve-situation .vm-resolve-links { padding: var(--space-2) 0 0; background: none; }
+.vm-resolve-outcome { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); font-size: 13px; line-height: 19px; color: var(--ink-body); }
+.vm-resolve-outcome.is-closed { background: var(--success-soft); }
+.vm-resolve-outcome.is-open { background: var(--warning-soft); }
+.vm-resolve-outcome ul { margin: 4px 0 0; padding: 0; list-style: none; }
+.vm-resolve-options { display: grid; gap: var(--space-2); }
+.vm-resolve-option { display: grid; grid-template-columns: 18px 1fr; gap: var(--space-3); align-items: start; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); cursor: pointer; transition: border-color .15s, background-color .15s; }
+.vm-resolve-option:hover { border-color: var(--line-strong); }
+.vm-resolve-option:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); }
+.vm-resolve-option.is-danger:has(input:checked) { border-color: var(--danger); background: var(--danger-soft); }
+.vm-resolve-option input[type="radio"] { margin-top: 3px; accent-color: var(--brand); }
+.vm-resolve-option.is-danger input[type="radio"] { accent-color: var(--danger); }
+.vm-resolve-copy { display: grid; gap: 4px; min-width: 0; }
+.vm-resolve-title { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; font-weight: 600; color: var(--ink); font-size: 14px; }
+.vm-resolve-badge { padding: 0 7px; border-radius: var(--radius-full); background: var(--success-soft); color: var(--success); font-size: 11px; line-height: 18px; font-weight: 600; }
+.vm-resolve-text { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.vm-resolve-warning { font-size: 12.5px; line-height: 17px; color: var(--warning); }
+.vm-resolve-warning::before { content: "⚠ "; }
+.vm-resolve-extra { display: none; gap: var(--space-2); margin-top: 4px; }
+.vm-resolve-option:has(input:checked) .vm-resolve-extra { display: flex; flex-wrap: wrap; }
+.vm-resolve-extra .vm-input { min-height: 32px; height: 32px; padding: 0 10px; font-size: 13px; flex: 1 1 220px; }
+.vm-resolve-extra select.vm-input { flex: 0 0 auto; }
+
+/* Environments: one look everywhere. A dot in the environment's pasta shade, then its name.
+   Colors come from tokens (--env-*): cornflower, blueberry, wholewheat, beet in promotion order. */
+.env-production { --env-c: var(--env-production); }
+.env-staging { --env-c: var(--env-staging); }
+.env-testing { --env-c: var(--env-testing); }
+.env-development { --env-c: var(--env-development); }
+.env-other { --env-c: var(--env-other); }
+.vm-env { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.vm-env::before { content: ""; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--env-c, var(--line-control)); box-shadow: inset 0 0 0 1px var(--env-edge); }

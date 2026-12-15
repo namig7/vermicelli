@@ -12,6 +12,8 @@ User=vermicelli
 Group=vermicelli
 WorkingDirectory=/opt/vermicelli
 EnvironmentFile=/opt/vermicelli/.env
+# Bring the database to the latest migration once, before the workers start.
+ExecStartPre=/opt/vermicelli/.venv/bin/python /opt/vermicelli/scripts/init_db.py
 ExecStart=/opt/vermicelli/.venv/bin/gunicorn --workers 2 --bind 127.0.0.1:8000 main:app
 Restart=on-failure
 NoNewPrivileges=true

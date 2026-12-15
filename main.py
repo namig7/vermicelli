@@ -6,13 +6,14 @@ Everything in core is re-exported here so `from main import app, db, ...` keeps 
 import os
 
 from core import *  # noqa: F401,F403 - re-export the app, models and helpers
-from core import app, run_migrations, test_database_connection
+from core import app, require_writable_data_paths, run_migrations, test_database_connection
 from blueprints import register_blueprints
 
 register_blueprints(app)
 
 
 if __name__ == '__main__':
+    require_writable_data_paths()
     test_database_connection()
     with app.app_context():
         run_migrations()

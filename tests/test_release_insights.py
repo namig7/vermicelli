@@ -406,7 +406,7 @@ def test_deployments_follow_their_own_check_interval(client, monkeypatch):
     set_system_setting('deployment_check_interval', '60')
     db.session.commit()
     checked = []
-    monkeypatch.setattr(core, 'check_application_deployment', lambda deployment: checked.append(deployment.name) or (True, None))
+    monkeypatch.setattr(core, 'check_application_deployment', lambda deployment, probe=None: checked.append(deployment.name) or (True, None))
     assert run_scheduled_checks(now=now) == 1
     assert checked == ['fast']
 

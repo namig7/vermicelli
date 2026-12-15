@@ -265,8 +265,8 @@ def test_needs_attention_lists_problems_in_writable_apps(client):
 
     attention = client.get('/api/overview').get_json()['attention']
 
-    # Version drift lives in the Pipeline card, so Needs attention no longer lists it.
-    assert attention['counts'] == {'health': 1, 'behind': 0, 'owner': 1, 'key': 1}
+    # 2.0.0 was released just now, so nothing is behind yet; Stage runs 1.0.0, which was never released.
+    assert attention['counts'] == {'health': 1, 'unverified': 0, 'unreleased': 1, 'behind': 0, 'owner': 1, 'key': 1}
     assert attention['items'][0]['type'] == 'health'
     assert 'behind' not in {item['type'] for item in attention['items']}
 

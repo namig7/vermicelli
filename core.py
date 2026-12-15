@@ -5,12 +5,14 @@ import base64
 import hashlib
 import hmac
 import secrets
-from dotenv import load_dotenv
+from contextlib import contextmanager
+from dotenv import dotenv_values, load_dotenv
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 import logging
 import re  # for URL validation
 import threading
+import time
 from html import escape as html_escape
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlparse
@@ -27,6 +29,43 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 load_dotenv()
+
+# Settings that initial setup writes to .env (write_setup_env). Once setup has run, .env carries
+# VERMICELLI_SETUP_AT and its values win over the process environment for these keys: a service
+# manager such as systemd reads .env only when the service starts, so its copy of the environment
+# can be older than what setup wrote.
+SETUP_ENV_KEYS = (
+    'SECRET_KEY',
+    'SESSION_TYPE',
+    'DB_ENGINE',
+    'DB',
+    'DB_USER',
+    'DB_PASSWORD',
+    'DB_HOST',
+    'DB_PORT',
+    'DB_SSLMODE',
+    'POSTGRES_DB',
+    'POSTGRES_USER',
+    'POSTGRES_PASSWORD',
+)
+SETUP_STAMP_KEY = 'VERMICELLI_SETUP_AT'
+
+
+def read_setup_env(path):
+    """The setup-managed values in .env, or {} when setup has not written that file."""
+    try:
+        values = dotenv_values(path) if Path(path).exists() else {}
+    except OSError:
+        return {}
+    if not values.get(SETUP_STAMP_KEY):
+        return {}
+    return {key: value for key, value in values.items()
+            if (key in SETUP_ENV_KEYS or key == SETUP_STAMP_KEY) and value is not None}
+
+
+# VERMICELLI_SETUP_ENV=0 keeps the environment as given (the tests point it at their own database).
+if os.environ.get('VERMICELLI_SETUP_ENV', '1').strip() != '0':
+    os.environ.update(read_setup_env(Path(__file__).resolve().parent / '.env'))
 
 
 def utc_now():
@@ -210,22 +249,6 @@ BACKUP_VERSION = 1
 ENCRYPTED_BACKUP_FORMAT = 'vermicelli-encrypted-backup'
 BACKUP_ENCRYPTION_ALGORITHM = 'pbkdf2-hmac-sha256+hmac-sha256-stream'
 BACKUP_KDF_ITERATIONS = 200000
-SETUP_ENV_KEYS = (
-    'SECRET_KEY',
-    'SESSION_TYPE',
-    'DB_ENGINE',
-    'DB',
-    'DB_USER',
-    'DB_PASSWORD',
-    'DB_HOST',
-    'DB_PORT',
-    'DB_SSLMODE',
-    'POSTGRES_DB',
-    'POSTGRES_USER',
-    'POSTGRES_PASSWORD',
-)
-
-
 def normalize_datetime_format(format_key):
     return format_key if format_key in DATETIME_FORMAT_OPTIONS else DEFAULT_DATETIME_FORMAT
 
@@ -307,6 +330,73 @@ def format_date_for_user(value, user=None):
 _MIGRATION_LOCK = threading.Lock()
 
 
+@contextmanager
+def interprocess_lock(name, blocking=True):
+    """An exclusive lock shared by every process of this installation (gunicorn workers, the
+    scripts), kept as a file in the instance folder. Yields True while held; False when
+    blocking=False and another process holds it. Where file locks are unavailable (Windows) or
+    the instance folder cannot be written, it yields True without locking."""
+    try:
+        import fcntl
+    except ImportError:
+        yield True
+        return
+    try:
+        lock_dir = Path(app.instance_path)
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        handle = open(lock_dir / f'.{name}.lock', 'a+')
+    except OSError:
+        logging.getLogger(__name__).warning('Could not open the %s lock in %s; continuing without it.', name, app.instance_path)
+        yield True
+        return
+    with handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+        except OSError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def unwritable_data_paths():
+    """Folders and files Vermicelli must write that the current user cannot: the instance folder
+    (SQLite database, locks), the SQLite file's folder and the session folder."""
+    paths = [Path(app.instance_path)]
+    uri = str(app.config.get('SQLALCHEMY_DATABASE_URI') or '')
+    if uri.startswith('sqlite:///') and uri != 'sqlite:///:memory:':
+        database = Path(uri[len('sqlite:///'):])
+        if not database.is_absolute():
+            database = Path(app.instance_path) / database
+        paths += [database.parent, database]
+    cache = app.config.get('SESSION_CACHELIB')
+    if cache is not None and getattr(cache, '_path', None):
+        paths.append(Path(cache._path))
+    problems = []
+    for path in paths:
+        target = path if path.exists() else path.parent
+        if target.exists() and not os.access(target, os.W_OK) and str(path) not in problems:
+            problems.append(str(path))
+    return problems
+
+
+def require_writable_data_paths():
+    """Stop with a clear message instead of failing later (sessions that cannot be saved, a
+    database that cannot be opened) when the current user may not write Vermicelli's files."""
+    problems = unwritable_data_paths()
+    if not problems:
+        return
+    import getpass
+    raise SystemExit(
+        f"Vermicelli cannot write {', '.join(problems)} as user {getpass.getuser()}.\n"
+        "These files belong to the user Vermicelli runs as. If it runs as a systemd service, "
+        "restart it with `sudo systemctl restart vermicelli` instead of starting it by hand; "
+        "to run it by hand, stop the service and use `sudo -u vermicelli .venv/bin/python main.py`."
+    )
+
+
 def run_migrations():
     """Brings the active database to the latest Alembic revision, once per database URI.
 
@@ -316,8 +406,11 @@ def run_migrations():
     current_uri = app.config.get('SQLALCHEMY_DATABASE_URI')
     if _MIGRATED_DATABASE_URI == current_uri:
         return True
-    # Alembic's context is global: let one thread migrate while the others wait.
-    with _MIGRATION_LOCK:
+    # Alembic's context is global: let one thread migrate while the others wait. Gunicorn runs
+    # several worker processes, and on a new database the first requests reach all of them at
+    # once, so the file lock makes the other processes wait too; they then find the database at
+    # the latest revision and have nothing to do.
+    with _MIGRATION_LOCK, interprocess_lock('migrations'):
         if _MIGRATED_DATABASE_URI == current_uri:
             return True
         return _run_migrations_locked(current_uri)
@@ -332,6 +425,9 @@ def _run_migrations_locked(current_uri):
     config.set_main_option('script_location', str(BASE_DIR / 'migrations'))
     try:
         with db.engine.begin() as connection:
+            if connection.dialect.name == 'postgresql':
+                # Replicas on other hosts share no lock file: PostgreSQL serialises them instead.
+                connection.exec_driver_sql('SELECT pg_advisory_xact_lock(7263541)')
             config.attributes['connection'] = connection
             command.upgrade(config, 'head')
     except Exception:
@@ -340,6 +436,41 @@ def _run_migrations_locked(current_uri):
         return False
     _MIGRATED_DATABASE_URI = current_uri
     return True
+
+
+_ENV_FILE_MTIME = None
+_APPLIED_SETUP_STAMP = os.environ.get(SETUP_STAMP_KEY, '')
+_SETUP_SYNC_LOCK = threading.Lock()
+
+
+def sync_setup_config():
+    """Initial setup runs in whichever worker process got the request; it writes .env and applies
+    the new SECRET_KEY and database there. Every other process applies them here, on its next
+    request, so no worker keeps the old key or the old database until a restart."""
+    global _ENV_FILE_MTIME
+    if app.config.get('TESTING') and not app.config.get('ALLOW_SETUP_CONFIG_SYNC'):
+        return False
+    try:
+        mtime = ENV_PATH.stat().st_mtime_ns
+    except OSError:
+        return False
+    if mtime == _ENV_FILE_MTIME:
+        return False
+    with _SETUP_SYNC_LOCK:
+        if mtime == _ENV_FILE_MTIME:
+            return False
+        _ENV_FILE_MTIME = mtime
+        values = read_setup_env(ENV_PATH)
+        stamp = values.get(SETUP_STAMP_KEY)
+        if not stamp or stamp == _APPLIED_SETUP_STAMP:
+            return False
+        apply_setup_runtime_config(values)
+        return True
+
+
+@app.before_request
+def sync_setup_config_before_request():
+    sync_setup_config()
 
 
 @app.before_request
@@ -888,7 +1019,9 @@ def test_setup_database_connection(config):
 
 def generated_setup_env_values(database_config):
     values = {
-        'SECRET_KEY': secrets.token_urlsafe(48),
+        # Keep a key the installation already has (from .env or the environment): API keys are
+        # encrypted with it, and every process must use the same one.
+        'SECRET_KEY': os.environ.get('SECRET_KEY') or secrets.token_urlsafe(48),
         'SESSION_TYPE': 'filesystem',
     }
     values.update(database_config)
@@ -937,7 +1070,14 @@ def write_setup_env(values):
 
 
 def apply_setup_runtime_config(values):
+    global _APPLIED_SETUP_STAMP
     app.secret_key = values.get('SECRET_KEY') or app.secret_key
+    if values.get(SETUP_STAMP_KEY):
+        _APPLIED_SETUP_STAMP = values[SETUP_STAMP_KEY]
+    if not app.config.get('TESTING'):
+        for key, value in values.items():
+            if (key in SETUP_ENV_KEYS or key == SETUP_STAMP_KEY) and value is not None:
+                os.environ[key] = str(value)
 
     if app.config.get('TESTING') and not app.config.get('ALLOW_SETUP_DATABASE_RECONFIGURE'):
         return
@@ -972,6 +1112,7 @@ def apply_setup_runtime_config(values):
 
 def complete_initial_setup_config(database_config):
     values = generated_setup_env_values(database_config)
+    values[SETUP_STAMP_KEY] = utc_now().strftime('%Y%m%dT%H%M%S%fZ')
     apply_setup_runtime_config(values)
     write_setup_env(values)
     run_migrations()
@@ -1452,10 +1593,10 @@ def serialize_version_increment(increment, current_user, latest_version=None):
     }
 
 
-def serialize_version(version, current_user):
+def serialize_version(version, current_user, verification=None):
     versioning_type = normalize_versioning_type(version.version_type)
     app_obj = db.session.get(Application, version.application_id) if version.commit_sha else None
-    return {
+    data = {
         'number': version.number,
         'commit_sha': version.commit_sha or '',
         'commit_short': (version.commit_sha or '')[:8],
@@ -1469,7 +1610,18 @@ def serialize_version(version, current_user):
         'uses_prerelease': versioning_uses_prerelease(versioning_type),
         'uses_build': versioning_uses_build(versioning_type),
         'build_number': version_build_number(version.number),
+        'withdrawn': bool(version.withdrawn_at),
+        'withdrawn_reason': version.withdrawn_reason or '',
+        'withdrawn_by': version.withdrawn_by or '',
+        'withdrawn_at': format_datetime_for_user(version.withdrawn_at, current_user) if version.withdrawn_at else None,
     }
+    if verification:
+        data['verification'] = dict(verification)
+        data['verification']['verified_at_display'] = (
+            format_datetime_for_user(version.verified_at, current_user) if version.verified_at else None
+        )
+        data['verification']['age_label'] = release_age_label(verification['age_hours'])
+    return data
 
 
 def application_version_context(app_id, current_user):
@@ -1490,7 +1642,15 @@ def application_version_context(app_id, current_user):
         'latest_build_number': version_build_number(latest_version.number if latest_version else ''),
         'initial_version_number': initial_version.number if initial_version else VERSIONING_INITIAL_DEFAULTS[versioning_type],
         'version_count': version_count,
+        'latest_verification': latest_release_verification(latest_version),
     }
+
+
+def latest_release_verification(version):
+    if version is None:
+        return None
+    info = release_verifications(version.application_id, [version])[version.id]
+    return dict(info, message=release_status_message(version.number, info), age_label=release_age_label(info['age_hours']))
 
 
 def commit_title(commit_note):
@@ -1702,6 +1862,8 @@ class ApplicationDeployment(db.Model):
     health_status = db.Column(db.String(50), nullable=False, default='unknown')
     last_checked_at = db.Column(db.DateTime)
     check_interval = db.Column(db.Integer)  # minutes; None = the instance default, 0 = only manual checks
+    response_ms = db.Column(db.Integer)  # how long the base URL took to answer at the last check
+    last_error = db.Column(db.String(255))  # why the last check failed, in words; None when it passed
     created_at = db.Column(db.DateTime, default=utc_now)
     updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now)
 
@@ -1720,6 +1882,11 @@ class Version(db.Model):
     actor_username = db.Column(db.String(80))
     source = db.Column(db.String(120))
     commit_sha = db.Column(db.String(64))  # the commit CI released, when it sends one
+    verified_at = db.Column(db.DateTime)            # first time a healthy deployment reported this version
+    verified_in = db.Column(db.String(160))         # "Production · prod-eu", kept if the deployment is removed
+    withdrawn_at = db.Column(db.DateTime)           # the release will not ship: kept in history, number never reused
+    withdrawn_reason = db.Column(db.String(300))
+    withdrawn_by = db.Column(db.String(80))
 
 
 class VersionIncrement(db.Model):
@@ -1857,6 +2024,23 @@ class DeploymentVersionEvent(db.Model):
     observed_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
 
+class AttentionAcknowledgement(db.Model):
+    """Someone looked at a Needs attention item and chose to hide it: until a time, or until the
+    version it is about changes. kind: unreleased, behind or unverified."""
+    __tablename__ = 'attention_acknowledgements'
+
+    id = db.Column(db.Integer, primary_key=True)
+    application_id = db.Column(db.Integer, db.ForeignKey('application.id', ondelete='CASCADE'), nullable=False, index=True)
+    deployment_id = db.Column(db.Integer, db.ForeignKey('application_deployments.id', ondelete='CASCADE'))
+    kind = db.Column(db.String(20), nullable=False)
+    version = db.Column(db.String(64), nullable=False)      # normalized number the item is about
+    action = db.Column(db.String(20), nullable=False)       # redeploy, accept, deploy, hold, snooze
+    until = db.Column(db.DateTime)                          # None: until the version changes
+    note = db.Column(db.String(300))
+    created_by = db.Column(db.String(80))
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+
 class DeploymentCheck(db.Model):
     """One health/version check of a deployment, kept for uptime and history."""
     __tablename__ = 'deployment_checks'
@@ -1867,6 +2051,7 @@ class DeploymentCheck(db.Model):
     checked_at = db.Column(db.DateTime, default=utc_now, nullable=False)
     health_status = db.Column(db.String(50), nullable=False)
     version = db.Column(db.String(64))
+    response_ms = db.Column(db.Integer)
 
 
 SETTING_BASE_URL = 'base_url'
@@ -2710,38 +2895,104 @@ def deployment_type_from_version_response(response_text, current_type):
     return current_type or 'other'
 
 
+CHECK_TIMEOUT = 8            # seconds per request
+CHECK_CONFIRM_DELAY = 3      # seconds before a failed deployment is checked once more
+# /health answers that mean "there is no health endpoint", not "the service is down".
+HEALTH_ENDPOINT_MISSING = (404, 405, 501)
+
+
 def fetch_deployment_endpoint(url):
     request_obj = Request(url, headers={'User-Agent': 'Vermicelli deployment check'})
     try:
-        with urlopen(request_obj, timeout=8) as response:
+        with urlopen(request_obj, timeout=CHECK_TIMEOUT) as response:
             body = response.read(65536).decode('utf-8', errors='replace')
             return response.getcode(), truncate_deployment_response(body), None
     except HTTPError as error:
         body = error.read(65536).decode('utf-8', errors='replace')
         return error.code, truncate_deployment_response(body), None
-    except (URLError, TimeoutError, ValueError) as error:
-        return None, '', str(error)
+    except (URLError, TimeoutError, ValueError, OSError) as error:
+        return None, '', describe_fetch_error(error)
 
 
-def check_application_deployment(deployment):
-    checked_at = utc_now()
-    endpoints = {
-        'base': deployment_check_url(deployment.base_url),
-        'version': deployment_check_url(deployment.base_url, 'version'),
-        'health': deployment_check_url(deployment.base_url, 'health'),
-    }
+def describe_fetch_error(error):
+    """A short reason a request failed, for people: timeout, refused, unknown host, TLS."""
+    reason = getattr(error, 'reason', error)
+    text = str(reason)
+    lowered = text.lower()
+    if isinstance(reason, TimeoutError) or 'timed out' in lowered:
+        return f'Timed out after {CHECK_TIMEOUT} s'
+    if isinstance(reason, ConnectionRefusedError) or 'refused' in lowered:
+        return 'Connection refused'
+    if 'name or service not known' in lowered or 'nodename nor servname' in lowered or 'getaddrinfo' in lowered or 'no address associated' in lowered:
+        return 'Host not found'
+    if 'certificate' in lowered or 'ssl' in lowered:
+        return f'TLS error: {text}'[:200]
+    return text[:200] or error.__class__.__name__
+
+
+def probe_deployment_once(base_url):
+    """Request the base URL, /version and /health. Network only, no database: safe in a thread.
+    When the base URL cannot be reached at all, the other two are not requested."""
     results = {}
-    errors = []
-    for key, url in endpoints.items():
+    for key, path in (('base', ''), ('version', 'version'), ('health', 'health')):
+        url = deployment_check_url(base_url, path)
+        base = results.get('base')
+        if key != 'base' and base and base['error'] and base['status_code'] is None:
+            results[key] = {'url': url, 'status_code': None, 'response': '', 'error': base['error'], 'ms': None, 'skipped': True}
+            continue
+        started = time.monotonic()
         status_code, response_text, error = fetch_deployment_endpoint(url)
-        results[key] = {
-            'url': url,
-            'status_code': status_code,
-            'response': response_text,
-            'error': error,
-        }
-        if error:
-            errors.append(f'{key}: {error}')
+        results[key] = {'url': url, 'status_code': status_code, 'response': response_text, 'error': error,
+                        'ms': int((time.monotonic() - started) * 1000), 'skipped': False}
+    return results
+
+
+def probe_health(results):
+    """healthy, reachable or unhealthy, from one probe. A deployment without a /health endpoint
+    is judged by its base URL instead of being reported as down."""
+    health = results['health']
+    if health['status_code'] in HEALTH_ENDPOINT_MISSING and not isinstance(parse_deployment_json(health['response']), dict):
+        base = results['base']
+        return 'reachable' if base['status_code'] and 200 <= base['status_code'] < 400 else 'unhealthy'
+    return deployment_health_status(health['status_code'], health['response'] or health['error'] or '')
+
+
+def probe_problem(results, health):
+    """Why a probe failed, in words; None when it passed."""
+    if health != 'unhealthy':
+        return None
+    for key, label in (('base', 'Base URL'), ('health', 'Health')):
+        result = results[key]
+        if result['error']:
+            return f'{label}: {result["error"]}'
+    status = results['health']['status_code']
+    if status and status not in HEALTH_ENDPOINT_MISSING:
+        parsed = parse_deployment_json(results['health']['response'])
+        said = str(parsed.get('status') or parsed.get('health') or '') if isinstance(parsed, dict) else ''
+        return f'Health returned HTTP {status}' + (f' ({said})' if said else '')
+    return f'Base URL returned HTTP {results["base"]["status_code"]}'
+
+
+def probe_deployment(base_url, confirm=True):
+    """One check of a deployment. A failure is checked again after CHECK_CONFIRM_DELAY seconds,
+    so one dropped request does not mark it down or send a webhook. Returns (results, health)."""
+    results = probe_deployment_once(base_url)
+    health = probe_health(results)
+    if health == 'unhealthy' and confirm:
+        delay = 0 if app.config.get('TESTING') else CHECK_CONFIRM_DELAY
+        if delay:
+            time.sleep(delay)
+        results = probe_deployment_once(base_url)
+        health = probe_health(results)
+    return results, health
+
+
+def check_application_deployment(deployment, probe=None):
+    """Check a deployment and store the result; probe is a (results, health) pair from
+    probe_deployment when the network part already ran (scheduled checks run it in threads)."""
+    checked_at = utc_now()
+    results, health = probe or probe_deployment(deployment.base_url)
+    errors = [f'{key}: {result["error"]}' for key, result in results.items() if result['error'] and not result.get('skipped')]
 
     deployment.base_status_code = results['base']['status_code']
     deployment.base_response = results['base']['response'] or results['base']['error'] or ''
@@ -2749,20 +3000,27 @@ def check_application_deployment(deployment):
     deployment.version_response = results['version']['response'] or results['version']['error'] or ''
     deployment.health_status_code = results['health']['status_code']
     deployment.health_response = results['health']['response'] or results['health']['error'] or ''
+    deployment.response_ms = results['base']['ms']
+    deployment.last_error = (probe_problem(results, health) or '')[:255] or None
     previous_health = deployment.health_status
-    deployment.health_status = deployment_health_status(deployment.health_status_code, deployment.health_response)
-    if deployment.health_status == 'unhealthy' and previous_health != 'unhealthy' and deployment.application:
-        notify_health_failure(deployment)
+    deployment.health_status = health
+    if deployment.application:
+        if health == 'unhealthy' and previous_health != 'unhealthy':
+            notify_health_failure(deployment)
+        elif health in ('healthy', 'reachable') and previous_health == 'unhealthy':
+            notify_health_recovery(deployment)
     deployment.deployment_type = deployment_type_from_version_response(
         deployment.version_response,
         deployment.deployment_type,
     )
     deployment.last_checked_at = checked_at
     record_deployment_version(deployment, checked_at)
+    reported = reported_deployment_version(deployment.version_response)
+    if health in VERIFIED_HEALTH:
+        mark_release_verified(deployment, reported, checked_at)
     if deployment.id:
-        reported = reported_deployment_version(deployment.version_response)
         db.session.add(DeploymentCheck(
-            deployment_id=deployment.id, checked_at=checked_at,
+            deployment_id=deployment.id, checked_at=checked_at, response_ms=deployment.response_ms,
             health_status=deployment.health_status or 'unknown', version=(reported or '')[:64] or None,
         ))
     return not errors, '; '.join(errors) if errors else None
@@ -2771,9 +3029,10 @@ def check_application_deployment(deployment):
 # --- Scheduled deployment checks ------------------------------------------------------------
 SETTING_CHECK_INTERVAL = 'deployment_check_interval'
 DEFAULT_CHECK_INTERVAL = 15          # minutes; 0 turns scheduled checks off
-CHECK_INTERVAL_CHOICES = (0, 5, 15, 30, 60, 180, 720, 1440)
+CHECK_INTERVAL_CHOICES = (0, 1, 5, 15, 30, 60, 180, 720, 1440)
 SETTING_CHECKS_LAST_RUN = 'deployment_checks_last_run'
 CHECK_HISTORY_DAYS = 90
+CHECK_WORKERS = 8                    # deployments checked at the same time
 _scheduler_started = False
 _scheduler_lock = threading.Lock()
 
@@ -2831,9 +3090,22 @@ def run_scheduled_checks(now=None, force=False):
             continue
         if deployment.last_checked_at is None or deployment.last_checked_at < now - timedelta(minutes=minutes) * 0.9:
             deployments.append(deployment)
+    # The requests run in parallel (a slow or unreachable deployment no longer holds up the rest);
+    # the results are stored one by one, because the database session belongs to this thread.
+    probes = {}
+    if deployments:
+        from concurrent.futures import ThreadPoolExecutor
+        targets = [(deployment.id, deployment.base_url) for deployment in deployments]
+        with ThreadPoolExecutor(max_workers=min(CHECK_WORKERS, len(targets))) as pool:
+            futures = {deployment_id: pool.submit(probe_deployment, base_url) for deployment_id, base_url in targets}
+        for deployment_id, future in futures.items():
+            try:
+                probes[deployment_id] = future.result()
+            except Exception:
+                logging.getLogger(__name__).exception('Scheduled check of deployment %s failed', deployment_id)
     for deployment in deployments:
         try:
-            check_application_deployment(deployment)
+            check_application_deployment(deployment, probe=probes.get(deployment.id))
             db.session.commit()
         except Exception:  # one broken deployment must not stop the rest
             db.session.rollback()
@@ -2841,6 +3113,34 @@ def run_scheduled_checks(now=None, force=False):
     DeploymentCheck.query.filter(DeploymentCheck.checked_at < now - timedelta(days=CHECK_HISTORY_DAYS)).delete(synchronize_session=False)
     db.session.commit()
     return len(deployments)
+
+
+_scheduler_lock_handle = None
+
+
+def holds_scheduler_lock():
+    """True when this process runs the scheduled checks for the installation: it holds an
+    exclusive lock on instance/.scheduler.lock for as long as it lives."""
+    global _scheduler_lock_handle
+    if _scheduler_lock_handle is not None:
+        return True
+    try:
+        import fcntl
+    except ImportError:
+        return True
+    try:
+        lock_dir = Path(app.instance_path)
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        handle = open(lock_dir / '.scheduler.lock', 'a+')
+    except OSError:
+        return True
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return False
+    _scheduler_lock_handle = handle
+    return True
 
 
 def start_check_scheduler():
@@ -2859,8 +3159,12 @@ def start_check_scheduler():
         time.sleep(20)
         while True:
             try:
-                with app.app_context():
-                    run_scheduled_checks()
+                # Every gunicorn worker starts this thread; only the one holding the lock checks,
+                # so a deployment is checked once a minute, not once per worker. If that worker
+                # exits, another takes the lock on its next round.
+                if holds_scheduler_lock():
+                    with app.app_context():
+                        run_scheduled_checks()
             except Exception:
                 logging.getLogger(__name__).exception('Scheduled deployment checks failed')
             finally:
@@ -2869,7 +3173,9 @@ def start_check_scheduler():
                         db.session.remove()
                 except Exception:
                     pass
-            time.sleep(60)
+            # Short naps: a deployment checked every minute is not left waiting most of another
+            # minute; run_scheduled_checks does nothing until something is due.
+            time.sleep(20)
 
     threading.Thread(target=loop, name='vermicelli-checks', daemon=True).start()
     return True
@@ -2899,6 +3205,190 @@ def record_deployment_version(deployment, observed_at=None):
     )
     db.session.add(event)
     return event
+
+
+# --- Release verification -------------------------------------------------------------------
+# A release counts as verified once a deployment that passes its health check reports it.
+# CI can bump the version and then wait for that (GET /app/<id>/release_status, update.sh --wait-verified).
+VERIFIED_HEALTH = ('healthy', 'reachable')
+SETTING_ROLLOUT_WINDOW = 'rollout_alert_minutes'
+DEFAULT_ROLLOUT_WINDOW = 60       # minutes a release may take to reach the deployments before it needs attention
+ROLLOUT_WINDOW_CHOICES = (15, 30, 60, 120, 360, 1440, 4320)
+
+
+def rollout_window_minutes():
+    try:
+        value = int(get_system_setting(SETTING_ROLLOUT_WINDOW, DEFAULT_ROLLOUT_WINDOW))
+    except (TypeError, ValueError):
+        value = DEFAULT_ROLLOUT_WINDOW
+    return value if value in ROLLOUT_WINDOW_CHOICES else DEFAULT_ROLLOUT_WINDOW
+
+RELEASE_STATUS_LABELS = {
+    'verified': 'Verified',
+    'pending': 'Waiting for a deployment',
+    'failing': 'Deployed, failing checks',
+    'overdue': 'Not deployed',
+    'skipped': 'Never deployed',
+    'untracked': 'Before monitoring',
+    'unmonitored': 'No deployments to verify',
+    'withdrawn': 'Withdrawn',
+}
+
+
+def naive_utc(value):
+    if value is not None and value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def normalize_release_number(value):
+    value = (value or '').strip()
+    if value[:1] in ('v', 'V'):
+        value = value[1:]
+    return value.lower()
+
+
+def deployment_place_label(deployment):
+    environment = deployment_type_label(normalize_deployment_type(deployment.deployment_type))
+    return f'{environment} · {deployment.name}'[:160]
+
+
+def mark_release_verified(deployment, reported_version, checked_at=None):
+    """Mark the application's release verified the first time a healthy deployment reports it."""
+    wanted = normalize_release_number(reported_version)
+    if not wanted or not deployment.application_id:
+        return []
+    marked = []
+    candidates = Version.query.filter(Version.application_id == deployment.application_id, Version.verified_at.is_(None)).all()
+    for version in candidates:
+        if normalize_release_number(version.number) == wanted:
+            version.verified_at = checked_at or utc_now()
+            version.verified_in = deployment_place_label(deployment)
+            marked.append(version)
+    return marked
+
+
+def _release_sightings(app_id, environment=None):
+    """Normalized version -> list of (deployment, first seen, ever healthy) from the stored history."""
+    deployments = {d.id: d for d in ApplicationDeployment.query.filter_by(application_id=app_id).all()}
+    if not deployments:
+        return deployments, {}
+    sightings = {}
+    events = DeploymentVersionEvent.query.filter(DeploymentVersionEvent.deployment_id.in_(tuple(deployments))).all()
+    for event in events:
+        if environment and event.deployment_type != environment:
+            continue
+        sightings.setdefault(normalize_release_number(event.version), {})[event.deployment_id] = {'seen_at': event.observed_at, 'healthy_at': None}
+    rows = db.session.query(DeploymentCheck.deployment_id, DeploymentCheck.version, db.func.min(DeploymentCheck.checked_at)).filter(
+        DeploymentCheck.deployment_id.in_(tuple(deployments)),
+        DeploymentCheck.version.isnot(None),
+        DeploymentCheck.health_status.in_(VERIFIED_HEALTH),
+    ).group_by(DeploymentCheck.deployment_id, DeploymentCheck.version).all()
+    for deployment_id, version, healthy_at in rows:
+        deployment = deployments[deployment_id]
+        if environment and normalize_deployment_type(deployment.deployment_type) != environment:
+            continue
+        entry = sightings.setdefault(normalize_release_number(version), {}).setdefault(deployment_id, {'seen_at': healthy_at, 'healthy_at': None})
+        if entry['healthy_at'] is None or healthy_at < entry['healthy_at']:
+            entry['healthy_at'] = healthy_at
+    return deployments, sightings
+
+
+def release_verifications(app_id, versions, now=None, environment=None, window_minutes=None):
+    """Version id -> verification status for each release of one application.
+
+    verified    a healthy deployment reported it
+    failing     a deployment reported it, but never passed its health check with it
+    pending     nobody runs it yet, released less than the rollout window ago (System settings)
+    overdue     nobody runs it, released longer ago, and it is still the newest release that matters
+    skipped     never deployed, a newer release was deployed instead
+    untracked   superseded before the deployments were first checked, so nothing is known
+    unmonitored the application has no deployments to check
+    """
+    now = now or utc_now()
+    window_seconds = (window_minutes or rollout_window_minutes()) * 60
+    environment = normalize_deployment_type(environment) if environment else None
+    deployments, sightings = _release_sightings(app_id, environment)
+    monitored = [d for d in deployments.values() if (d.base_url or '').strip()]
+    monitoring_since = None
+    if deployments:
+        firsts = [
+            db.session.query(db.func.min(DeploymentCheck.checked_at)).filter(DeploymentCheck.deployment_id.in_(tuple(deployments))).scalar(),
+            db.session.query(db.func.min(DeploymentVersionEvent.observed_at)).filter(DeploymentVersionEvent.deployment_id.in_(tuple(deployments))).scalar(),
+        ]
+        firsts = [naive_utc(value) for value in firsts if value]
+        monitoring_since = min(firsts) if firsts else None
+    ordered = sorted(versions, key=lambda v: (naive_utc(v.change_date) or now, v.id))
+    result = {}
+    newer_deployed = False
+    for version in reversed(ordered):
+        key = normalize_release_number(version.number)
+        seen = sightings.get(key, {})
+        healthy = [(info['healthy_at'], deployments[dep_id]) for dep_id, info in seen.items() if info['healthy_at']]
+        verified_at, verified_in = None, None
+        if not environment and version.verified_at:
+            verified_at, verified_in = version.verified_at, version.verified_in
+        elif healthy:
+            healthy.sort(key=lambda item: naive_utc(item[0]))
+            verified_at, verified_in = healthy[0][0], deployment_place_label(healthy[0][1])
+        released = naive_utc(version.change_date) or now
+        age_hours = max(0.0, (now - released).total_seconds() / 3600)
+        if version.withdrawn_at:
+            status = 'withdrawn'    # will not ship: never waited for, and does not hide older releases
+        elif verified_at:
+            status = 'verified'
+        elif seen:
+            status = 'failing'
+        elif not monitored:
+            status = 'unmonitored'
+        elif newer_deployed:
+            status = 'untracked' if monitoring_since is None or released < monitoring_since else 'skipped'
+        elif monitoring_since is None or (now - max(released, monitoring_since)).total_seconds() < window_seconds:
+            status = 'pending'      # waiting counts from the release, or from the first check if that came later
+        else:
+            status = 'overdue'
+        if (verified_at or seen) and not version.withdrawn_at:
+            newer_deployed = True
+        running = sorted({deployment_place_label(deployments[dep_id]) for dep_id in seen})
+        result[version.id] = {
+            'status': status,
+            'label': RELEASE_STATUS_LABELS[status],
+            'verified': status == 'verified',
+            'verified_at': naive_utc(verified_at).isoformat() + 'Z' if verified_at else None,
+            'verified_in': verified_in,
+            'seen_in': running,
+            'age_hours': round(age_hours, 2),
+            'environment': environment,
+        }
+    return result
+
+
+def release_status_message(version_number, info):
+    status = info['status']
+    where = f" in {deployment_type_label(info['environment'])}" if info.get('environment') else ''
+    if status == 'verified':
+        return f'{version_number} is verified{where}: {info["verified_in"]} passed its health check with it.'
+    if status == 'failing':
+        return f'{version_number} is deployed{where} ({", ".join(info["seen_in"])}) but has not passed a health check yet.'
+    if status == 'withdrawn':
+        return f'{version_number} was withdrawn and will not be deployed.'
+    if status == 'unmonitored':
+        return f'{version_number} cannot be verified: the application has no deployments with a base URL.'
+    if status == 'skipped':
+        return f'{version_number} was never deployed{where}; a newer release was deployed instead.'
+    if status == 'untracked':
+        return f'{version_number} was replaced before Vermicelli started checking the deployments, so it cannot be verified.'
+    if status == 'overdue':
+        return f'{version_number} has not been reported by any deployment{where} for {release_age_label(info["age_hours"])}.'
+    return f'{version_number} is waiting for a deployment{where} to report it.'
+
+
+def release_age_label(hours):
+    if hours < 1:
+        return f'{max(1, round(hours * 60))} min'
+    if hours < 48:
+        return f'{round(hours, 1):g} h'
+    return f'{round(hours / 24, 1):g} days'
 
 
 def serialize_deployment_response(response_text):
@@ -2944,7 +3434,12 @@ def deployment_uptime(deployment, days=UPTIME_DAYS, now=None):
 
 
 def serialize_application_deployment(deployment, user=None):
+    reported = reported_deployment_version(deployment.version_response)
+    latest, known, withdrawn = release_index([deployment.application_id]).get(deployment.application_id, (None, set(), set())) if deployment.application_id else (None, set(), set())
     return {
+        'reported_version': reported,
+        'latest_release': latest.number if latest else None,
+        'release_relation': deployment_release_relation(reported, latest.number, known, withdrawn) if latest else None,
         'uptime': deployment_uptime(deployment),
         'id': deployment.id,
         'application_id': deployment.application_id,
@@ -2967,7 +3462,61 @@ def serialize_application_deployment(deployment, user=None):
         'last_checked_display': format_datetime_for_user(deployment.last_checked_at, user) if deployment.last_checked_at else 'Never checked',
         'check_interval': deployment.check_interval,
         'effective_check_interval': effective_check_interval(deployment),
+        'response_ms': deployment.response_ms,
+        'last_error': deployment.last_error,
     }
+
+
+LIVE_POLL_SECONDS = 10  # how often open pages ask /api/deployments/live (static/js/vm-live.js)
+
+
+def live_deployment_state(deployment):
+    """The few fields a page needs to notice that a deployment went down, came back or changed version."""
+    return {
+        'id': deployment.id,
+        'application_id': deployment.application_id,
+        'application_name': deployment.application.name if deployment.application else '',
+        'name': deployment.name,
+        'deployment_type': normalize_deployment_type(deployment.deployment_type),
+        'health_status': deployment.health_status or 'unknown',
+        'version': reported_deployment_version(deployment.version_response),
+        'response_ms': deployment.response_ms,
+        'last_error': deployment.last_error,
+        'last_checked_at': deployment.last_checked_at.isoformat() + 'Z' if deployment.last_checked_at else None,
+    }
+
+
+def live_deployments_payload(user, application_id=None, since=None):
+    """Every deployment the user can see, in the short live form; with application_id also that
+    application's deployments in full, for its Deployments tab: only when one was checked after
+    since (ISO time), so a page that polls does not rebuild unchanged rows and uptime bars."""
+    applications = visible_applications_for_user(user)
+    ids = [app_obj.id for app_obj in applications]
+    deployments = ApplicationDeployment.query.filter(ApplicationDeployment.application_id.in_(ids)).order_by(ApplicationDeployment.id).all() if ids else []
+    payload = {
+        'server_time': utc_now().isoformat() + 'Z',
+        'poll_seconds': LIVE_POLL_SECONDS,
+        'check_interval': deployment_check_interval(),
+        'deployments': [live_deployment_state(deployment) for deployment in deployments],
+    }
+    index = release_index(ids)
+    for state in payload['deployments']:
+        latest, known, withdrawn = index.get(state['application_id'], (None, set(), set()))
+        state['latest'] = latest.number if latest else None
+        state['release_relation'] = deployment_release_relation(state['version'], latest.number, known, withdrawn) if latest else None
+    if application_id and application_id in ids:
+        try:
+            since_at = datetime.fromisoformat(since.rstrip('Z')) if since else None
+        except ValueError:
+            since_at = None
+        own = [deployment for deployment in deployments if deployment.application_id == application_id]
+        if since_at and not any(deployment.last_checked_at and deployment.last_checked_at > since_at for deployment in own):
+            return payload
+        payload['application_deployments'] = [
+            serialize_application_deployment(deployment, user)
+            for deployment in deployments if deployment.application_id == application_id
+        ]
+    return payload
 
 
 def backup_datetime(value):
@@ -3680,6 +4229,9 @@ def visible_applications_for_user(user):
     return [app_obj for app_obj in query.order_by(Application.name).all() if can_view_application(user, app_obj)]
 
 
+PLAIN_VERSION_RE = re.compile(r'v?\d+(?:[.\-+_][0-9A-Za-z]+)*')
+
+
 def reported_deployment_version(response_text):
     parsed = parse_deployment_json(response_text)
     if isinstance(parsed, dict):
@@ -3689,8 +4241,10 @@ def reported_deployment_version(response_text):
         return None
     if isinstance(parsed, (str, int, float)):
         return str(parsed).strip() or None
+    # Plain text counts only when it looks like a version ("1.2.0", "v2.3", "2024.05.1"), so an
+    # error page ("Not Found") or a stored request error ("Connection refused") is never one.
     text = (response_text or '').strip()
-    if text and len(text) <= 40 and '\n' not in text and '<' not in text:
+    if text and len(text) <= 40 and PLAIN_VERSION_RE.fullmatch(text):
         return text
     return None
 
@@ -3806,7 +4360,7 @@ def project_nest_states(projects, user):
     app_ids = [app_obj.id for app_obj in applications]
     latest = {}
     if app_ids:
-        for version in Version.query.filter(Version.application_id.in_(app_ids)).order_by(Version.change_date.desc(), Version.id.desc()).all():
+        for version in Version.query.filter(Version.application_id.in_(app_ids), Version.withdrawn_at.is_(None)).order_by(Version.change_date.desc(), Version.id.desc()).all():
             latest.setdefault(version.application_id, version.number)
     wanted = {project.id for project in projects}
     nests = {project_id: [] for project_id in wanted}
@@ -3999,7 +4553,7 @@ def application_timeline(app_obj, days=90, now=None, user=None):
     days = max(7, min(int(days or 90), 365))
     start = now - timedelta(days=days)
     releases = Version.query.filter(Version.application_id == app_obj.id, Version.change_date >= start).order_by(Version.change_date).all()
-    latest = latest_version_for_app(app_obj.id)
+    latest = latest_active_version(app_obj.id)
     lanes = []
     for item in application_deployment_states(app_obj, latest.number if latest else None, now):
         events = DeploymentVersionEvent.query.filter_by(deployment_id=item['id']).order_by(DeploymentVersionEvent.observed_at).all()
@@ -4217,7 +4771,7 @@ def build_overview_data(user, project_id=None, heatmap_start=None, heatmap_end=N
     state_rank = {'down': 4, 'behind': 3, 'unknown': 2, 'unchecked': 1, 'current': 0}
     for app_obj in applications:
         history = versions_by_app[app_obj.id]
-        latest = history[0].number if history else None
+        latest = next((version.number for version in history if not version.withdrawn_at), None)
         latest_tuple = safe_version_tuple(latest) if latest else None
         deployments = []
         for deployment in app_obj.deployments:
@@ -4506,6 +5060,296 @@ def increment_warnings(increment, app_obj=None, now=None):
     return []
 
 
+def deployment_release_relation(reported, latest_number, known, withdrawn=()):
+    """How a reported version compares with the release history: current, behind, ahead (newer than the
+    latest release and never released), unreleased (not in the history at all), withdrawn (a release that
+    was withdrawn) or None (nothing reported)."""
+    if not reported:
+        return None
+    key = normalize_release_number(reported)
+    if key in withdrawn:
+        return 'withdrawn'
+    if latest_number and key == normalize_release_number(latest_number):
+        return 'current'
+    reported_tuple, latest_tuple = safe_version_tuple(key), safe_version_tuple(normalize_release_number(latest_number))
+    if key not in known:
+        return 'ahead' if reported_tuple and latest_tuple and reported_tuple > latest_tuple else 'unreleased'
+    if reported_tuple and latest_tuple and reported_tuple > latest_tuple:
+        return 'current'     # a newer release that is not the latest by date: nothing to fix
+    return 'behind'
+
+
+def release_index(app_ids):
+    """application id -> (latest Version that is not withdrawn, set of normalized released numbers,
+    set of normalized withdrawn numbers). Applications whose every release was withdrawn are left out."""
+    index = {}
+    if not app_ids:
+        return index
+    rows = Version.query.filter(Version.application_id.in_(tuple(app_ids))).order_by(Version.change_date.desc(), Version.id.desc()).all()
+    known, withdrawn, latest = {}, {}, {}
+    for version in rows:
+        number = normalize_release_number(version.number)
+        known.setdefault(version.application_id, set()).add(number)
+        if version.withdrawn_at:
+            withdrawn.setdefault(version.application_id, set()).add(number)
+        else:
+            latest.setdefault(version.application_id, version)
+    for app_id, version in latest.items():
+        index[app_id] = (version, known[app_id], withdrawn.get(app_id, set()))
+    return index
+
+
+def latest_active_version(app_id):
+    """The newest release that was not withdrawn: what deployments are compared with."""
+    return Version.query.filter(Version.application_id == app_id, Version.withdrawn_at.is_(None)).order_by(
+        Version.change_date.desc(), Version.id.desc()).first()
+
+
+def release_step(latest_number, reported):
+    """How a version that was never released follows the latest release, in semantic versioning terms.
+
+    kind: next (the next patch, minor or major), jump (numbers are skipped), prerelease (a pre-release
+    or build of a version), older (lower than the latest release) or unknown (not a semantic version).
+    """
+    latest_key, reported_key = normalize_release_number(latest_number), normalize_release_number(reported)
+    try:
+        lmaj, lmin, lpat, lbuild, lpre = parse_version_number(latest_key)
+        rmaj, rmin, rpat, rbuild, rpre = parse_version_number(reported_key)
+    except (ValueError, TypeError):
+        return {'kind': 'unknown', 'part': None, 'expected': [],
+                'text': f'{reported} is not a semantic version, so Vermicelli cannot tell how it follows {latest_number}.'}
+    expected = [f'{lmaj}.{lmin}.{lpat + 1}', f'{lmaj}.{lmin + 1}.0', f'{lmaj + 1}.0.0']
+    if lpre:
+        expected.insert(0, f'{lmaj}.{lmin}.{lpat}')
+    latest_core, reported_core = (lmaj, lmin, lpat), (rmaj, rmin, rpat)
+    reported_tuple, latest_tuple = safe_version_tuple(reported_key), safe_version_tuple(latest_key)
+    base = {'expected': expected}
+    if reported_tuple and latest_tuple and reported_tuple < latest_tuple:
+        return dict(base, kind='older', part=None,
+                    text=f'{reported} is older than the latest release {latest_number} and was never released: '
+                         'usually a hotfix branch, a manual build or a rollback to an unrecorded build.')
+    if rpre:
+        return dict(base, kind='prerelease', part=None,
+                    text=f'{reported} is a pre-release of {rmaj}.{rmin}.{rpat}. Pre-releases usually run on test '
+                         'environments and are not recorded as releases.')
+    if reported_core == latest_core:
+        if lpre:
+            return dict(base, kind='next', part='release',
+                        text=f'{reported} is the final release of the pre-release {latest_number}: a normal next step.')
+        if rbuild is not None and rbuild == (lbuild or 0) + 1:
+            return dict(base, kind='next', part='build', text=f'{reported} is the next build of {latest_number}.')
+        return dict(base, kind='jump', part='build',
+                    text=f'{reported} skips build numbers after {latest_number}.')
+    parts = {expected[-3]: 'patch', expected[-2]: 'minor', expected[-1]: 'major'}
+    core_text = f'{rmaj}.{rmin}.{rpat}'
+    if core_text in parts and (rbuild is None or rbuild <= 1):
+        return dict(base, kind='next', part=parts[core_text],
+                    text=f'{reported} is the next {parts[core_text]} version after {latest_number}, as semantic versioning expects.')
+    return dict(base, kind='jump', part=None,
+                text=f'{reported} skips versions: after {latest_number} semantic versioning expects '
+                     f'{", ".join(expected[:-1])} or {expected[-1]}. Recording it leaves a gap in the history.')
+
+
+def _option(option_id, label, text, recommended=False, warning=None):
+    return {'id': option_id, 'label': label, 'text': text, 'recommended': recommended, 'warning': warning}
+
+
+# Vermicelli does not deploy, roll back or touch a registry. The labels say what happens here: a check,
+# a change of the release history, or hiding the item. The work to do outside is in the item's "detail".
+
+def unreleased_fix(step, ahead, environment_type):
+    """What most likely has to happen: record | accept | redeploy."""
+    if step['kind'] == 'next' and ahead:
+        return 'record'
+    if step['kind'] == 'prerelease' and environment_type != 'production':
+        return 'accept'
+    return 'redeploy'
+
+
+def unreleased_options(reported, latest_number, step, ahead, environment_type, window_label):
+    """What can be done about a deployment that runs a version that was never released."""
+    fix = unreleased_fix(step, ahead, environment_type)
+    options = []
+    if ahead and step['kind'] in ('next', 'jump', 'prerelease'):
+        warning = None
+        if step['kind'] == 'jump':
+            warning = step['text']
+        elif step['kind'] == 'prerelease':
+            warning = f'{reported} becomes the latest release, so every deployment is compared with a pre-release.'
+        options.append(_option('record', f'Record {reported} as a release',
+            'For a legitimate build that was released outside Vermicelli (a manual deploy, a CI job without the '
+            f'increment step). Adds {reported} to the release history as the latest release.',
+            fix == 'record', warning))
+    options.append(_option('check', 'Check now',
+        f'Asks the deployment for its version and health. The item closes if it no longer runs {reported}.',
+        fix == 'redeploy'))
+    options.append(_option('redeploy', f'Hide for {window_label} while I roll back',
+        f'You roll back to {latest_number} with your own deploy tool. The item returns if the deployment '
+        f'still reports {reported} after {window_label}.'))
+    options.append(_option('accept', 'Hide until the version changes',
+        f'For a test, pre-release or hotfix build that stays here on purpose. {reported} is not added to the release history.',
+        fix == 'accept', 'Production should run released versions.' if environment_type == 'production' else None))
+    return options
+
+
+def behind_options(reported, latest_number, window_label):
+    return [
+        _option('check', 'Check now',
+                f'Asks the deployment for its version and health. The item closes if it already runs {latest_number}.', True),
+        _option('deploy', f'Hide for {window_label} while I deploy',
+                f'You deploy {latest_number} with your own CI job. The item returns if the deployment still reports '
+                f'{reported} after {window_label}.'),
+        _option('hold', 'Hide until the next release',
+                f'For a deployment that stays on {reported} on purpose (a frozen region, a customer pin). '
+                f'The item returns when a release newer than {latest_number} comes out and this deployment is behind it.'),
+    ]
+
+
+def unverified_options(version_number, status, previous_number):
+    compared = f' Deployments are compared with {previous_number} again.' if previous_number else ''
+    return [
+        _option('check', 'Check all deployments now',
+                f'Asks every deployment for its version and health. The item closes if a healthy one runs {version_number}.', True),
+        _option('snooze', 'Hide for a while',
+                'For a slow or scheduled rollout (a release window, a manual approval). '
+                f'The item returns if no healthy deployment reports {version_number} by then.'),
+        _option('withdraw', f'Mark {version_number} as withdrawn',
+                f'For a release that will not ship. Changes the release history in Vermicelli only: tags, images and '
+                f'servers stay as they are. {version_number} is no longer expected anywhere and its number is never reused.' + compared),
+    ]
+
+
+ACK_KINDS = ('unreleased', 'behind', 'unverified')
+ACK_ACTIONS = {'unreleased': ('redeploy', 'accept'), 'behind': ('deploy', 'hold'), 'unverified': ('snooze',)}
+ACK_SNOOZE_CHOICES = (60, 240, 1440, 4320)
+
+
+def active_acknowledgements(app_ids, now):
+    """(application id, kind, deployment id, version) -> acknowledgement, for those still in force."""
+    if not app_ids:
+        return {}
+    rows = AttentionAcknowledgement.query.filter(AttentionAcknowledgement.application_id.in_(tuple(app_ids))).all()
+    active = {}
+    for row in rows:
+        if row.until is not None and naive_utc(row.until) <= now:
+            continue
+        active[(row.application_id, row.kind, row.deployment_id, row.version)] = row
+    return active
+
+
+def acknowledgement_key(item):
+    if item['type'] == 'unreleased':
+        return (item['application_id'], 'unreleased', item['deployment_id'], normalize_release_number(item['version']))
+    if item['type'] == 'behind':
+        return (item['application_id'], 'behind', item['deployment_id'], normalize_release_number(item['to']))
+    if item['type'] == 'unverified':
+        return (item['application_id'], 'unverified', None, normalize_release_number(item['version']))
+    return None
+
+
+ACK_ACTION_TEXT = {
+    'redeploy': 'Hidden during a rollback', 'accept': 'Hidden until the version changes', 'deploy': 'Hidden during a deploy',
+    'hold': 'Hidden until the next release', 'snooze': 'Hidden for a while',
+}
+
+
+def deployment_version_issues(app_obj, now, window_minutes=None, index=None, skip_behind=False):
+    """Deployments whose version does not match the release history, each with what can be done about it.
+
+    unreleased  reports a version that was never released in Vermicelli (ahead: newer than the latest)
+    withdrawn   still runs a release that was withdrawn
+    behind      still runs an older release after the rollout window has passed since the latest one
+    """
+    index = index if index is not None else release_index([app_obj.id])
+    if app_obj.id not in index:
+        return []
+    latest, known, withdrawn = index[app_obj.id]
+    window_minutes = window_minutes or rollout_window_minutes()
+    window = timedelta(minutes=window_minutes)
+    window_label = release_age_label(window_minutes / 60)
+    released_for = now - (naive_utc(latest.change_date) or now)
+    items = []
+    for deployment in sorted(app_obj.deployments, key=lambda d: (d.deployment_type or '', d.name.lower())):
+        if not deployment.last_checked_at:
+            continue
+        reported = reported_deployment_version(deployment.version_response)
+        relation = deployment_release_relation(reported, latest.number, known, withdrawn)
+        environment_type = normalize_deployment_type(deployment.deployment_type)
+        environment = deployment_type_label(environment_type)
+        base = {
+            'deployment_id': deployment.id, 'deployment': deployment.name, 'environment': environment,
+            'environment_type': environment_type,
+            'application_id': app_obj.id, 'application_name': app_obj.name,
+            'version': reported, 'latest': latest.number,
+            'checked': relative_time_label(deployment.last_checked_at, now),
+        }
+        if relation in ('ahead', 'unreleased'):
+            ahead = relation == 'ahead'
+            step = release_step(latest.number, reported)
+            options = unreleased_options(reported, latest.number, step, ahead, environment_type, window_label)
+            fix = unreleased_fix(step, ahead, environment_type)
+            advice = {
+                'record': f'If the build is legitimate, record {reported} as a release.',
+                'accept': 'If it is a test build, it can stay here without being released.',
+                'redeploy': f'Roll back to {latest.number} with your deploy tool, unless the build is here on purpose.',
+            }[fix]
+            items.append(dict(base, type='unreleased', severity='warning', ahead=ahead, step=step, options=options,
+                title=f'{deployment.name} runs {reported}, which was never released',
+                detail=step['text'] + ' ' + advice,
+                resolution=fix))
+        elif relation == 'withdrawn':
+            items.append(dict(base, type='unreleased', severity='warning', ahead=False, withdrawn=True,
+                step={'kind': 'withdrawn', 'part': None, 'expected': [], 'text': f'{reported} was withdrawn.'},
+                options=[
+                    _option('check', 'Check now',
+                            f'Asks the deployment for its version and health. The item closes if it no longer runs {reported}.', True),
+                    _option('redeploy', f'Hide for {window_label} while I roll back',
+                            f'You roll back to {latest.number} with your own deploy tool. The item returns if the deployment '
+                            f'still reports {reported} after {window_label}.'),
+                    _option('restore', f'Undo the withdrawal of {reported}',
+                            f'{reported} counts as a normal release again in the release history.'),
+                ],
+                title=f'{deployment.name} runs {reported}, which was withdrawn',
+                detail=f'{reported} was withdrawn, but this deployment still runs it. Roll back to {latest.number} with your deploy tool, or undo the withdrawal.',
+                resolution='redeploy'))
+        elif relation == 'behind' and not skip_behind and released_for >= window:
+            released = release_age_label(released_for.total_seconds() / 3600)
+            items.append(dict(base, type='behind', severity='warning', **{'from': reported, 'to': latest.number},
+                released=released, options=behind_options(reported, latest.number, window_label),
+                title=f'{deployment.name} still runs {reported}',
+                detail=f'{latest.number} was released {released} ago. Run your deploy job for it, unless this deployment stays on {reported} on purpose.',
+                resolution='deploy'))
+    return items
+
+
+def unverified_release_attention(app_obj, now):
+    """The latest release if no healthy deployment has reported it in time."""
+    if not any((d.base_url or '').strip() for d in app_obj.deployments):
+        return []
+    active = Version.query.filter(Version.application_id == app_obj.id, Version.withdrawn_at.is_(None)).order_by(
+        Version.change_date.desc(), Version.id.desc()).limit(2).all()
+    if not active or active[0].verified_at is not None:
+        return []
+    latest = active[0]
+    info = release_verifications(app_obj.id, [latest], now=now)[latest.id]
+    if info['status'] not in ('overdue', 'failing'):
+        return []
+    previous = active[1].number if len(active) > 1 else None
+    return [{
+        'type': 'unverified', 'severity': 'warning', 'status': info['status'],
+        'version': latest.number, 'previous': previous, 'age': release_age_label(info['age_hours']), 'seen_in': info['seen_in'],
+        'application_id': app_obj.id, 'application_name': app_obj.name,
+        'deployment_ids': [d.id for d in app_obj.deployments if (d.base_url or '').strip()],
+        'title': f'{latest.number} is not verified in any deployment',
+        'detail': release_status_message(latest.number, info) + (
+            ' Check the deployment\'s health.' if info['status'] == 'failing'
+            else ' Check whether the deploy job ran, give it more time, or mark the release as withdrawn if it will not ship.'),
+        'resolution': 'health' if info['status'] == 'failing' else 'deploy',
+        'options': unverified_options(latest.number, info['status'], previous),
+        'snooze_choices': [{'minutes': minutes, 'label': release_age_label(minutes / 60)} for minutes in ACK_SNOOZE_CHOICES],
+    }]
+
+
 def overview_attention(user, applications, writable, now):
     """Things a person who can change the application should fix. Only writable applications are listed."""
     items = []
@@ -4543,11 +5387,30 @@ def overview_attention(user, applications, writable, now):
                         'title': f'Key "{increment.name}" unused for {warning["days"]} days',
                         'detail': warning['text'],
                     })
-    # Environments behind the latest release are shown in the Pipeline card, not here.
-    order = {'health': 0, 'behind': 1, 'owner': 2, 'key': 3}
-    items.sort(key=lambda item: (order[item['type']], item['application_name'].lower()))
-    counts = {kind: sum(1 for item in items if item['type'] == kind) for kind in order}
-    return {'items': items, 'counts': counts, 'writable_count': len(writable)}
+        unverified = unverified_release_attention(app_obj, now)
+        items.extend(unverified)
+        # While the latest release has reached no deployment, one item for it says enough.
+        items.extend(deployment_version_issues(app_obj, now, skip_behind=bool(unverified)))
+    # Items someone already decided about are set aside until the time or the version changes.
+    active = active_acknowledgements([app_obj.id for app_obj in applications if app_obj.id in writable], now)
+    shown, hidden = [], []
+    for item in items:
+        key = acknowledgement_key(item)
+        ack = active.get(key) if key else None
+        if ack is None:
+            shown.append(item)
+            continue
+        hidden.append(dict(item, acknowledgement={
+            'id': ack.id, 'action': ack.action, 'action_label': ACK_ACTION_TEXT.get(ack.action, ack.action),
+            'by': ack.created_by, 'note': ack.note or '',
+            'remaining': release_age_label(max(0.0, (naive_utc(ack.until) - now).total_seconds()) / 3600) if ack.until else None,
+            'until_change': ack.until is None,
+        }))
+    order = {'health': 0, 'unverified': 1, 'unreleased': 2, 'behind': 3, 'owner': 4, 'key': 5}
+    shown.sort(key=lambda item: (order[item['type']], item['application_name'].lower()))
+    hidden.sort(key=lambda item: (order[item['type']], item['application_name'].lower()))
+    counts = {kind: sum(1 for item in shown if item['type'] == kind) for kind in order}
+    return {'items': shown, 'hidden': hidden, 'counts': counts, 'writable_count': len(writable)}
 
 
 PROMOTION_STAGES = ('development', 'testing', 'staging', 'production')
@@ -4892,6 +5755,18 @@ def notify_health_failure(deployment):
         'deployment_type': normalize_deployment_type(deployment.deployment_type),
         'url': deployment.base_url,
         'health_status': deployment.health_status,
+    })
+
+
+def notify_health_recovery(deployment):
+    app_obj = deployment.application
+    message = f'{app_obj.name}: deployment "{deployment.name}" ({deployment_type_label(deployment.deployment_type)}) is healthy again'
+    return dispatch_webhooks(app_obj, 'health', message, {
+        'deployment': deployment.name,
+        'deployment_type': normalize_deployment_type(deployment.deployment_type),
+        'url': deployment.base_url,
+        'health_status': deployment.health_status,
+        'recovered': True,
     })
 
 

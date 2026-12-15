@@ -1,4 +1,4 @@
-{% macro interval_label(minutes) %}{% if minutes == 0 %}Off — only when someone clicks Check{% elif minutes < 60 %}Every {{ minutes }} minutes{% elif minutes == 60 %}Every hour{% elif minutes == 1440 %}Once a day{% else %}Every {{ minutes // 60 }} hours{% endif %}{% endmacro %}
+{% macro interval_label(minutes) %}{% if minutes == 0 %}Off — only when someone clicks Check{% elif minutes == 1 %}Every minute{% elif minutes < 60 %}Every {{ minutes }} minutes{% elif minutes == 60 %}Every hour{% elif minutes == 1440 %}Once a day{% else %}Every {{ minutes // 60 }} hours{% endif %}{% endmacro %}
 <!-- application_details.html -->
 {% macro access_remove_icon() -%}
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="circle-x" class="h-3.5 w-3.5" aria-hidden="true"><path d="M1.6 8 A6.4 6.4 0 1 0 14.4 8 A6.4 6.4 0 1 0 1.6 8 Z"/><path d="M5.79 5.79 L10.20 10.20 M10.20 5.79 L5.79 10.20"/></svg>
@@ -123,6 +123,25 @@
             {% endif %}
         </div>
     </div>
+
+    {% if warmup %}
+    {# The first 10 minutes of a new application: the checks have not had time to come back yet. #}
+    <div class="vm-warmup" id="appWarmup" role="status" data-seconds-left="{{ warmup.seconds_left }}" data-total="{{ warmup.total_seconds }}">
+        <span class="vm-warmup-dots" aria-hidden="true"><i class="env-development"></i><i class="env-testing"></i><i class="env-staging"></i><i class="env-production"></i></span>
+        <div class="vm-warmup-text">
+            <p class="vm-warmup-title">Collecting the first data</p>
+            <p class="vm-warmup-sub">
+            {% if warmup.deployments %}
+                Vermicelli is checking {{ warmup.deployments }} deployment{{ '' if warmup.deployments == 1 else 's' }}{% if warmup.check_interval %} every {{ warmup.check_interval }} min{% endif %}. Versions, uptime and charts fill in as the checks come back, so empty cards are expected for now.
+            {% else %}
+                Releases appear here as soon as your CI records them. Add a deployment with a URL to see which version runs where and its uptime.
+            {% endif %}
+            </p>
+        </div>
+        <span class="vm-warmup-left" id="appWarmupLeft"></span>
+        <span class="vm-warmup-bar" aria-hidden="true"><i id="appWarmupBar"></i></span>
+    </div>
+    {% endif %}
 
     <div class="vm-tabs vm-app-tabs" role="tablist" aria-label="Application sections">
         <button type="button" role="tab" class="vm-tab app-details-tab active" data-app-details-tab="overview" aria-selected="true" onclick="showApplicationDetailsView('overview'); return false;">
@@ -313,6 +332,11 @@
                     <div class="vm-latest-main">
                         <p class="vm-latest-version" id="appLatestVersion" data-i18n-skip>{{ latest_version.number if latest_version else '—' }}</p>
                         <div class="vm-latest-chips">
+                            {% if latest_verification %}
+                                <span class="vm-verify is-{{ latest_verification.status }}" title="{{ latest_verification.message }}" data-vm-latest-verify>
+                                    <i aria-hidden="true"></i>{% if latest_verification.status == 'verified' %}Verified in {{ latest_verification.verified_in }}{% elif latest_verification.status == 'overdue' %}Not deployed after {{ latest_verification.age_label }}{% else %}{{ latest_verification.label }}{% endif %}
+                                </span>
+                            {% endif %}
                             <span class="details-chip">{{ latest_version_type_short_label }}</span>
                             {% if latest_uses_prerelease %}
                                 <span class="details-chip">Pre-release label {{ latest_prerelease_identifier or 'not set' }}</span>
@@ -526,6 +550,7 @@
                             <h2 class="vm-card-title" id="appDeploymentsTitle">Deployments</h2>
                             <p class="vm-card-sub">Where this application runs. Vermicelli checks the version and health endpoints of each one.</p>
                         </div>
+                        <span class="vm-live" data-vm-live hidden></span>
                     </div>
 
                     <div class="vm-rollout vm-rollout-wide" data-vm-rollout aria-live="polite"></div>
@@ -705,7 +730,7 @@ $ curl https://staging.example.com/health
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="x" class="w-6 h-6" aria-hidden="true"><path d="M3.84 3.84 L12.16 12.16 M12.16 3.84 L3.84 12.16"/></svg>
         </button>
     </div>
-    <div id="deploymentResultContent" class="application-details-modal-body p-6 space-y-4 text-gray-700"></div>
+    <div id="deploymentResultContent" class="application-details-modal-body vm-check-result"></div>
 </div>
 </div>
 

@@ -313,7 +313,7 @@
                 const applications = project.applications || [];
                 $('#modalProjectApplicationsCount').text(`${applications.length} linked`);
                 if (!applications.length) {
-                    $('#modalProjectApplications').html('<div class="rounded-md border border-dashed border-gray-200 bg-white px-3 py-4 text-sm text-gray-500">No applications associated.</div>');
+                    $('#modalProjectApplications').html(VM.emptyHtml('', 'No applications in this project yet.', { inline: true }));
                     return;
                 }
                 $('#modalProjectApplications').html(applications.map(function(app) {
@@ -588,6 +588,14 @@
                             <span><i style="background:var(--line-control)"></i>Unknown / not checked</span>
                         </div>
                     </div>`;
+                if (!projectsData.length) {
+                    const searching = ($('#searchForm input[name="search"]').val() || '').trim();
+                    $('#projectListContainer').html(searching
+                        ? VM.emptyHtml('No projects match “' + searching + '”', 'Search looks at project names and descriptions. Clear the search to see every project.', { art: 'bowl' })
+                        : VM.emptyHtml('No projects yet', 'Projects group applications. Create one with New project, or ask an admin to add you to one.', { art: 'plate' }));
+                    syncProjectBulkBar();
+                    return;
+                }
                 $('#projectListContainer').html(sortBar + renderProjectsMatrix() + legend);
                 fitMatrix();
                 const appHeader = document.querySelector('.vm-app-header');
@@ -625,7 +633,7 @@
                     const ia = ENV_ORDER.indexOf(a), ib = ENV_ORDER.indexOf(b);
                     return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || String(a).localeCompare(String(b));
                 });
-                const head = `<tr><th scope="col">Application</th><th scope="col">Latest</th>${types.map(function(type) { return `<th scope="col" class="vm-matrix-env">${escapeHtml(labels[type])}</th>`; }).join('')}<th scope="col" class="vm-matrix-actions"><span class="sr-only">Actions</span></th></tr>`;
+                const head = `<tr><th scope="col">Application</th><th scope="col">Latest</th>${types.map(function(type) { return `<th scope="col" class="vm-matrix-env ${VM.envClass(type)}">${escapeHtml(labels[type])}</th>`; }).join('')}<th scope="col" class="vm-matrix-actions"><span class="sr-only">Actions</span></th></tr>`;
                 const cols = types.length + 3;
                 const body = projectsData.map(function(proj) {
                     const apps = proj.applications || [];
@@ -642,7 +650,7 @@
                             </div>
                         </div>
                     </th></tr>`;
-                    if (!apps.length) return projRow + `<tr class="vm-matrix-app"><td colspan="${cols}" class="vm-proj-muted vm-matrix-emptyproj">No applications in this project yet.</td></tr>`;
+                    if (!apps.length) return projRow + `<tr class="vm-matrix-app"><td colspan="${cols}" class="vm-matrix-emptyproj">${VM.emptyHtml('', 'No applications in this project yet. Add one from Applications and choose this project.', { inline: true })}</td></tr>`;
                     return projRow + apps.map(function(app) {
                         const cells = types.map(function(type) {
                             const deps = (app.deployments || []).filter(function(dep) { return dep.type === type; });

@@ -13,6 +13,9 @@ from core import (
     get_system_setting,
     CHECK_INTERVAL_CHOICES,
     SETTING_CHECK_INTERVAL,
+    SETTING_ROLLOUT_WINDOW,
+    ROLLOUT_WINDOW_CHOICES,
+    rollout_window_minutes,
     SETTING_CHECKS_LAST_RUN,
     deployment_check_interval,
     run_scheduled_checks,
@@ -316,6 +319,15 @@ def system_settings_api():
                 return json_error('Pick one of the check intervals.', 400)
             set_system_setting(SETTING_CHECK_INTERVAL, str(interval))
             log_change('updated', 'system_settings', None, 'Deployment checks', f'Scheduled checks every {interval} minutes.' if interval else 'Scheduled checks turned off.', current)
+        if 'rollout_window' in payload:
+            try:
+                window = int(payload.get('rollout_window'))
+            except (TypeError, ValueError):
+                window = -1
+            if window not in ROLLOUT_WINDOW_CHOICES:
+                return json_error('Pick one of the rollout alert times.', 400)
+            set_system_setting(SETTING_ROLLOUT_WINDOW, str(window))
+            log_change('updated', 'system_settings', None, 'Rollout alerts', f'Releases and deployments need attention {window} minutes after a release.', current)
         if 'git_providers' in payload:
             providers = normalize_git_providers(payload.get('git_providers'))
             if providers is None:
@@ -339,6 +351,8 @@ def system_settings_api():
         'effective_base_url': public_base_url(),
         'check_interval': deployment_check_interval(),
         'check_interval_choices': list(CHECK_INTERVAL_CHOICES),
+        'rollout_window': rollout_window_minutes(),
+        'rollout_window_choices': list(ROLLOUT_WINDOW_CHOICES),
         'checks_last_run': format_datetime_for_user(datetime.fromisoformat(last_run), current) if last_run else None,
         'git_providers': enabled_git_providers(),
         'git_provider_choices': [{'code': code, 'label': label} for code, label in GIT_PROVIDERS.items()],

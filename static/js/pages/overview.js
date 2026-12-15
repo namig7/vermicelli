@@ -157,14 +157,15 @@
 
     function latestByEnv(counts) {
         var box = el('div', { class: 'vm-kpi-envs' });
-        ENV_ORDER.forEach(function (env) {
+        // Production first, as in the uptime rings next to it.
+        ENV_ORDER.slice().reverse().forEach(function (env) {
             var c = counts[env[0]];
             if (!c) return;
             var total = c.current + c.behind;
-            var fill = el('i');
+            var fill = el('i', { class: c.current ? null : 'is-zero' });
             fill.style.width = (c.current ? Math.max(6, Math.round(c.current / total * 100)) : 0) + '%';
-            box.appendChild(el('div', { class: 'vm-kpi-env is-' + env[0] + (c.behind ? '' : ' is-clear'), title: c.current + ' of ' + total + ' on the latest version, ' + c.behind + ' behind' }, [
-                el('span', { text: env[1] }),
+            box.appendChild(el('div', { class: 'vm-kpi-env env-' + env[0] + (c.behind ? '' : ' is-clear'), title: c.current + ' of ' + total + ' on the latest version, ' + c.behind + ' behind' }, [
+                el('span', { class: 'vm-env env-' + env[0], text: env[1] }),
                 el('span', { class: 'vm-kpi-track' }, [fill]),
                 el('span', { text: c.current + '/' + total })
             ]));
@@ -404,42 +405,6 @@
         try { return localStorage.getItem(DRIFT_KEY) === 'all' ? 'all' : 'drifting'; } catch (error) { return 'drifting'; }
     }
 
-    var DRIFT_ENV_KEY = 'vermicelli:overview-drift-env';
-    var DRIFT_RANK = { down: 4, behind: 3, unknown: 2, unchecked: 1, current: 0 };
-    function driftEnv() {
-        try { return localStorage.getItem(DRIFT_ENV_KEY) || ''; } catch (error) { return ''; }
-    }
-
-    // Keep only the chosen environment type in each row and recount it.
-    function rowsForEnv(rows, env) {
-        if (!env) return rows;
-        return rows.map(function (row) {
-            var deps = row.deployments.filter(function (dep) { return dep.type === env; });
-            if (!deps.length) return null;
-            var worst = deps.reduce(function (acc, dep) { return DRIFT_RANK[dep.state] > DRIFT_RANK[acc] ? dep.state : acc; }, 'current');
-            return Object.assign({}, row, { deployments: deps, worst: worst, total: deps.length,
-                current: deps.filter(function (dep) { return dep.state === 'current'; }).length });
-        }).filter(Boolean);
-    }
-
-    function syncDriftEnv(data) {
-        var select = document.getElementById('driftEnv');
-        if (!select) return '';
-        var types = [];
-        var labels = {};
-        data.rows.forEach(function (row) {
-            row.deployments.forEach(function (dep) { if (!labels[dep.type]) { labels[dep.type] = dep.type_label; types.push(dep.type); } });
-        });
-        var env = driftEnv();
-        if (env && !labels[env]) env = '';
-        select.textContent = '';
-        select.appendChild(el('option', { value: '', text: 'All environments' }));
-        types.forEach(function (type) { select.appendChild(el('option', { value: type, text: labels[type] })); });
-        select.value = env;
-        select.hidden = types.length < 2;
-        return env;
-    }
-
     function shipsButton(row, dep) {
         if (dep.state !== 'behind' || !dep.version || !row) return null;
         return el('button', Object.assign({ type: 'button', class: 'vm-dep-ships', title: 'Releases between ' + dep.version + ' and ' + (row.latest || 'latest'), text: 'What ships' },
@@ -472,7 +437,8 @@
         var middleFork = groups.some(function (g, i) { return i < n - 1 && g.items.length > 1; });
         var rowH = middleFork ? 56 : 40;
         var most = Math.max.apply(null, groups.map(function (g) { return g.items.length; }));
-        var top = 26;
+        // Columns are not labelled in every row: the knot's colour is the environment (see the legend).
+        var top = 8;
         var height = top + most * rowH + (n > 1 && groups[n - 1].items.length === most && !middleFork ? 0 : 14);
         var mid = top + (most * rowH) / 2;
         function colX(i) { return n === 1 ? 10 : 8 + i * (62 / (n - 1)); }
@@ -505,7 +471,6 @@
             paths.push({ d: d, state: state });
         }
         groups.forEach(function (g, i) {
-            box.appendChild(el('span', { class: 'vm-flow-head', style: 'left:' + colX(i) + '%', text: g.label }));
             if (i === 0) return;
             var prev = groups[i - 1];
             prev.items.forEach(function (from, j) {
@@ -527,7 +492,7 @@
             g.items.forEach(function (dep, j) {
                 var y = stopY(g, j);
                 if (dep.missing) {
-                    var gap = el('div', { class: 'vm-flow-stop is-none' + (i === n - 1 ? ' is-end' : ''), title: dep.type_label + ' · not deployed' }, [
+                    var gap = el('div', { class: 'vm-flow-stop is-none ' + envClass(g.type) + (i === n - 1 ? ' is-end' : ''), title: dep.type_label + ' · not deployed' }, [
                         el('span', { class: 'vm-flow-version', text: '—' }),
                         el('i', { class: 'vm-flow-knot', 'aria-hidden': 'true' }),
                         el('span', { class: 'sr-only', text: dep.type_label + ' (not deployed)' })
@@ -540,7 +505,7 @@
                 var showName = g.items.length > 1 || (dep.name && dep.name.toLowerCase() !== dep.type_label.toLowerCase());
                 var title = (dep.name || dep.type_label) + ' · ' + STATE_TEXT[dep.state] + (dep.version ? ' · reports ' + dep.version : '') +
                     (dep.behind_by ? ' · ' + dep.behind_by + (dep.behind_by === 1 ? ' release behind' : ' releases behind') : '') + ' · ' + dep.checked;
-                var stop = el('div', { class: 'vm-flow-stop is-' + dep.state + (i === n - 1 && n > 1 ? ' is-end' : ''), title: title }, [
+                var stop = el('div', { class: 'vm-flow-stop is-' + dep.state + ' ' + envClass(g.type) + (i === n - 1 && n > 1 ? ' is-end' : ''), title: title }, [
                     el('span', { class: 'vm-flow-version', text: dep.version || (dep.state === 'down' ? 'down' : '—') }),
                     el('i', { class: 'vm-flow-knot', 'aria-hidden': 'true' }),
                     showName ? el('span', { class: 'vm-flow-name', text: dep.name || dep.type_label }) : null,
@@ -580,20 +545,23 @@
             container.appendChild(empty('No deployments to compare', 'Add a deployment URL on an application to see which version each environment runs.'));
             return;
         }
-        var envRows = rowsForEnv(data.rows, syncDriftEnv(data));
-        var rows = mode === 'all' ? envRows : envRows.filter(function (row) { return row.worst === 'down' || row.worst === 'behind'; });
+        var rows = mode === 'all' ? data.rows : data.rows.filter(function (row) { return row.worst === 'down' || row.worst === 'behind'; });
         if (!rows.length) {
             container.appendChild(empty('No drift', 'Every checked deployment runs the latest release.', 'none'));
             return;
         }
         container.appendChild(fitScroll(el('div', { class: 'vm-ov-scroll vm-pipe-scroll', tabindex: '0', 'aria-label': 'Pipeline' }, [driftList(rows)])));
-        setViewAll('drift', rows.length, 6, function () { return driftList(rows); });
+        setViewAll('drift', rows.length, 6, function () { return el('div', { class: 'vm-pipe-modal' }, [driftLegend(), driftList(rows)]); });
         container.appendChild(el('div', { class: 'vm-ov-foot' }, [driftLegend()]));
     }
 
+    // Pipeline shows Stage -> Prod for every row. It does not follow the pair picked in the Time to
+    // production card: that choice belongs to that card only.
+    var PIPE_PAIR = 'staging>production';
     function promotionByApp() {
         var map = {};
-        ((leadData() || {}).rows || []).forEach(function (row) { map[row.application_id] = row; });
+        var data = promotionPairs[PIPE_PAIR] || promotionData || {};
+        (data.rows || []).forEach(function (row) { map[row.application_id] = row; });
         return map;
     }
 
@@ -616,27 +584,27 @@
         if (key === 'staging>production') return promotionData;
         return { rows: [] };
     }
-    function leadPairSelect() {
-        var select = document.getElementById('leadPair');
-        if (!select) return;
-        var current = leadPair();
-        select.textContent = '';
-        STAGE_ORDER.forEach(function (source, i) {
-            STAGE_ORDER.slice(i + 1).forEach(function (target) {
-                var key = source + '>' + target;
-                var count = promotionPairs[key] ? promotionPairs[key].rows.length : (key === 'staging>production' && promotionData ? promotionData.rows.length : 0);
-                var option = el('option', { value: key, text: count ? pairLabel(key) : pairLabel(key) + ' · no data yet' });
-                if (!count && key !== current) option.disabled = true;
-                if (key === current) option.selected = true;
-                select.appendChild(option);
+    // The pair is picked on a discrete range slider (VM.rangeSlider): Dev · Test · Stage · Prod,
+    // with the two thumbs on the source and target environments.
+    var leadSlider = null;
+    function leadPairSlider() {
+        var host = document.getElementById('leadPair');
+        if (!host || !window.VM || !VM.rangeSlider) return;
+        var parts = leadPair().split('>');
+        // The card can be rendered again (page switches); build the slider for each new host.
+        if (!leadSlider || host._vmRangeSlider !== leadSlider) {
+            leadSlider = VM.rangeSlider(host, {
+                stops: STAGE_ORDER.map(function (stage) { return { value: stage, label: STAGE_SHORT[stage], title: STAGE_LABEL[stage] }; }),
+                from: parts[0], to: parts[1], label: 'Environments', fromLabel: 'From environment', toLabel: 'To environment',
+                onChange: function (from, to) {
+                    try { localStorage.setItem(LEAD_PAIR_KEY, from + '>' + to); } catch (error) { /* private mode */ }
+                    renderLead({ keepHeight: true });
+                }
             });
-        });
-        select.hidden = false;
-        select.onchange = function () {
-            try { localStorage.setItem(LEAD_PAIR_KEY, select.value); } catch (error) { /* private mode */ }
-            renderLead();
-            if (driftData) renderDrift();
-        };
+            host.hidden = false;
+        } else {
+            leadSlider.set(parts[0], parts[1]);
+        }
     }
 
     // Median time across applications for the chosen pair, with the fastest and slowest named.
@@ -657,11 +625,14 @@
 
     // Time to production card: median, fastest and slowest, the dot strip, and every application
     // with its time in "View all".
-    function renderLead() {
+    // keepHeight (a new pair on the slider): the card keeps at least its current height, so
+    // switching between a long list and an empty one does not make the page jump.
+    function renderLead(options) {
         var container = document.getElementById('overviewLead');
         if (!container) return;
+        container.style.minHeight = options && options.keepHeight ? container.offsetHeight + 'px' : '';
         container.textContent = '';
-        leadPairSelect();
+        leadPairSlider();
         var data = leadData();
         var rows = (data && data.rows) || [];
         setViewAll('promotion', rows.length, 0, rows.length ? function () { return leadList(rows); } : null);
@@ -691,20 +662,35 @@
         return el('span', { class: 'vm-pipe-note', text: 'Time = average of the last 10 versions from their first check on the first environment to their first check on the second.' });
     }
 
+    function envClass(type) { return 'env-' + (STAGE_LABEL[type] ? type : 'other'); }
+
+    // Two lines: which colour is which environment, then what the shape of a circle says.
+    // The samples are the same circles as in the diagram (.vm-flow-knot), not legend squares.
     function driftLegend() {
-        return el('div', { class: 'vm-legend', 'aria-hidden': 'true' }, [
-            el('span', {}, [el('i', { class: 'vm-flow-swatch is-current' }), 'Current']),
-            el('span', {}, [el('i', { class: 'vm-flow-swatch is-behind' }), 'Behind latest']),
-            el('span', {}, [el('b', { class: 'vm-flow-behind-key', text: '−3' }), 'Releases behind']),
-            el('span', {}, [el('i', { class: 'vm-flow-swatch is-down' }), 'Down']),
-            el('span', {}, [el('i', { class: 'vm-flow-swatch is-unknown' }), 'Unknown / not checked']),
-            el('span', {}, [el('i', { class: 'vm-flow-swatch is-none' }), 'Not deployed'])
+        function knot(state, type) {
+            return el('span', { class: 'vm-flow-stop vm-flow-key is-' + state + ' ' + envClass(type || 'other') }, [el('i', { class: 'vm-flow-knot' })]);
+        }
+        function item(nodes, title) { return el('span', { class: 'vm-flow-legend-item', title: title || null }, nodes); }
+        return el('div', { class: 'vm-flow-legend', role: 'note', 'aria-label': 'Legend' }, [
+            el('span', { class: 'vm-flow-legend-label', text: 'Environment' }),
+            el('div', { class: 'vm-flow-legend-items' }, STAGE_ORDER.map(function (type) {
+                return item([knot('current', type), STAGE_LABEL[type]]);
+            })),
+            el('span', { class: 'vm-flow-legend-label', text: 'State' }),
+            el('div', { class: 'vm-flow-legend-items' }, [
+                item([knot('current'), 'Runs the latest release']),
+                item([knot('behind'), 'Behind'], 'Runs an older release; the line into it is dashed'),
+                item([el('b', { class: 'vm-flow-behind-key', text: '−3' }), 'Releases behind (click it to see them)']),
+                item([knot('down'), 'Down']),
+                item([knot('unknown'), 'No version reported yet']),
+                item([knot('none'), 'Not deployed'])
+            ])
         ]);
     }
 
     function driftList(rows) {
         var promo = promotionByApp();
-        var pair = pairLabel(leadPair());
+        var pair = pairLabel(PIPE_PAIR);
         var list = el('ul', { class: 'vm-drift vm-pipe' });
         rows.forEach(function (row) {
             var chips = pipeStrand(row);
@@ -787,10 +773,20 @@
     var ATTENTION_GROUPS = [
         { key: 'down', title: 'Down', types: ['health'], tone: 'is-danger',
           help: 'Deployments whose last health check failed.' },
+        { key: 'releases', title: 'Releases', types: ['unverified', 'unreleased', 'behind'], tone: '',
+          help: 'Versions that do not match what was released: a release no healthy deployment reports, a deployment running a version that was never released, or one still on an older release after the rollout window (System settings).' },
         { key: 'house', title: 'Housekeeping', types: ['owner', 'key'], tone: 'is-muted',
           help: 'Release keys that need tidying up. The application keeps working, but a key without an active owner can no longer release, and a key unused for more than 90 days is probably safe to turn off.' }
     ];
     var ATTENTION_CARD = 6;
+
+    // How a never-released version follows the latest release, in semantic versioning terms.
+    var STEP_TAG = {
+        next: function (step) { return 'next ' + (step.part || 'version'); },
+        jump: function () { return 'skips versions'; },
+        prerelease: function () { return 'pre-release'; },
+        older: function () { return 'older build'; }
+    };
 
     function attentionText(item) {
         if (item.type === 'health') {
@@ -800,8 +796,21 @@
             return [el('b', { text: item.environment || '' }), item.deployment && item.environment && item.deployment.toLowerCase() !== item.environment.toLowerCase() ? ' (' + item.deployment + ')' : '', ' failing · ' + (item.checked ? 'checked ' + item.checked : 'never checked')]
                 .concat(people.length ? [el('span', { class: 'vm-attn-people' }, people)] : []);
         }
+        if (item.type === 'unverified') {
+            var where = item.status === 'failing'
+                ? ' deployed to ' + (item.seen_in || []).join(', ') + ' but failing checks'
+                : ' not seen in any deployment for ' + item.age;
+            return [el('span', { class: 'vm-version', text: item.version || '?' }), where];
+        }
         if (item.type === 'behind') {
-            return [el('b', { text: item.environment || '' }), ' runs ', el('span', { class: 'vm-version', text: item.from || '?' }), ' → ', el('span', { class: 'vm-version', text: item.to || '?' })];
+            return [el('b', { text: item.deployment || item.environment || '' }), ' still runs ', el('span', { class: 'vm-version', text: item.from || '?' }),
+                ' · ', el('span', { class: 'vm-version', text: item.to || '?' }), ' released ' + (item.released || '') + ' ago'];
+        }
+        if (item.type === 'unreleased') {
+            var how = item.withdrawn ? ' · withdrawn release' : item.ahead ? ' · never released, newer than ' : ' · not in the release history';
+            var kind = item.step && STEP_TAG[item.step.kind] ? el('span', { class: 'vm-attn-tag is-' + item.step.kind, text: STEP_TAG[item.step.kind](item.step), title: item.step.text }) : null;
+            return [el('b', { text: item.deployment || '' }), ' runs ', el('span', { class: 'vm-version', text: item.version || '?' }),
+                how, item.ahead && !item.withdrawn ? el('span', { class: 'vm-version', text: item.latest || '?' }) : null, kind];
         }
         if (item.type === 'owner') {
             var reason = item.reason === 'disabled' ? item.owner + ' is disabled' : (item.reason === 'no_access' ? item.owner + ' lost access' : 'owner removed');
@@ -823,35 +832,64 @@
     }
 
     function attentionAction(item) {
+        if (item.options && item.options.length && window.VM && VM.resolveAttention) {
+            var resolve = el('button', { type: 'button', class: 'vm-btn vm-btn-secondary vm-btn-sm vm-attn-act', text: 'Options',
+                title: 'Check it now, change the release history or hide it' });
+            resolve.addEventListener('click', function () { VM.resolveAttention(item, function () { load(); }); });
+            return resolve;
+        }
         if (item.type === 'health' && item.deployment_id) {
             var check = el('button', { type: 'button', class: 'vm-btn vm-btn-secondary vm-btn-sm vm-attn-act', text: 'Check now' });
             check.addEventListener('click', function () { checkNow(check, item.deployment_id); });
             return check;
-        }
-        if (item.type === 'behind' && item.from && item.to && window.VM && VM.shipsAttrs) {
-            return el('button', Object.assign({ type: 'button', class: 'vm-btn vm-btn-secondary vm-btn-sm vm-attn-act', text: 'What ships' },
-                VM.shipsAttrs(item.application_id, item.application_name, item.from, item.to)));
         }
         var open = el('button', { type: 'button', class: 'vm-btn vm-btn-ghost vm-btn-sm vm-attn-act', 'data-open-app': String(item.application_id), text: 'Open' });
         open.addEventListener('click', function () { openApp(item.application_id); });
         return open;
     }
 
-    function attentionGroups(items) {
+    function ackLine(item) {
+        var ack = item.acknowledgement;
+        var when = ack.until_change ? '' : ' · returns in ' + ack.remaining;
+        return el('span', { class: 'vm-attn-ack' }, [el('b', { text: ack.action_label }), ' by ' + (ack.by || 'someone') + when + (ack.note ? ' · “' + ack.note + '”' : '')]);
+    }
+
+    function undoButton(item) {
+        var undo = el('button', { type: 'button', class: 'vm-btn vm-btn-ghost vm-btn-sm vm-attn-act', text: 'Show again' });
+        undo.addEventListener('click', function () {
+            undo.disabled = true;
+            VM.undoAcknowledgement(item.acknowledgement.id).then(load).catch(function () { undo.disabled = false; });
+        });
+        return undo;
+    }
+
+    // Items someone hid (rolling back, deploying, kept on purpose): folded under the list.
+    function hiddenBlock(hidden) {
+        if (!hidden || !hidden.length) return null;
+        var details = el('details', { class: 'vm-attn-hidden' }, [
+            el('summary', { text: hidden.length + (hidden.length === 1 ? ' hidden item' : ' hidden items') })
+        ]);
+        details.appendChild(attentionGroups(hidden, true));
+        return details;
+    }
+
+    function attentionGroups(items, quiet) {
         var box = el('div');
         ATTENTION_GROUPS.forEach(function (group) {
             var rows = items.filter(function (item) { return group.types.indexOf(item.type) !== -1; });
             if (!rows.length) return;
             box.appendChild(el('section', { class: 'vm-attn-group ' + group.tone, 'data-ov-group': group.key }, [
                 el('h3', { class: 'vm-attn-group-head' }, [el('i', { 'aria-hidden': 'true' }), group.title, el('span', { text: String(rows.length) })]),
-                group.help ? el('p', { class: 'vm-attn-help', text: group.help }) : null,
+                group.help && !quiet ? el('p', { class: 'vm-attn-help', text: group.help }) : null,
                 el('ul', { class: 'vm-attn-list' }, rows.map(function (item) {
                     return el('li', { class: 'vm-attn-row', 'data-ov-row': '1' }, [
                         el('div', { class: 'vm-attn-main' }, [
                             appButton('vm-release-app', item.application_id, item.application_name),
-                            el('span', { class: 'vm-attn-text' }, attentionText(item))
+                            el('span', { class: 'vm-attn-text' }, attentionText(item)),
+                            item.resolution && item.detail ? el('span', { class: 'vm-attn-fix', text: item.detail }) : null,
+                            item.acknowledgement ? ackLine(item) : null
                         ]),
-                        attentionAction(item)
+                        item.acknowledgement ? undoButton(item) : attentionAction(item)
                     ]);
                 }))
             ]));
@@ -862,13 +900,15 @@
     function renderAttention(data) {
         var container = document.getElementById('overviewAttention');
         container.textContent = '';
-        setViewAll('attention', data.items.length, ATTENTION_CARD, function () { return attentionGroups(data.items); });
+        setViewAll('attention', data.items.length, ATTENTION_CARD, function () { return el('div', null, [attentionGroups(data.items), hiddenBlock(data.hidden)]); });
         if (!data.writable_count) {
             container.appendChild(empty('Nothing you can change', 'Problems are listed for applications where you have write access.', 'bowl'));
             return;
         }
         if (!data.items.length) {
-            container.appendChild(empty('All clear', 'No failing checks, lagging environments, stale keys or orphaned increments.', 'none'));
+            container.appendChild(empty('All clear', 'No failing checks, version mismatches, stale keys or orphaned increments.', 'none'));
+            var setAside = hiddenBlock(data.hidden);
+            if (setAside) container.appendChild(setAside);
             return;
         }
         var chips = el('div', { class: 'vm-attn-chips' });
@@ -877,7 +917,7 @@
             if (count) chips.appendChild(el('span', { class: 'vm-attn-chip ' + group.tone, title: group.help || null }, [el('i', { 'aria-hidden': 'true' }), el('b', { text: String(count) }), group.title]));
         });
         container.appendChild(chips);
-        container.appendChild(fitScroll(el('div', { class: 'vm-ov-scroll', tabindex: '0', 'aria-label': 'Needs attention' }, [attentionGroups(data.items)])));
+        container.appendChild(fitScroll(el('div', { class: 'vm-ov-scroll', tabindex: '0', 'aria-label': 'Needs attention' }, [attentionGroups(data.items), hiddenBlock(data.hidden)])));
     }
 
     function hoursLabel(hours) {
@@ -906,53 +946,27 @@
         return date.toLocaleDateString(document.documentElement.lang || undefined, { day: 'numeric', month: 'short' });
     }
 
-    // "View all" dialog of Release activity, drawn like the card: the rigatoni columns for all
-    // applications, then every application as a release strand.
+    // "View all" dialog of Release activity: the same chart, then every application.
     function heatmapGrid(data) {
         var start = new Date(data.start + 'T00:00:00');
         var end = new Date(data.end + 'T00:00:00');
         var chartDays = data.chart_days || data.bucket_days || 1;
         var total = data.totals.reduce(function (a, b) { return a + b; }, 0);
-        var chart = activityChart(data, chartDays, start);
-        var head = el('div', { class: 'vm-act-modal-head' }, [
-            el('p', { class: 'vm-attn-group-head' }, ['All applications · ' + fmtDay(start) + ' – ' + fmtDay(end)]),
-            el('span', { class: 'vm-act-total', text: String(total) })
+        return el('div', { class: 'vm-act-modal' }, [
+            el('p', { class: 'vm-act-modal-head' }, [fmtDay(start) + ' – ' + fmtDay(end) + ' · ', el('b', { text: total + (total === 1 ? ' release' : ' releases') })]),
+            activityChart(data, chartDays, start).node,
+            el('p', { class: 'vm-attn-group-head vm-act-head', text: 'Applications by releases' }),
+            activityRows(data.rows, start)
         ]);
-        var list = el('ul', { class: 'vm-act-top vm-act-all' });
-        var factor = Math.max(1, Math.round(chartDays / (data.bucket_days || 1)));
-        data.rows.forEach(function (row) {
-            var peak = Math.max.apply(null, regroup(row.counts, factor));
-            list.appendChild(el('li', { class: 'vm-act-row', 'data-ov-row': '1' }, [
-                appButton('vm-release-app', row.application_id, row.application_name, { stack: true }),
-                releaseStrand(row.marks || [], data.days, row.total + ' releases, up to ' + peak + ' per period'),
-                el('span', { class: 'vm-act-total', text: String(row.total) })
-            ]));
-        });
-        return el('div', { class: 'vm-act-modal' }, [head, chart.node, strandKey(), list]);
     }
 
-    function strandKey() {
-        return el('div', { class: 'vm-strand-key', 'aria-hidden': 'true' }, [['major', 'Major release'], ['minor', 'Minor release'], ['patch', 'Patch']].map(function (item) {
-            var knot = strandKnot(item[0]);
-            knot.setAttribute('class', 'vm-strand-knot is-' + item[0]);
-            return el('span', {}, [knot, item[1]]);
-        }));
-    }
-
-    var ACTIVITY_SEGMENTS = [['major', 'Major'], ['minor', 'Minor'], ['patch', 'Patch'], ['other', 'Other']];
+    // Release activity answers two questions: how many releases, and who made them.
+    // One colour for the bars (the kind of release is in the tooltip), and a ranked list of
+    // applications with a bar for their share and the date of their last release.
+    var ACTIVITY_KINDS = [['major', 'major'], ['minor', 'minor'], ['patch', 'patch'], ['other', 'other']];
     var ACTIVITY_TOP = 5;
 
-    // Squeeze per-day counts into the chart's columns (weeks when the period is longer than a month).
-    function regroup(counts, factor) {
-        if (factor <= 1) return counts.slice();
-        var out = [];
-        for (var i = 0; i < counts.length; i += factor) out.push(counts.slice(i, i + factor).reduce(function (a, b) { return a + b; }, 0));
-        return out;
-    }
-
-    function activitySummary(data, total, columns, chartDays, start) {
-        var busiest = 0;
-        columns.forEach(function (value, index) { if (value > columns[busiest]) busiest = index; });
+    function activitySummary(data, total) {
         var periods = data.days / 7;
         var change = data.previous_total ? Math.round((total - data.previous_total) / data.previous_total * 100) : null;
         function fact(label, value, note, tone) {
@@ -962,37 +976,31 @@
                 note ? el('span', { class: 'vm-act-note' + (tone ? ' ' + tone : ''), text: note }) : null
             ]);
         }
-        var busiestStart = new Date(start.getTime() + busiest * chartDays * DAY);
         return el('div', { class: 'vm-act-facts' }, [
             fact('Releases', total.toLocaleString('en-US'), change === null ? (data.previous_total === 0 && total ? 'None in the previous period' : null) : (change >= 0 ? '+' : '') + change + '% vs previous period', change === null ? '' : (change >= 0 ? 'up' : 'down')),
             fact('Per week', (Math.round(total / Math.max(periods, 1) * 10) / 10).toLocaleString('en-US')),
-            fact(chartDays === 1 ? 'Busiest day' : 'Busiest week', String(columns[busiest] || 0), columns[busiest] ? (chartDays === 1 ? fmtShort(busiestStart) : 'Week of ' + fmtShort(busiestStart)) : null),
-            fact('Active applications', data.rows.length + ' / ' + (data.application_count || data.rows.length))
+            fact('Applications releasing', data.rows.length + ' of ' + (data.application_count || data.rows.length))
         ]);
     }
 
+    // Releases per day (up to a month) or per week.
     function activityChart(data, chartDays, start) {
         var chart = data.chart || {};
         var n = (chart.major || data.totals).length;
         var sums = [];
-        for (var i = 0; i < n; i++) sums.push(ACTIVITY_SEGMENTS.reduce(function (acc, seg) { return acc + ((chart[seg[0]] || [])[i] || 0); }, 0));
+        for (var i = 0; i < n; i++) sums.push(chart.major ? ACTIVITY_KINDS.reduce(function (acc, kind) { return acc + ((chart[kind[0]] || [])[i] || 0); }, 0) : (data.totals[i] || 0));
         var max = Math.max.apply(null, sums.concat([1]));
-        var cols = el('div', { class: 'vm-act-cols', role: 'img', 'aria-label': 'Releases per ' + (chartDays === 1 ? 'day' : 'week') + ': ' + sums.join(', ') });
+        var unit = chartDays === 1 ? 'day' : 'week';
+        var cols = el('div', { class: 'vm-act-cols', role: 'img', 'aria-label': 'Releases per ' + unit + ': ' + sums.join(', ') });
         var axis = el('div', { class: 'vm-act-axis', 'aria-hidden': 'true' });
         var lastMonth = -1;
         for (var j = 0; j < n; j++) {
             var from = new Date(start.getTime() + j * chartDays * DAY);
-            var col = el('div', { class: 'vm-act-col', title: (chartDays === 1 ? fmtShort(from) : 'Week of ' + fmtShort(from)) + ': ' + sums[j] + ' · ' + ACTIVITY_SEGMENTS.map(function (seg) { return seg[1] + ' ' + ((chart[seg[0]] || [])[j] || 0); }).join(', ') });
-            var stack = el('div', { class: 'vm-act-stack' });
-            stack.style.height = (sums[j] ? Math.max(4, sums[j] / max * 100) : 0) + '%';
-            ACTIVITY_SEGMENTS.forEach(function (seg) {
-                var value = (chart[seg[0]] || [])[j] || 0;
-                if (!value) return;
-                var part = el('i', { class: 'is-' + seg[0] });
-                part.style.flexGrow = String(value);
-                stack.appendChild(part);
-            });
-            col.appendChild(stack);
+            var kinds = ACTIVITY_KINDS.filter(function (kind) { return (chart[kind[0]] || [])[j]; }).map(function (kind) { return chart[kind[0]][j] + ' ' + kind[1]; });
+            var col = el('div', { class: 'vm-act-col', title: (chartDays === 1 ? fmtShort(from) : 'Week of ' + fmtShort(from)) + ': ' + sums[j] + (sums[j] === 1 ? ' release' : ' releases') + (kinds.length ? ' (' + kinds.join(', ') + ')' : '') });
+            var bar = el('i', { class: 'vm-act-bar' });
+            bar.style.height = (sums[j] ? Math.max(4, sums[j] / max * 100) : 0) + '%';
+            col.appendChild(bar);
             cols.appendChild(col);
             var tick = el('span');
             if (from.getMonth() !== lastMonth && (j === 0 || from.getDate() <= chartDays)) {
@@ -1002,60 +1010,35 @@
             axis.appendChild(tick);
         }
         axis.style.gridTemplateColumns = cols.style.gridTemplateColumns = 'repeat(' + n + ', minmax(0, 1fr))';
-        var legend = el('div', { class: 'vm-legend vm-act-legend', 'aria-hidden': 'true' }, ACTIVITY_SEGMENTS.map(function (seg) {
-            return el('span', {}, [el('i', { class: 'vm-act-swatch is-' + seg[0] }), seg[1]]);
-        }));
-        return { node: el('div', { class: 'vm-act-chart' }, [cols, axis, legend]), sums: sums };
+        var scale = el('div', { class: 'vm-act-scale', 'aria-hidden': 'true' }, [el('span', { text: String(max) }), el('span', { text: '0' })]);
+        return { node: el('div', { class: 'vm-act-chart' }, [
+            el('p', { class: 'vm-act-caption', text: 'Releases per ' + unit }),
+            el('div', { class: 'vm-act-plot' }, [scale, cols, el('span'), axis])
+        ]), sums: sums };
     }
 
-    // "Most active": each application is one strand across the period. Every release ties a knot
-    // where it happened: a big loop for a major bump, a small loop for a minor one, a kink for a
-    // patch. Busy weeks look tangled, quiet ones run straight. The newest knot is darker.
-    var STRAND_LOOP = { major: 9, minor: 6 };
-    function strandKnot(kind) {
-        var r = STRAND_LOOP[kind];
-        var d, w, h;
-        if (r) {
-            w = 2 * r + 4; h = Math.ceil(2.1 * r) + 5;
-            var x = 2, y = h - 3;
-            d = 'M' + x + ' ' + y + ' C' + (x + r) + ' ' + y + ' ' + (x + 1.35 * r) + ' ' + (y - 1.7 * r) + ' ' + (x + 0.55 * r) + ' ' + (y - 1.9 * r) +
-                ' C' + (x - 0.25 * r) + ' ' + (y - 2.1 * r) + ' ' + (x - 0.45 * r) + ' ' + (y - 0.7 * r) + ' ' + (x + 0.45 * r) + ' ' + (y - 0.15 * r) +
-                ' C' + (x + 0.9 * r) + ' ' + (y + 0.15 * r) + ' ' + (x + 1.5 * r) + ' ' + y + ' ' + (x + 2 * r) + ' ' + y;
-        } else {
-            w = 14; h = 10; d = 'M1 7 Q7 0 13 7';
-        }
-        var ns = 'http://www.w3.org/2000/svg';
-        var svg = document.createElementNS(ns, 'svg');
-        svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
-        svg.setAttribute('width', w); svg.setAttribute('height', h);
-        var path = document.createElementNS(ns, 'path');
-        path.setAttribute('d', d);
-        svg.appendChild(path);
-        svg.style.marginLeft = (-w / 2) + 'px';
-        return svg;
+    function kindText(marks) {
+        var counts = {};
+        marks.forEach(function (mark) { counts[mark[1]] = (counts[mark[1]] || 0) + 1; });
+        return ACTIVITY_KINDS.filter(function (kind) { return counts[kind[0]]; }).map(function (kind) { return counts[kind[0]] + ' ' + kind[1]; }).join(', ');
     }
 
-    function releaseStrand(marks, days, label) {
-        var strand = el('span', { class: 'vm-strand', role: 'img', 'aria-label': label, title: label }, [el('i', { class: 'vm-strand-line' })]);
-        var span = Math.max(1, days || 1);
-        marks.forEach(function (mark, i) {
-            var knot = strandKnot(mark[1]);
-            knot.setAttribute('class', 'vm-strand-knot is-' + mark[1] + (i === marks.length - 1 ? ' is-last' : ''));
-            knot.style.left = ((mark[0] + 0.5) / span * 100).toFixed(2) + '%';
-            strand.appendChild(knot);
-        });
-        return strand;
-    }
-
-    function activityTop(data, factor) {
-        var rows = data.rows.slice(0, ACTIVITY_TOP);
+    // Applications, most releases first: name and last release, a bar for the count, the count.
+    function activityRows(rows, start) {
+        var most = Math.max.apply(null, rows.map(function (row) { return row.total; }).concat([1]));
         var list = el('ul', { class: 'vm-act-top' });
         rows.forEach(function (row) {
-            var values = regroup(row.counts, factor);
-            var peak = Math.max.apply(null, values);
-            list.appendChild(el('li', { class: 'vm-act-row' }, [
-                appButton('vm-release-app', row.application_id, row.application_name, { stack: true }),
-                releaseStrand(row.marks || [], data.days, row.total + ' releases, up to ' + peak + ' per period'),
+            var marks = row.marks || [];
+            var lastDay = marks.reduce(function (acc, mark) { return Math.max(acc, mark[0]); }, -1);
+            var last = lastDay >= 0 ? 'Last release ' + fmtShort(new Date(start.getTime() + lastDay * DAY)) : '';
+            var bar = el('span', { class: 'vm-act-share', 'aria-hidden': 'true' }, [el('i')]);
+            bar.firstChild.style.width = Math.max(2, row.total / most * 100) + '%';
+            list.appendChild(el('li', { class: 'vm-act-row', 'data-ov-row': '1', title: marks.length ? kindText(marks) : null }, [
+                el('div', { class: 'vm-act-name' }, [
+                    appButton('vm-release-app', row.application_id, row.application_name, { stack: true }),
+                    last ? el('span', { class: 'vm-act-split', text: last }) : null
+                ]),
+                bar,
                 el('span', { class: 'vm-act-total', text: String(row.total) })
             ]));
         });
@@ -1069,18 +1052,17 @@
         var end = new Date(data.end + 'T00:00:00');
         var chartDays = data.chart_days || data.bucket_days || 1;
         container.textContent = '';
-        sub.textContent = fmtDay(start) + ' – ' + fmtDay(end);
-        setViewAll('heatmap', data.rows.length, 0, function () { return heatmapGrid(data); });
+        sub.textContent = 'Releases recorded ' + fmtDay(start) + ' – ' + fmtDay(end);
+        setViewAll('heatmap', data.rows.length, ACTIVITY_TOP, function () { return heatmapGrid(data); });
         if (!data.rows.length) {
             container.appendChild(empty('No releases in this period', fmtDay(start) + ' – ' + fmtDay(end)));
             return;
         }
         var total = data.totals.reduce(function (a, b) { return a + b; }, 0);
-        var chart = activityChart(data, chartDays, start);
-        container.appendChild(activitySummary(data, total, chart.sums, chartDays, start));
-        container.appendChild(el('p', { class: 'vm-attn-group-head', text: 'Most active' }));
-        container.appendChild(strandKey());
-        container.appendChild(activityTop(data, Math.max(1, Math.round(chartDays / (data.bucket_days || 1)))));
+        container.appendChild(activitySummary(data, total));
+        container.appendChild(activityChart(data, chartDays, start).node);
+        container.appendChild(el('p', { class: 'vm-attn-group-head vm-act-head', text: data.rows.length > ACTIVITY_TOP ? 'Top ' + ACTIVITY_TOP + ' applications' : 'Applications' }));
+        container.appendChild(activityRows(data.rows.slice(0, ACTIVITY_TOP), start));
     }
 
     function storedPeriod() {
@@ -1433,11 +1415,6 @@
             openViewAll(key, VIEW_ALL_TITLES[key]);
         });
     });
-    var driftEnvSelect = document.getElementById('driftEnv');
-    if (driftEnvSelect) driftEnvSelect.addEventListener('change', function () {
-        try { localStorage.setItem(DRIFT_ENV_KEY, driftEnvSelect.value); } catch (error) { /* private mode */ }
-        if (driftData) renderDrift();
-    });
     document.querySelectorAll('#driftFilter [data-drift]').forEach(function (button) {
         button.addEventListener('click', function () {
             try { localStorage.setItem(DRIFT_KEY, button.getAttribute('data-drift')); } catch (error) { /* private mode */ }
@@ -1480,5 +1457,18 @@
     document.getElementById('overviewProject').addEventListener('change', function () {
         storeProject(this.value);
         load();
+    });
+
+    // Live: reload the numbers when a deployment goes down, recovers or changes version, and at
+    // most every two minutes for plain checks (static/js/vm-live.js).
+    var lastLiveLoad = Date.now();
+    if (window.VM && VM.live) VM.live.on('overview', function (event) {
+        if (!document.getElementById('overviewDrift')) return;
+        var meaningful = event.changes.some(function (change) { return change.kind !== 'checked'; });
+        var stale = event.changes.length && Date.now() - lastLiveLoad > 120000;
+        if (meaningful || stale) {
+            lastLiveLoad = Date.now();
+            load();
+        }
     });
 }());

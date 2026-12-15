@@ -180,7 +180,7 @@ html:not(#vm-a):not(#vm-b) :is(.details-chip, .branch-pill, .deployment-type-bad
 html:not(#vm-a):not(#vm-b) :is(.settings-admin-badge) { background: var(--admin-soft) !important; color: var(--admin-ink) !important; }
 /* environments are names, not states: neutral, production slightly stronger (health lives in the status dot) */
 html:not(#vm-a):not(#vm-b) .deployment-type-badge { background: transparent !important; color: var(--ink-body) !important; box-shadow: inset 0 0 0 1px var(--line-strong) !important; }
-html:not(#vm-a):not(#vm-b) .deployment-type-badge.deployment-type-production { color: var(--ink) !important; box-shadow: inset 0 0 0 1px var(--ink-muted) !important; font-weight: 600 !important; }
+html:not(#vm-a):not(#vm-b) .deployment-type-badge.env-production { color: var(--ink) !important; box-shadow: inset 0 0 0 1px var(--ink-muted) !important; font-weight: 600 !important; }
 html:not(#vm-a):not(#vm-b) :is(.details-chip, .branch-pill, .deployment-type-badge) svg { width: 12px !important; height: 12px !important; }
 html:not(#vm-a):not(#vm-b) .branch-pill { font-family: var(--font-mono) !important; }
 

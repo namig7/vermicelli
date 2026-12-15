@@ -232,7 +232,7 @@ var settingsTimezoneOptions = JSON.parse(document.getElementById('settingsData')
                         </div>
                     `;
                 }).join('')
-                : '<p class="text-sm text-gray-500">No applications linked to this project.</p>';
+                : VM.emptyHtml('', 'No applications linked to this project.', { inline: true });
 
             return `
                 <section class="rounded-lg border border-gray-200 bg-gray-50 p-4">
@@ -500,7 +500,7 @@ var settingsTimezoneOptions = JSON.parse(document.getElementById('settingsData')
                     `);
                 });
             } else {
-                $('#modalProjectApplications').append('<li>No applications associated.</li>');
+                $('#modalProjectApplications').append('<li>' + VM.emptyHtml('', 'No applications in this project yet.', { inline: true }) + '</li>');
             }
 
             inEditModeLink = false;
@@ -814,7 +814,7 @@ var settingsTimezoneOptions = JSON.parse(document.getElementById('settingsData')
     function loadSessions() {
         $.getJSON('/api/me/sessions').done(function(data) {
             const rows = data.sessions || [];
-            $('#settingsSessionsBody').html(rows.length ? rows.map(sessionRow).join('') : '<tr><td colspan="5" class="text-sm text-gray-500">No sessions.</td></tr>');
+            $('#settingsSessionsBody').html(rows.length ? rows.map(sessionRow).join('') : '<tr><td colspan="5">' + VM.emptyHtml('', 'No other sessions.', { inline: true }) + '</td></tr>');
             $('#settingsSignOutOthers').prop('disabled', rows.filter(function(row) { return !row.current; }).length === 0);
         }).fail(function(error) {
             showMessage('#settingsSessionsMessage', requestError(error), true);

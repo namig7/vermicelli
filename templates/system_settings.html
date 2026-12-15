@@ -72,6 +72,7 @@
             <div class="vm-base-url-row mt-3">
                 <select id="checkIntervalSelect" class="vm-input" style="max-width: 16rem">
                     <option value="0">Off — only when someone clicks Check</option>
+                    <option value="1">Every minute</option>
                     <option value="5">Every 5 minutes</option>
                     <option value="15">Every 15 minutes</option>
                     <option value="30">Every 30 minutes</option>
@@ -84,6 +85,22 @@
             </div>
             <p class="mt-2 text-sm text-gray-500">Last scheduled run: <span id="checksLastRun">never</span></p>
             <p id="checksMessage" class="mt-2 text-sm" role="status"></p>
+        </form>
+        <form id="rolloutForm" class="vm-base-url-form mt-8" novalidate>
+            <label for="rolloutWindowSelect" class="block text-sm font-semibold text-gray-800">Rollout alerts</label>
+            <p class="mt-1 text-sm text-gray-500">How long a new release may take to reach the deployments. After that, Overview lists under Needs attention a release no healthy deployment reports and deployments still running an older release. A deployment that reports a version that was never released is listed at once.</p>
+            <div class="vm-base-url-row mt-3">
+                <select id="rolloutWindowSelect" class="vm-input" style="max-width: 16rem">
+                    <option value="15">After 15 minutes</option>
+                    <option value="30">After 30 minutes</option>
+                    <option value="60">After 1 hour</option>
+                    <option value="120">After 2 hours</option>
+                    <option value="360">After 6 hours</option>
+                    <option value="1440">After 1 day</option>
+                    <option value="4320">After 3 days</option>
+                </select>
+            </div>
+            <p id="rolloutMessage" class="mt-2 text-sm" role="status"></p>
         </form>
         <form id="gitProvidersForm" class="vm-base-url-form mt-8" novalidate>
             <fieldset>

@@ -432,16 +432,16 @@
             const length = 2 * Math.PI * r;
             const type = RING_SHORT[env.type] ? env.type : 'other';
             svg.appendChild(svgEl('circle', { class: 'vm-ring-track', cx: 34, cy: 34, r: r }));
-            const arc = svgEl('circle', { class: 'vm-ring-arc is-' + type, cx: 34, cy: 34, r: r,
+            const arc = svgEl('circle', { class: 'vm-ring-arc env-' + type, cx: 34, cy: 34, r: r,
                 'stroke-dasharray': (length * Math.max(0, Math.min(100, env.percent)) / 100).toFixed(2) + ' ' + length.toFixed(2) });
             svg.appendChild(arc);
-            // Anelli: the arc is drawn as a pasta strand, with a light core and a thin centre line.
-            ['vm-ring-core', 'vm-ring-mid is-' + type].forEach(function (cls) {
+            // The arc is drawn like the Deployments up bars: outline, a lighter fill of the same color, a centre line.
+            ['vm-ring-core env-' + type, 'vm-ring-mid env-' + type].forEach(function (cls) {
                 svg.appendChild(svgEl('circle', { class: cls, cx: 34, cy: 34, r: r, 'stroke-dasharray': arc.getAttribute('stroke-dasharray') }));
             });
             const percent = env.percent >= 99.95 ? '100' : env.percent.toFixed(env.percent >= 99 ? 2 : 1);
-            legend.appendChild(el('li', { title: env.type_label + ': ' + percent + '% of ' + env.checks.toLocaleString('en-US') + ' checks passed' }, [
-                el('i', { class: 'is-' + type }), RING_SHORT[env.type] || env.type_label, el('b', { text: percent + '%' })
+            legend.appendChild(el('li', { class: 'vm-env env-' + type, title: env.type_label + ': ' + percent + '% of ' + env.checks.toLocaleString('en-US') + ' checks passed' }, [
+                RING_SHORT[env.type] || env.type_label, el('b', { text: percent + '%' })
             ]));
         });
         return el('div', { class: 'vm-rings', role: 'img', 'aria-label': options.label || ('Uptime by environment: ' + list.map(function (env) { return env.type_label + ' ' + env.percent + '%'; }).join(', ')) }, [svg, legend]);
@@ -784,7 +784,358 @@
         return (value == null ? '' : String(value)).replace(/[&<>"']/g, function (ch) { return HTML_ESCAPES[ch]; });
     }
 
-    window.VM = Object.assign(window.VM || {}, { escapeHtml: escapeHtml, toast: toast, dialog: dialog, appLabel: appLabel, versionChange: versionChange, versionSegment: versionSegment, uptimeRings: uptimeRings, showChanges: showChanges, shipsAttrs: shipsAttrs, searchSelect: searchSelect, nest: nestSvg, nestState: nestState, nestCounts: nestCounts });
+    /* Discrete range picker in the segmented look of the platform's switches (.vm-period): a strip
+       of labelled stops with the chosen span raised on it. Both ends are always at least one stop apart.
+         var picker = VM.rangeSlider(container, {
+             stops: [{ value: 'development', label: 'Dev', title: 'Development' }, ...],
+             from: 'staging', to: 'production', label: 'Environments',
+             onChange: function (from, to) { ... }   // stop values; not called by set()
+         });
+         picker.set(from, to);  picker.value() -> { from, to }
+       Click a stop outside the span to stretch it there, or inside it to move the nearer end; drag
+       an end; or focus an end's grip (Tab) and use the arrows, Home and End.
+       Styles: .vm-slider in components.css. */
+    function rangeSlider(container, options) {
+        var stops = (options.stops || []).slice();
+        var count = stops.length;
+        var last = count - 1;
+        var indexOf = function (value, fallback) {
+            for (var i = 0; i < count; i++) if (stops[i].value === value) return i;
+            return fallback;
+        };
+        var state = { from: 0, to: last };
+        var onChange = options.onChange || function () {};
+
+        container.textContent = '';
+        container.classList.add('vm-slider');
+        container.setAttribute('role', 'group');
+        if (options.label) container.setAttribute('aria-label', options.label);
+        container.style.setProperty('--vm-slider-n', String(count));
+
+        var span = el('span', { class: 'vm-slider-span', 'aria-hidden': 'true' });
+        var arrow = el('span', { class: 'vm-slider-arrow', 'aria-hidden': 'true', text: '→' });
+        var cells = stops.map(function (stop, i) {
+            return el('span', { class: 'vm-slider-stop', 'data-index': String(i), title: stop.title || null, text: stop.label });
+        });
+        var grips = ['from', 'to'].map(function (which) {
+            return el('span', {
+                class: 'vm-slider-grip', role: 'slider', tabindex: '0', 'data-end': which,
+                'aria-label': which === 'from' ? (options.fromLabel || 'From') : (options.toLabel || 'To'),
+                'aria-valuemin': '0', 'aria-valuemax': String(last)
+            });
+        });
+        [span].concat(cells, [arrow], grips).forEach(function (node) { container.appendChild(node); });
+
+        function paint() {
+            container.style.setProperty('--vm-slider-from', String(state.from));
+            container.style.setProperty('--vm-slider-to', String(state.to));
+            container.classList.toggle('is-adjacent', state.to - state.from === 1);
+            cells.forEach(function (cell, i) {
+                cell.classList.toggle('is-in', i >= state.from && i <= state.to);
+                cell.classList.toggle('is-end', i === state.from || i === state.to);
+            });
+            grips.forEach(function (grip) {
+                var i = state[grip.getAttribute('data-end')];
+                grip.setAttribute('aria-valuenow', String(i));
+                grip.setAttribute('aria-valuetext', stops[i].title || stops[i].label);
+            });
+        }
+        function bounds(which) {
+            return which === 'from' ? [0, state.to - 1] : [state.from + 1, last];
+        }
+        function move(which, index) {
+            var range = bounds(which);
+            var next = Math.max(range[0], Math.min(range[1], index));
+            if (next === state[which]) return;
+            state[which] = next;
+            paint();
+            onChange(stops[state.from].value, stops[state.to].value);
+        }
+        function indexAt(clientX) {
+            var box = container.getBoundingClientRect();
+            if (!box.width) return 0;
+            return Math.max(0, Math.min(last, Math.floor(((clientX - box.left) / box.width) * count)));
+        }
+        // A stop outside the span stretches it; a stop inside moves the nearer end (the start on a tie).
+        function endFor(index) {
+            if (index <= state.from) return 'from';
+            if (index >= state.to) return 'to';
+            return index - state.from <= state.to - index ? 'from' : 'to';
+        }
+
+        var dragging = null;
+        container.addEventListener('pointerdown', function (event) {
+            if (event.button !== 0 || !count) return;
+            var grip = event.target.closest('.vm-slider-grip');
+            var index = indexAt(event.clientX);
+            var which = grip ? grip.getAttribute('data-end') : (index === state.from ? 'from' : index === state.to ? 'to' : null);
+            if (!which) {
+                which = endFor(index);
+                move(which, index);
+            } else {
+                dragging = which;
+                container.setPointerCapture(event.pointerId);
+                container.classList.add('is-dragging');
+            }
+            grips[which === 'from' ? 0 : 1].focus({ preventScroll: true });
+            event.preventDefault();
+        });
+        container.addEventListener('pointermove', function (event) {
+            if (dragging) move(dragging, indexAt(event.clientX));
+        });
+        function stopDrag() { dragging = null; container.classList.remove('is-dragging'); }
+        container.addEventListener('pointerup', stopDrag);
+        container.addEventListener('pointercancel', stopDrag);
+        container.addEventListener('lostpointercapture', stopDrag);
+
+        grips.forEach(function (grip) {
+            grip.addEventListener('keydown', function (event) {
+                var which = grip.getAttribute('data-end');
+                var range = bounds(which);
+                var steps = { ArrowLeft: -1, ArrowDown: -1, PageDown: -1, ArrowRight: 1, ArrowUp: 1, PageUp: 1 };
+                var index;
+                if (event.key in steps) index = state[which] + steps[event.key];
+                else if (event.key === 'Home') index = range[0];
+                else if (event.key === 'End') index = range[1];
+                else return;
+                event.preventDefault();
+                move(which, index);
+            });
+        });
+
+        var api = {
+            set: function (from, to) {
+                var f = indexOf(from, 0), t = indexOf(to, last);
+                if (f >= t) { f = 0; t = last; }
+                state.from = f;
+                state.to = t;
+                paint();
+            },
+            value: function () { return { from: stops[state.from].value, to: stops[state.to].value }; }
+        };
+        api.set(options.from, options.to);
+        container._vmRangeSlider = api;
+        return api;
+    }
+
+    // One empty state for every list: a picture, a title and what to do next. compact drops the
+    // big padding (in a card), inline also drops the picture (in a table cell or a small panel).
+    function emptyHtml(title, text, options) {
+        const opts = options || {};
+        const classes = ['vm-empty'];
+        if (opts.compact || opts.inline) classes.push('is-compact');
+        classes.push(opts.inline ? 'vm-art-none' : 'vm-art-' + (opts.art || 'plate'));
+        if (opts.inline) classes.push('is-inline');
+        return '<div class="' + classes.join(' ') + '" role="status">'
+            + (title ? '<h3>' + escapeHtml(title) + '</h3>' : '')
+            + (text ? '<p>' + (opts.html ? text : escapeHtml(text)) + '</p>' : '')
+            + '</div>';
+    }
+
+    /* ---------- Environments ----------
+       One look for an environment everywhere: its color (tokens --env-*) as a dot before the name.
+       Lists run Production first; flows (Pipeline, matrix columns) run in promotion order. */
+    const ENV_TYPES = ['production', 'staging', 'testing', 'development'];
+    const ENV_SHORT = { production: 'Prod', staging: 'Stage', testing: 'Test', development: 'Dev' };
+    const ENV_LONG = { production: 'Production', staging: 'Staging', testing: 'Testing', development: 'Development' };
+    function envClass(type) { return 'env-' + (ENV_SHORT[type] ? type : 'other'); }
+    function envTagHtml(type, label, options) {
+        const opts = options || {};
+        const text = label || (opts.short ? ENV_SHORT[type] : ENV_LONG[type]) || type || 'Other';
+        return '<span class="vm-env ' + envClass(type) + (opts.className ? ' ' + opts.className : '') + '"' +
+            (opts.title ? ' title="' + escapeHtml(opts.title) + '"' : '') + '>' + escapeHtml(text) + '</span>';
+    }
+    function envTag(type, label, options) {
+        const holder = document.createElement('span');
+        holder.innerHTML = envTagHtml(type, label, options);
+        return holder.firstChild;
+    }
+
+    /* ---------- Resolving a Needs attention item ----------
+       The API sends each release item with options (id, label, text, recommended, warning). The dialog
+       explains the situation, lists every option with what it does, and runs the chosen one. */
+    function jsonRequest(method, url, body) {
+        return fetch(url, {
+            method: method, credentials: 'same-origin',
+            headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: body ? JSON.stringify(body) : undefined
+        }).then(function (response) {
+            return response.json().catch(function () { return {}; }).then(function (data) {
+                if (!response.ok) throw new Error(data.error || data.message || 'The request failed.');
+                return data;
+            });
+        });
+    }
+
+    // The button says what Vermicelli does, never what the person still has to do elsewhere.
+    const RESOLVE_CONFIRM = { record: 'Record release', redeploy: 'Hide item', accept: 'Hide item', deploy: 'Hide item', hold: 'Hide item',
+        snooze: 'Hide item', withdraw: 'Mark as withdrawn', restore: 'Undo withdrawal', check: 'Check now' };
+
+    function resolveAttention(item, onDone) {
+        const options = item.options || [];
+        if (!options.length) return Promise.resolve(false);
+        let chosen = (options.find(function (option) { return option.recommended; }) || options[0]).id;
+        const name = 'vm-resolve-' + Date.now();
+        const extras = {};
+        const list = el('div', { class: 'vm-resolve-options', role: 'radiogroup' });
+        options.forEach(function (option) {
+            const input = el('input', { type: 'radio', name: name, value: option.id });
+            input.checked = option.id === chosen;
+            const extra = [];
+            if (option.id === 'snooze' && item.snooze_choices) {
+                const select = el('select', { class: 'vm-input vm-input-sm', 'aria-label': 'How long' },
+                    item.snooze_choices.map(function (choice) { return el('option', { value: String(choice.minutes), text: 'for ' + choice.label }); }));
+                select.value = String(item.snooze_choices[1] ? item.snooze_choices[1].minutes : item.snooze_choices[0].minutes);
+                extras.minutes = select;
+                extra.push(select);
+            }
+            if (option.id === 'withdraw') {
+                extras.reason = el('input', { class: 'vm-input vm-input-sm', type: 'text', maxlength: '300', placeholder: 'Reason (optional): deploy failed, broken build…', 'aria-label': 'Reason' });
+                extra.push(extras.reason);
+            }
+            if (['accept', 'hold'].indexOf(option.id) !== -1) {
+                const note = el('input', { class: 'vm-input vm-input-sm', type: 'text', maxlength: '300', placeholder: 'Note for the team (optional)', 'aria-label': 'Note' });
+                extras['note_' + option.id] = note;
+                extra.push(note);
+            }
+            const card = el('label', { class: 'vm-resolve-option' + (option.recommended ? ' is-recommended' : '') + (option.id === 'withdraw' ? ' is-danger' : '') }, [
+                input,
+                el('span', { class: 'vm-resolve-copy' }, [
+                    el('span', { class: 'vm-resolve-title' }, [option.label, option.recommended ? el('span', { class: 'vm-resolve-badge', text: 'Suggested' }) : null]),
+                    el('span', { class: 'vm-resolve-text', text: option.text }),
+                    option.warning ? el('span', { class: 'vm-resolve-warning', text: option.warning }) : null,
+                    extra.length ? el('span', { class: 'vm-resolve-extra' }, extra) : null
+                ])
+            ]);
+            list.appendChild(card);
+        });
+        const links = el('p', { class: 'vm-resolve-links' });
+        if (item.type === 'behind') {
+            const ships = el('button', { type: 'button', class: 'vm-btn vm-btn-ghost vm-btn-sm', text: 'Releases from ' + item.from + ' to ' + item.to });
+            ships.addEventListener('click', function () { showChanges(item.application_id, item.application_name, item.from, item.to); });
+            links.appendChild(ships);
+        }
+        let openApp = false;
+        const open = el('button', { type: 'button', class: 'vm-btn vm-btn-ghost vm-btn-sm', text: 'Open application' });
+        open.addEventListener('click', function () {
+            openApp = true;
+            content.closest('dialog').querySelector('.vm-modal-head .vm-icon-btn').click();
+        });
+        links.appendChild(open);
+        const situation = el('div', { class: 'vm-resolve-situation' }, [el('p', { text: item.detail || (item.step && item.step.text) || '' }), links]);
+        const outcome = el('div', { class: 'vm-resolve-outcome', role: 'status', hidden: true });
+        const content = el('div', { class: 'vm-resolve' }, [situation, outcome, list]);
+        let checked = false;   // a check ran, so the list behind the dialog is out of date
+        let closed = false;    // the check closed the item
+        let busy = false;
+        const promise = dialog({ title: item.title, subtitle: item.application_name + (item.environment ? ' · ' + item.environment : ''),
+            content: content, wide: true, showCancelButton: true, confirmButtonText: RESOLVE_CONFIRM[chosen] || 'Continue',
+            preConfirm: function () {
+                if (closed) return true;
+                if (busy) return false;
+                if (chosen !== 'check') return true;
+                runCheck();
+                return false;
+            } });
+        const modal = content.closest('dialog');
+        const submit = modal ? modal.querySelector('.vm-modal-foot [type="submit"]') : null;
+        function sync() {
+            if (!submit) return;
+            submit.disabled = busy;
+            submit.textContent = busy ? 'Checking…' : closed ? 'Done' : (RESOLVE_CONFIRM[chosen] || 'Continue');
+            submit.classList.toggle('vm-btn-danger', chosen === 'withdraw');
+            submit.classList.toggle('vm-btn-primary', chosen !== 'withdraw');
+        }
+        list.addEventListener('change', function (event) { if (event.target.name === name) { chosen = event.target.value; sync(); } });
+        // The result stays in the dialog: what each deployment answered, and whether the item is closed.
+        function runCheck() {
+            busy = true;
+            sync();
+            checkAttention(item).then(function (result) {
+                checked = true;
+                closed = result.closed;
+                outcome.className = 'vm-resolve-outcome ' + (closed ? 'is-closed' : 'is-open');
+                outcome.textContent = '';
+                outcome.appendChild(el('b', { text: result.title }));
+                outcome.appendChild(el('ul', null, result.lines.map(function (line) { return el('li', { text: line }); })));
+                outcome.hidden = false;
+                list.hidden = closed;
+                situation.hidden = closed;
+            }).catch(function (error) {
+                outcome.className = 'vm-resolve-outcome is-open';
+                outcome.textContent = 'The check did not run: ' + error.message;
+                outcome.hidden = false;
+            }).then(function () { busy = false; sync(); });
+        }
+        sync();
+        return promise.then(function (result) {
+            if (!result.isConfirmed || closed) {
+                if (checked && typeof onDone === 'function') onDone('check');
+                if (openApp && window.loadPage) window.loadPage('application_details', item.application_id);
+                return closed;
+            }
+            return runResolution(item, chosen, extras).then(function (message) {
+                if (message) toast({ type: 'success', title: message });
+                if (typeof onDone === 'function') onDone(chosen);
+                return true;
+            }).catch(function (error) {
+                toast({ type: 'error', title: 'Nothing was changed', text: error.message });
+                return false;
+            });
+        });
+    }
+
+    // Check the deployments of an item, then ask the overview whether the item is still there.
+    function checkAttention(item) {
+        const ids = item.deployment_ids || (item.deployment_id ? [item.deployment_id] : []);
+        return Promise.all(ids.map(function (id) { return jsonRequest('POST', '/api/application_deployments/' + id + '/check'); })).then(function (answers) {
+            const lines = answers.map(function (answer) {
+                const state = answer.deployment;
+                return state.name + (state.reported_version ? ' runs ' + state.reported_version : ' does not report a version') + ' · ' + state.health_status_label.toLowerCase()
+                    + (state.last_error ? ' · ' + state.last_error : '');
+            });
+            return jsonRequest('GET', '/api/overview').then(function (data) {
+                const related = data.attention.items.filter(function (entry) {
+                    return entry.application_id === item.application_id
+                        && (item.type === 'unverified' ? entry.type === 'unverified' && entry.version === item.version : entry.deployment_id === item.deployment_id);
+                });
+                const same = related.some(function (entry) { return entry.type === item.type && entry.version === item.version && entry.to === item.to; });
+                if (same) return { closed: false, title: 'Checked just now: nothing changed', lines: lines };
+                if (related.length) return { closed: true, title: 'This item is closed, but there is another one: ' + related[0].title, lines: lines };
+                return { closed: true, title: 'Fixed: this item is closed', lines: lines };
+            });
+        });
+    }
+
+    function runResolution(item, action, extras) {
+        const appUrl = '/api/application/' + item.application_id;
+        if (action === 'record') {
+            return jsonRequest('POST', '/api/application_deployments/' + item.deployment_id + '/record_version').then(function (data) { return data.message; });
+        }
+        if (action === 'withdraw') {
+            return jsonRequest('POST', appUrl + '/versions/withdraw', { version: item.version, reason: extras.reason ? extras.reason.value : '' })
+                .then(function (data) { return data.message; });
+        }
+        if (action === 'restore') {
+            return jsonRequest('POST', appUrl + '/versions/restore', { version: item.version }).then(function (data) { return data.message; });
+        }
+        const note = extras['note_' + action];
+        return jsonRequest('POST', appUrl + '/attention/acknowledge', {
+            kind: item.type, action: action, deployment_id: item.deployment_id || null,
+            version: item.type === 'behind' ? item.to : item.version,
+            minutes: extras.minutes ? Number(extras.minutes.value) : null,
+            note: note ? note.value : ''
+        }).then(function () {
+            return { accept: 'Hidden until the version changes', hold: 'Hidden until the next release' }[action]
+                || 'Hidden for now. It returns if nothing changes';
+        });
+    }
+
+    function undoAcknowledgement(id) {
+        return jsonRequest('DELETE', '/api/attention/acknowledgements/' + id);
+    }
+
+    window.VM = Object.assign(window.VM || {}, { emptyHtml: emptyHtml, ENV_TYPES: ENV_TYPES, ENV_SHORT: ENV_SHORT, ENV_LONG: ENV_LONG, envClass: envClass, envTag: envTag, envTagHtml: envTagHtml, resolveAttention: resolveAttention, undoAcknowledgement: undoAcknowledgement, jsonRequest: jsonRequest, escapeHtml: escapeHtml, toast: toast, dialog: dialog, appLabel: appLabel, versionChange: versionChange, versionSegment: versionSegment, uptimeRings: uptimeRings, showChanges: showChanges, shipsAttrs: shipsAttrs, searchSelect: searchSelect, rangeSlider: rangeSlider, nest: nestSvg, nestState: nestState, nestCounts: nestCounts });
     window.Swal = Swal;
 }(window, document));
 

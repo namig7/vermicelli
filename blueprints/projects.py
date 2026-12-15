@@ -121,7 +121,7 @@ def public_status_page(token):
     applications = []
     overall = 'operational'
     for app_obj in sorted(project.applications, key=lambda item: (item.name or '').lower()):
-        latest = Version.query.filter_by(application_id=app_obj.id).order_by(Version.change_date.desc(), Version.id.desc()).first()
+        latest = Version.query.filter(Version.application_id == app_obj.id, Version.withdrawn_at.is_(None)).order_by(Version.change_date.desc(), Version.id.desc()).first()
         by_id = {deployment.id: deployment for deployment in app_obj.deployments}
         deployments = []
         for item in application_deployment_states(app_obj, latest.number if latest else None, now):
@@ -257,7 +257,7 @@ def get_projects_data():
     page_apps = {app_obj.id: app_obj for project in projects for app_obj in project.applications if can_view_application(user, app_obj)}
     latest_by_app = {}
     if page_apps:
-        for version in Version.query.filter(Version.application_id.in_(list(page_apps))).order_by(Version.change_date.desc(), Version.id.desc()).all():
+        for version in Version.query.filter(Version.application_id.in_(list(page_apps)), Version.withdrawn_at.is_(None)).order_by(Version.change_date.desc(), Version.id.desc()).all():
             latest_by_app.setdefault(version.application_id, version)
     now = utc_now()
     favorite_ids = {favorite.application_id for favorite in user.favorites} if user else set()

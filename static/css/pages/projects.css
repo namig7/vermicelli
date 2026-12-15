@@ -475,7 +475,7 @@ html:not(#vm-a):not(#vm-b) .vm-proj-app-name:hover { color: var(--brand-ink); }
     .vm-matrix thead th:last-child { border-top-right-radius: var(--radius-lg); }
 }
 .vm-matrix thead th { background: var(--surface-muted); }
-.vm-matrix thead th.vm-matrix-env::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--line-control); vertical-align: 1px; }
+.vm-matrix thead th.vm-matrix-env::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--env-c, var(--line-control)); box-shadow: inset 0 0 0 1px var(--env-edge); vertical-align: 1px; }
 .vm-matrix .is-col { background: color-mix(in srgb, var(--brand-soft) 55%, var(--surface)) !important; }
 .vm-matrix thead th.is-col { color: var(--brand-ink); box-shadow: inset 0 -2px 0 var(--brand); }
 

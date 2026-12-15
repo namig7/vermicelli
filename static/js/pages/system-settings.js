@@ -328,7 +328,21 @@
         $('#checkIntervalSelect').val(String(payload.check_interval)).prop('disabled', !payload.can_edit);
         $('#runChecksButton').prop('disabled', !payload.can_edit);
         $('#checksLastRun').text(payload.checks_last_run || 'never');
+        if (payload.rollout_window) $('#rolloutWindowSelect').val(String(payload.rollout_window)).prop('disabled', !payload.can_edit);
     }
+    $('#rolloutWindowSelect').on('change', function() {
+        fetch('/api/system/settings', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ rollout_window: Number(this.value) })
+        }).then(function(response) { return response.json().then(function(body) { return { ok: response.ok, body: body }; }); })
+            .then(function(result) {
+                if (!result.ok) throw new Error(result.body.error || 'Could not save.');
+                renderChecks(result.body);
+                showMessage('#rolloutMessage', 'Saved', false);
+            })
+            .catch(function(error) { showMessage('#rolloutMessage', error.message, true); });
+    });
     fetch('/api/system/settings', { headers: { 'Accept': 'application/json' } })
         .then(function(response) { return response.json(); })
         .then(renderChecks)
