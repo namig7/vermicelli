@@ -236,6 +236,10 @@ a.eyebrow svg { width: 14px; height: 14px; }
 .flow b { color: var(--ink); font-size: 16px; }
 .flow span { color: var(--ink-muted); line-height: 1.45; }
 
+.flow-demo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 460px); align-items: center; gap: var(--space-8) var(--space-12); margin-top: var(--space-8); padding: var(--space-8); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-sunken); }
+.flow-demo h3 { margin: 0 0 var(--space-2); font-size: 22px; }
+.flow-demo cicd-animation { width: 100%; }
+
 .pillars { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .pillar { padding: var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
 .pillar h3 { display: flex; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-4); padding-bottom: var(--space-4); font-size: 18px; background: var(--vm-wave) repeat-x 0 100% / 24px 6px; }
@@ -281,7 +285,8 @@ a.eyebrow svg { width: 14px; height: 14px; }
 @media (max-width: 960px) {
   .flow { grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
   .flow li::after { display: none; }
-  .ci-grid, .start-grid, .pillars { grid-template-columns: minmax(0, 1fr); }
+  .flow-demo { padding: var(--space-5) var(--space-4); }
+  .ci-grid, .start-grid, .pillars, .flow-demo { grid-template-columns: minmax(0, 1fr); }
   .semver { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn { transition: none; } }

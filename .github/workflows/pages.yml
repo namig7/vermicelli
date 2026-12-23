@@ -12,6 +12,7 @@ on:
       - "static/css/tokens.css"
       - "static/css/pages/guide.css"
       - "static/icons/**"
+      - "static/js/cicd-animation.js"
       - "CHANGELOG.md"
       - "core.py"
       - "scripts/build_site.py"

@@ -234,6 +234,10 @@
 <section id="doc-ci" data-group="Integration">
     <h2>Releasing from CI</h2>
     <p>One HTTP call per release. Vermicelli picks the next version from the increment's settings and answers with it, so the pipeline can tag the image or build.</p>
+    <figure class="vm-guide-flow">
+        <cicd-animation></cicd-animation>
+        <figcaption>From a commit to a healthy deployment: CI asks Vermicelli for the version, and Vermicelli then checks where it runs.</figcaption>
+    </figure>
     {% call code('HTTP') %}POST {{ base_url }}/app/&lt;application id&gt;/update_version
 X-API-Key: $VERMICELLI_API_KEY
 Content-Type: application/json

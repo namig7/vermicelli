@@ -34,6 +34,14 @@
         <li>{{ icon('activity') }}<b>Monitor</b><span>Health, uptime and outages, on a schedule</span></li>
         <li>{{ icon('trending-up') }}<b>Promote</b><span>Drift and time to production</span></li>
       </ol>
+      <div class="flow-demo">
+        <div>
+          <h3>One release, start to finish</h3>
+          <p>CI asks for the next version with one API call and tags the build with it. Vermicelli then checks every environment on a schedule, so a release counts as done when the deployment really runs it and is healthy.</p>
+          <p><a href="docs.html#doc-ci">How to release from CI {{ icon('arrow-right') }}</a></p>
+        </div>
+        <cicd-animation></cicd-animation>
+      </div>
     </div>
   </section>
 
@@ -183,3 +191,4 @@ docker run -d --name vermicelli -p 8000:8000 \
     </div>
   </section>
 {% endblock %}
+{% block scripts %}<script src="{{ root }}assets/js/cicd-animation.js"></script>{% endblock %}

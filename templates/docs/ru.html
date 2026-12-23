@@ -234,6 +234,10 @@
 <section id="doc-ci" data-group="Интеграция">
     <h2>Релизы из CI</h2>
     <p>Один HTTP-запрос на релиз. Vermicelli выбирает следующую версию по настройкам инкремента и возвращает её, чтобы пайплайн мог пометить образ или сборку.</p>
+    <figure class="vm-guide-flow">
+        <cicd-animation></cicd-animation>
+        <figcaption>От коммита до здорового деплоймента: CI спрашивает версию у Vermicelli, а Vermicelli потом проверяет, где она работает.</figcaption>
+    </figure>
     {% call code('HTTP', 'Копировать') %}POST {{ base_url }}/app/&lt;id приложения&gt;/update_version
 X-API-Key: $VERMICELLI_API_KEY
 Content-Type: application/json

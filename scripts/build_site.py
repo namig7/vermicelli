@@ -161,6 +161,8 @@ def build(out):
     shutil.copy2(STATIC / 'css' / 'tokens.css', out / 'assets' / 'tokens.css')
     shutil.copy2(STATIC / 'css' / 'pages' / 'guide.css', out / 'assets' / 'guide.css')
     shutil.copy2(STATIC / 'public' / 'logo-vermicelli-128.png', out / 'assets' / 'logo.png')
+    (out / 'assets' / 'js').mkdir()
+    shutil.copy2(STATIC / 'js' / 'cicd-animation.js', out / 'assets' / 'js' / 'cicd-animation.js')
     for waves in ('waves-light.svg', 'waves-dark.svg'):
         shutil.copy2(STATIC / 'public' / waves, out / 'assets' / waves)
     for theme in ('light', 'dark'):
