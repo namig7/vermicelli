@@ -37,6 +37,7 @@ jobs:
         with:
           context: .
           load: true
+          pull: true
           tags: vermicelli:test
           build-args: VERSION=${{ env.VERSION }}
           cache-from: type=gha
@@ -71,6 +72,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          pull: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ env.VERSION }}

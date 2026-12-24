@@ -272,7 +272,7 @@ cd /opt/vermicelli && sudo -u vermicelli .venv/bin/python main.py
 
 ```bash
 docker build -t vermicelli:local .
-docker build --build-arg PYTHON_VERSION=3.14.5 -t vermicelli:local .   # pin Python in CI
+docker build --build-arg PYTHON_VERSION=3.14.11 -t vermicelli:local .   # pin Python in CI
 ```
 
 The container applies database migrations and then runs gunicorn with one process and eight threads. `WEB_THREADS` and `WEB_CONCURRENCY` (processes; set `SECRET_KEY` as well) change that, `PORT` changes the port inside the container.
@@ -289,10 +289,10 @@ docker exec vermicelli python scripts/reset_db.py    # drop every table and star
 
 ### Publishing the image
 
-Pushing a tag such as `v3.0.0` runs [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml). It checks that the tag equals `APP_VERSION`, starts the image once as a test and pushes `namigg/vermicelli` as `3.0.0`, `3.0` and `latest` for amd64 and arm64. The environment `Vermicelli-DockerHub` (repository Settings → Environments) holds the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write).
+Pushing a tag such as `v3.0.1` runs [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml). It checks that the tag equals `APP_VERSION`, starts the image once as a test and pushes `namigg/vermicelli` as `3.0.1`, `3.0` and `latest` for amd64 and arm64. The environment `Vermicelli-DockerHub` (repository Settings → Environments) holds the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write).
 
 ```bash
-git tag v3.0.0 && git push origin v3.0.0
+git tag v3.0.1 && git push origin v3.0.1
 ```
 
 By hand, on a computer with Docker:
@@ -300,8 +300,8 @@ By hand, on a computer with Docker:
 ```bash
 docker login -u namigg
 docker buildx create --use --name vermicelli
-docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=3.0.0 \
-  -t namigg/vermicelli:3.0.0 -t namigg/vermicelli:3.0 -t namigg/vermicelli:latest --push .
+docker buildx build --platform linux/amd64,linux/arm64 --pull --build-arg VERSION=3.0.1 \
+  -t namigg/vermicelli:3.0.1 -t namigg/vermicelli:3.0 -t namigg/vermicelli:latest --push .
 ```
 
 More options and troubleshooting are in the [documentation](https://namig7.github.io/vermicelli/docs.html) (also inside the app) and the [wiki](https://github.com/namig7/vermicelli/wiki).

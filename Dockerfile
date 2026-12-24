@@ -1,5 +1,6 @@
 # Vermicelli for linux/amd64 and linux/arm64. Every dependency has a prebuilt wheel, so no compiler is needed.
-ARG PYTHON_VERSION=3.14.5
+# 3.14 is the newest 3.14.x, so every release picks up the current Python and Debian security fixes.
+ARG PYTHON_VERSION=3.14
 FROM python:${PYTHON_VERSION}-slim
 
 ARG VERSION=dev
@@ -17,9 +18,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# The requirements first, so Docker reuses this layer while they do not change
+# The requirements first, so Docker reuses this layer while they do not change.
+# The running app does not need pip, so it does not stay in the image.
 COPY requirements.txt .
-RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt
+RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
+    && pip uninstall -y --root-user-action=ignore pip
 
 COPY . .
 

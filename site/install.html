@@ -293,7 +293,7 @@ docker exec vermicelli python scripts/reset_db.py    <span class="c"># drop ever
         <h3>Build the image yourself</h3>
         <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>
 <pre>docker build -t vermicelli:local .
-docker build --build-arg PYTHON_VERSION=3.14.5 -t vermicelli:local .   <span class="c"># pin Python in CI</span></pre></div>
+docker build --build-arg PYTHON_VERSION=3.14.11 -t vermicelli:local .   <span class="c"># pin Python in CI</span></pre></div>
         <p>Use <code>vermicelli:local</code> in place of <code>namigg/vermicelli:latest</code> in any option above.</p>
       </section>
 
