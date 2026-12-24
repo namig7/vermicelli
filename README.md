@@ -1,5 +1,8 @@
 <div align="center" width="100%">
-    <img src="./static/public/logo-vermicelli-w.svg" width="128" alt="" />
+    <picture>
+        <source media="(prefers-color-scheme: light)" srcset="./deploy/logo-light-theme.png">
+        <img src="./static/public/logo-vermicelli-w.svg" width="128" alt="Vermicelli logo">
+    </picture>
 </div>
 
 # Vermicelli
@@ -19,7 +22,10 @@ Vermicelli started as a version counter. Version 3 follows a release from the co
 ![Docker Image Size](https://img.shields.io/docker/image-size/namigg/vermicelli/latest)
 
 <p align="center">
-  <img src="./static/guide/light/overview.webp" width="880" alt="The Vermicelli overview: deployments up, uptime, applications on the latest version and activity">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./static/guide/dark/overview.webp">
+    <img src="./static/guide/light/overview.webp" width="880" alt="The Vermicelli overview: deployments up, uptime, applications on the latest version and activity">
+  </picture>
 </p>
 
 ## What's new in 3.0.0
