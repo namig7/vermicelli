@@ -104,6 +104,7 @@ def static_file_version(endpoint, values):
 APP_VERSION = '3.0.2'
 # The public website: landing page, install guide and documentation (scripts/build_site.py).
 WEBSITE_URL = 'https://namig7.github.io/vermicelli/'
+DOCKER_HUB_URL = 'https://hub.docker.com/r/namigg/vermicelli'
 
 # Database configuration
 DB_ENGINE = os.environ.get("DB_ENGINE", "sqlite").lower()  # By default, uses SQLite
@@ -2500,6 +2501,7 @@ def inject_public_base_url():
         'docs_url': get_system_setting(SETTING_BASE_URL) or EXAMPLE_BASE_URL,
         'app_version': APP_VERSION,
         'website_url': WEBSITE_URL,
+        'docker_hub_url': DOCKER_HUB_URL,
         'ui_language': ui_language_for(user),
         'ui_languages': LANGUAGES,
         'avatar_colors': AVATAR_COLORS,

@@ -1,22 +1,50 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/namig7/vermicelli/master/static/guide/light/overview.webp" width="880" alt="The Vermicelli overview">
+  <img src="https://raw.githubusercontent.com/namig7/vermicelli/master/static/public/logo-vermicelli-badge.png" width="112" alt="Vermicelli logo">
 </p>
 
 # Vermicelli
 
 **The release control room for teams that ship many applications.** Self-hosted, open source.
 
-Vermicelli numbers every release, checks what each environment actually runs and whether it is healthy, and shows who changed what along the way.
+Vermicelli started as a version counter. Version 3 follows a release from the commit to production: it numbers every release, checks what each environment actually runs and whether it is healthy, and shows who changed what along the way.
 
-[Website](https://namig7.github.io/vermicelli/) · [Install](https://namig7.github.io/vermicelli/install.html) · [Documentation](https://namig7.github.io/vermicelli/docs.html) · [GitHub](https://github.com/namig7/vermicelli) · [Changelog](https://github.com/namig7/vermicelli/blob/master/CHANGELOG.md)
+**[Website](https://namig7.github.io/vermicelli/)** · [Documentation](https://namig7.github.io/vermicelli/docs.html) · [GitHub](https://github.com/namig7/vermicelli) · [What's new](https://namig7.github.io/vermicelli/changelog.html)
+
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=flat&logo=github&logoColor=white)](https://github.com/namig7/vermicelli) ![License](https://img.shields.io/github/license/namig7/vermicelli) ![Docker Pulls](https://img.shields.io/docker/pulls/namigg/vermicelli) ![Image Size](https://img.shields.io/docker/image-size/namigg/vermicelli/latest)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/namig7/vermicelli/master/static/guide/light/overview.webp" width="880" alt="The Vermicelli overview: deployments up, uptime, applications on the latest version and activity">
+</p>
 
 ## Features
 
-- **Release from CI** with one API call: semantic versions, release notes and the commit are saved with each release.
-- **See what runs where** across Development, Testing, Staging and Production, and which environments are behind.
-- **Watch health**: scheduled checks of each deployment, 30-day uptime, outages, public status pages and version badges.
-- **Work together**: projects, access per application, an activity log, and Slack, Teams or JSON webhooks.
-- **Run it your way**: SQLite or PostgreSQL, encrypted backups, light and dark themes, English, Spanish and Russian.
+**Release**
+- Semantic versions (`MAJOR.MINOR.PATCH`) with pre-release and build parts in your own pattern.
+- One API call from CI per release, with a separate API key per increment; release notes and the commit are saved with each version.
+- A timeline of every version with search, filters, export and version comparison; links to commits and the latest build of each repository branch (GitHub, GitLab, Gitea).
+
+**Watch**
+- Deployments in four environment types (Development, Testing, Staging, Production); scheduled checks of each deployment's address, `/version` and `/health`.
+- A pipeline view of which version runs where, environments behind the latest release and staging → production time.
+- Application health per environment: 30-day uptime, outages and recovery time.
+- Public status pages per project and version badges for READMEs.
+
+**Work together**
+- Projects with managers and operators, read-only or read-write access per application, project statuses and pins.
+- An overview for each person: starred applications, an activity feed, *Needs attention* with one-click checks, and charts.
+- Notifications in the header and Slack, Teams or JSON webhooks per project.
+- An activity log of every change: who, what and when.
+
+**Run it your way**
+- SQLite or PostgreSQL, on Intel and ARM.
+- Encrypted backups, server logs and system settings for administrators.
+- English, Spanish and Russian; light and dark themes; personal preferences (time zone, date format, start page, table density).
+- A command palette (`Ctrl` + `K`) and keyboard shortcuts (`?`) for everything.
+- *Send feedback* files a GitHub issue from inside the app.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/namig7/vermicelli/master/static/guide/light/overview-pipeline.webp" width="880" alt="The pipeline: which version runs in each environment">
+</p>
 
 ## Tags
 
@@ -50,6 +78,8 @@ Open `http://localhost:8000` and create the first administrator. The database is
 
 ## Docker Compose
 
+With SQLite, using the same `vermicelli.env`:
+
 ```yaml
 services:
   vermicelli:
@@ -66,7 +96,47 @@ services:
       - ./data:/app/data
 ```
 
-Ready-made files for [PostgreSQL](https://github.com/namig7/vermicelli/blob/master/deploy/docker-compose.postgres.yaml), [Kubernetes](https://github.com/namig7/vermicelli/blob/master/deploy/kubernetes.yaml) and [nginx with HTTPS](https://github.com/namig7/vermicelli/blob/master/deploy/nginx.conf) are on GitHub.
+With PostgreSQL, add `POSTGRES_PASSWORD=...` to a file named `.env` next to `compose.yaml`:
+
+```yaml
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: verdb
+      POSTGRES_USER: vermicelli
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vermicelli -d verdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  vermicelli:
+    image: namigg/vermicelli:latest
+    restart: unless-stopped
+    env_file: vermicelli.env
+    environment:
+      DB_ENGINE: postgres
+      DB: verdb
+      DB_USER: vermicelli
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+```
+
+Start either one with `docker compose up -d`. On a server, put a reverse proxy with HTTPS in front of port 8000.
 
 ## Settings
 
@@ -86,6 +156,13 @@ Back up `./data` or your PostgreSQL database first. Then download the new image,
 ```bash
 docker pull namigg/vermicelli:latest
 docker rm -f vermicelli
+```
+
+## Commands in the container
+
+```bash
+docker logs -f vermicelli                            # server log
+docker exec vermicelli python scripts/seed_demo.py   # add sample data to try it out
 ```
 
 ## Help

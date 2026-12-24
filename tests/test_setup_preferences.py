@@ -246,10 +246,11 @@ def test_about_and_documentation_show_the_release_animation(client):
 
 
 def test_website_is_linked_from_the_app(client):
-    from core import WEBSITE_URL
+    from core import DOCKER_HUB_URL, WEBSITE_URL
     login_as(client, create_user('visitor', PLATFORM_ADMIN))
     for path in ('/', '/content/about', '/content/guide'):
-        assert f'href="{WEBSITE_URL}"' in client.get(path).data.decode(), path
+        page = client.get(path).data.decode()
+        assert f'href="{WEBSITE_URL}"' in page and f'href="{DOCKER_HUB_URL}"' in page, path
     client.get('/logout')
     assert f'href="{WEBSITE_URL}"' in client.get('/login').data.decode()
 

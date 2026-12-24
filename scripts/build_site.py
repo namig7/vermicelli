@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / 'site'
 STATIC = ROOT / 'static'
 REPO = 'https://github.com/namig7/vermicelli'
+DOCKER_HUB = 'https://hub.docker.com/r/namigg/vermicelli'
 EXAMPLE_URL = 'https://vermicelli.example.com'
 
 # The documentation pages: language, its own name, output file.
@@ -136,7 +137,7 @@ def build(out):
 
     env = Environment(loader=FileSystemLoader([str(SITE), str(ROOT / 'templates')]),
                       autoescape=select_autoescape(['html']), trim_blocks=False, lstrip_blocks=False)
-    env.globals.update(version=app_version(), repo=REPO, root='', icon=icon, shot=shot, url_for=url_for)
+    env.globals.update(version=app_version(), repo=REPO, docker=DOCKER_HUB, root='', icon=icon, shot=shot, url_for=url_for)
 
     def write(name, template, **context):
         (out / name).write_text(env.get_template(template).render(**context), encoding='utf-8')
