@@ -6,6 +6,12 @@ name: Docker image
 on:
   push:
     tags: ["v*.*.*"]
+  # By hand: copy a version that is already on Docker Hub to GitHub Packages.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version on Docker Hub, e.g. 3.0.2 (it also becomes "latest" on GitHub)
+        required: true
 
 permissions:
   contents: read
@@ -15,6 +21,7 @@ env:
 
 jobs:
   publish:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: Vermicelli-DockerHub
     steps:
@@ -79,3 +86,31 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ env.VERSION }}
           cache-from: type=gha
+
+  # The same image in the repository's Packages section. It is copied, not built again.
+  github-packages:
+    needs: publish
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Copy from Docker Hub
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          version=${VERSION#v}
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a version: $version" >&2
+            exit 1
+          fi
+          target=ghcr.io/namig7/vermicelli
+          docker buildx imagetools create -t "$target:$version" -t "$target:${version%.*}" -t "$target:latest" "$IMAGE:$version"

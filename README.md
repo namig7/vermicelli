@@ -301,6 +301,8 @@ Pushing a tag such as `v3.0.2` runs [`.github/workflows/docker-publish.yml`](.gi
 git tag v3.0.2 && git push origin v3.0.2
 ```
 
+The image is then copied to GitHub Packages (`ghcr.io/namig7/vermicelli`) with the same tags. To copy a version that is already on Docker Hub, run the *Docker image* workflow by hand and enter the version.
+
 The text of the Docker Hub page is in [`deploy/docker-hub.md`](deploy/docker-hub.md); paste it there after changing it.
 
 By hand, on a computer with Docker:
