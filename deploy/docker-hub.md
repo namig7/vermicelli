@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/namig7/vermicelli/master/static/public/logo-vermicelli-badge.png" width="112" alt="Vermicelli logo">
-</p>
+<img src="https://raw.githubusercontent.com/namig7/vermicelli/master/deploy/docker-hub-logo.png" width="816" alt="Vermicelli logo">
 
 # Vermicelli
 
@@ -10,7 +8,7 @@ Vermicelli started as a version counter. Version 3 follows a release from the co
 
 **[Website](https://namig7.github.io/vermicelli/)** · [Documentation](https://namig7.github.io/vermicelli/docs.html) · [GitHub](https://github.com/namig7/vermicelli) · [What's new](https://namig7.github.io/vermicelli/changelog.html)
 
-[![GitHub](https://img.shields.io/badge/GitHub-181717?style=flat&logo=github&logoColor=white)](https://github.com/namig7/vermicelli) ![License](https://img.shields.io/github/license/namig7/vermicelli) ![Docker Pulls](https://img.shields.io/docker/pulls/namigg/vermicelli) ![Image Size](https://img.shields.io/docker/image-size/namigg/vermicelli/latest)
+[![GitHub · MIT license · amd64 and arm64 · SQLite or PostgreSQL](https://raw.githubusercontent.com/namig7/vermicelli/master/deploy/docker-hub-badges.svg)](https://github.com/namig7/vermicelli)
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/namig7/vermicelli/master/static/guide/light/overview.webp" width="880" alt="The Vermicelli overview: deployments up, uptime, applications on the latest version and activity">
