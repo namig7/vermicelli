@@ -369,6 +369,16 @@ curl -H "X-API-Key: $VERMICELLI_API_KEY" \
 ./update.sh --appid 10 --apikey "$VERMICELLI_API_KEY" --url https://vermicelli.example.com --verify 2.5.0 --wait-verified 600   # check only
 ```
 
+## History
+
+Vermicelli has been Python from the start, but each major version was a new take on the idea.
+
+| Version | Made with | Stack | What it was |
+| --- | --- | --- | --- |
+| **1** (2022) | Written by hand | Python 3.9, FastAPI, SQLAlchemy, PostgreSQL, Jinja2 | A small REST API prototype for simple versioning, with one page that shows an application and its version |
+| **2** (2024–2026) | Reworked with ChatGPT and Codex | Flask, SQLAlchemy, PostgreSQL or SQLite, Tailwind CSS, Docker | A real version counter: a web interface with applications, projects and release history, and version updates from CI. Later users and roles, API keys, deployments, repository branches and encrypted backups |
+| **3** (since December 2026) | Reworked with Claude Code | Flask split into modules, SQLAlchemy with Alembic migrations, SQLite or PostgreSQL, gunicorn, its own design system | A release control room: scheduled health checks, uptime, a pipeline of every environment, verified releases, notifications, status pages, three languages and built-in documentation |
+
 ## License
 
 [MIT](LICENSE)
