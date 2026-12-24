@@ -35,7 +35,7 @@
                     <div id="notifPanel" class="vm-notif-panel" role="dialog" aria-label="Notifications" hidden></div>
                 </div>
                 <div class="user-menu">
-                    <button type="button" id="userMenuButton" class="vm-avatar vm-av-{{ avatar_color }}" aria-label="Open account menu" aria-haspopup="menu" aria-expanded="false" aria-controls="userMenuDropdown">{% set avatar_name = (current_user.full_name or current_user.username or '?').split() %}{{ (avatar_name | map('first') | list)[:2] | join | upper }}</button>
+                    <button type="button" id="userMenuButton" class="vm-avatar vm-av-{{ avatar_color }}{{ ' is-single' if avatar_text | length == 1 }}" data-i18n-skip aria-label="Open account menu" aria-haspopup="menu" aria-expanded="false" aria-controls="userMenuDropdown">{{ avatar_text }}</button>
                     <div id="userMenuDropdown" class="vm-menu vm-user-dropdown hidden" role="menu" aria-label="Account">
                         <div class="vm-menu-head">
                             <b>{{ current_user.full_name or current_user.username }}</b>
@@ -96,6 +96,7 @@
             <button type="button" class="vm-app-footer-version" data-whats-new title="What's new in this version" data-i18n-skip>v{{ app_version }}</button>
         </span>
         <nav class="vm-app-footer-links" aria-label="Project links">
+            <a href="{{ website_url }}" target="_blank" rel="noopener noreferrer">Vermicelli website</a>
             <a href="https://github.com/namig7/vermicelli" target="_blank" rel="noopener noreferrer">GitHub</a>
             <a href="/guide" data-page="guide">Documentation</a>
             <button type="button" data-whats-new>What's new</button>

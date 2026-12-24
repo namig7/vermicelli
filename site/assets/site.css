@@ -21,6 +21,7 @@ strong { color: var(--ink); font-weight: 600; }
 .site-head .wrap { display: flex; align-items: center; gap: var(--space-6); height: 60px; }
 .brand { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink); font-weight: 700; font-size: 18px; text-decoration: none; }
 .brand img { width: 28px; height: 28px; }
+[data-theme="dark"] :is(.brand, .site-foot) img { filter: brightness(0) invert(1); }
 .site-nav { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
 .site-nav a { padding: 6px var(--space-3); border-radius: var(--radius-sm); color: var(--ink-body); font-size: 14px; font-weight: 500; text-decoration: none; }
 .site-nav a:hover { background: var(--surface-muted); color: var(--ink); }

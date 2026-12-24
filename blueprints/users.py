@@ -7,6 +7,7 @@ from sqlalchemy import func
 from core import (
     apply_profile_fields,
     AVATAR_COLORS,
+    AVATAR_LETTERS,
     USERNAME_RULE,
     is_valid_username,
     ACCESS_NO_ACCESS,
@@ -135,6 +136,9 @@ def update_me():
     avatar_color = data.get('avatar_color', user.avatar_color)
     if avatar_color not in (None, '') and avatar_color not in AVATAR_COLORS:
         return json_error('Unknown avatar colour.', 400)
+    avatar_letter = str(data.get('avatar_letter', user.avatar_letter) or '').strip().upper()
+    if avatar_letter and (len(avatar_letter) != 1 or avatar_letter not in AVATAR_LETTERS):
+        return json_error('The avatar letter must be one letter from A to Z.', 400)
     overview_hidden = None
     if 'overview_hidden' in data:
         try:
@@ -154,6 +158,7 @@ def update_me():
     user.table_density = table_density
     if avatar_color:
         user.avatar_color = avatar_color
+    user.avatar_letter = avatar_letter or None
     if overview_hidden is not None:
         user.overview_hidden = ','.join(overview_hidden) or None
     log_change('updated', 'user', user.id, user.username, 'Updated account settings.', user)

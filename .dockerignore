@@ -1,5 +1,5 @@
 # The image needs only the app: main.py, core.py, blueprints/, migrations/, alembic.ini,
-# templates/, static/, scripts/ and requirements.txt. Everything below stays out of it.
+# templates/, static/, the database scripts and requirements.txt. Everything below stays out of it.
 
 # Git, CI and tooling
 .git
@@ -55,6 +55,11 @@ deploy/
 Dockerfile
 docker-compose.yaml
 CHANGELOG.md
+README.md
+update.sh
+scripts/build_site.py
+scripts/purge_tailwind.py
+scripts/unify_icons.py
 node_modules/
 
 # Editors and OS files

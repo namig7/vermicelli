@@ -257,7 +257,7 @@
         const detailWork = [user.job_title, user.organization].filter(Boolean).join(' · ');
         $('#userDetailsContent').html(`
             <div class="user-detail-identity">
-                <span class="vm-person-avatar vm-av-${escapeHtml(user.avatar_color || 'egg')}" aria-hidden="true">${escapeHtml(user.initials || '?')}</span>
+                <span class="vm-person-avatar vm-av-${escapeHtml(user.avatar_color || 'egg')}${(user.avatar_text || '?').length === 1 ? ' is-single' : ''}" aria-hidden="true" data-i18n-skip>${escapeHtml(user.avatar_text || '?')}</span>
                 <div class="min-w-0">
                     <h4 data-i18n-skip>${escapeHtml(detailName)}</h4>
                     <p data-i18n-skip>@${escapeHtml(user.username)}${detailWork ? ' · ' + escapeHtml(detailWork) : ''}</p>

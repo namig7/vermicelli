@@ -54,11 +54,12 @@
         return node;
     }
 
-    function setViewAll(key, count, limit, builder) {
+    // The expand button shows whenever the card has something to open.
+    function setViewAll(key, count, builder) {
         var button = document.querySelector('[data-view-all="' + key + '"]');
         viewAll[key] = builder;
         if (!button) return;
-        button.hidden = !(count > (limit || 0));
+        button.hidden = !count;
         button.title = 'View all · ' + count;
         button.setAttribute('aria-label', 'View all · ' + count);
     }
@@ -540,7 +541,7 @@
             if (button.getAttribute('data-drift') === 'drifting') button.textContent = data.drifting ? 'Drifting · ' + data.drifting : 'Drifting';
         });
         container.textContent = '';
-        setViewAll('drift', 0, 0, null);
+        setViewAll('drift', 0, null);
         if (!data.rows.length) {
             container.appendChild(empty('No deployments to compare', 'Add a deployment URL on an application to see which version each environment runs.'));
             return;
@@ -551,7 +552,7 @@
             return;
         }
         container.appendChild(fitScroll(el('div', { class: 'vm-ov-scroll vm-pipe-scroll', tabindex: '0', 'aria-label': 'Pipeline' }, [driftList(rows)])));
-        setViewAll('drift', rows.length, 6, function () { return el('div', { class: 'vm-pipe-modal' }, [driftLegend(), driftList(rows)]); });
+        setViewAll('drift', rows.length, function () { return el('div', { class: 'vm-pipe-modal' }, [driftLegend(), driftList(rows)]); });
         container.appendChild(el('div', { class: 'vm-ov-foot' }, [driftLegend()]));
     }
 
@@ -635,7 +636,7 @@
         leadPairSlider();
         var data = leadData();
         var rows = (data && data.rows) || [];
-        setViewAll('promotion', rows.length, 0, rows.length ? function () { return leadList(rows); } : null);
+        setViewAll('promotion', rows.length, rows.length ? function () { return leadList(rows); } : null);
         if (!rows.length) {
             container.appendChild(empty('No times yet', 'A version needs to reach both environments while they are checked.', 'plate'));
             return;
@@ -643,23 +644,18 @@
         container.appendChild(promotionSummary(data));
         container.appendChild(el('p', { class: 'vm-attn-group-head', text: 'Slowest first' }));
         container.appendChild(el('div', { class: 'vm-ov-scroll vm-lead-scroll', tabindex: '0', 'aria-label': 'Time to production' }, [leadList(rows)]));
-        container.appendChild(el('div', { class: 'vm-ov-foot' }, [promotionNote()]));
     }
 
     function leadList(rows) {
         var list = el('ul', { class: 'vm-lead-list' });
         rows.slice().sort(function (a, b) { return b.average_hours - a.average_hours; }).forEach(function (row) {
             list.appendChild(el('li', { class: 'vm-lead-row', 'data-ov-row': '1' }, [
-                appButton('vm-release-app', row.application_id, row.application_name, { stack: true }),
+                appButton('vm-release-app', row.application_id, row.application_name),
                 el('span', { class: 'vm-lead-samples', text: row.samples + (row.samples === 1 ? ' version' : ' versions') }),
                 el('b', { class: 'vm-time-pill is-' + promoBucket(row.average_hours)[2], text: hoursLabel(row.average_hours) })
             ]));
         });
         return list;
-    }
-
-    function promotionNote() {
-        return el('span', { class: 'vm-pipe-note', text: 'Time = average of the last 10 versions from their first check on the first environment to their first check on the second.' });
     }
 
     function envClass(type) { return 'env-' + (STAGE_LABEL[type] ? type : 'other'); }
@@ -778,7 +774,6 @@
         { key: 'house', title: 'Housekeeping', types: ['owner', 'key'], tone: 'is-muted',
           help: 'Release keys that need tidying up. The application keeps working, but a key without an active owner can no longer release, and a key unused for more than 90 days is probably safe to turn off.' }
     ];
-    var ATTENTION_CARD = 6;
 
     // How a never-released version follows the latest release, in semantic versioning terms.
     var STEP_TAG = {
@@ -900,7 +895,7 @@
     function renderAttention(data) {
         var container = document.getElementById('overviewAttention');
         container.textContent = '';
-        setViewAll('attention', data.items.length, ATTENTION_CARD, function () { return el('div', null, [attentionGroups(data.items), hiddenBlock(data.hidden)]); });
+        setViewAll('attention', data.items.length, function () { return el('div', null, [attentionGroups(data.items), hiddenBlock(data.hidden)]); });
         if (!data.writable_count) {
             container.appendChild(empty('Nothing you can change', 'Problems are listed for applications where you have write access.', 'bowl'));
             return;
@@ -969,17 +964,20 @@
     function activitySummary(data, total) {
         var periods = data.days / 7;
         var change = data.previous_total ? Math.round((total - data.previous_total) / data.previous_total * 100) : null;
-        function fact(label, value, note, tone) {
+        var before = change === null ? (data.previous_total === 0 && total ? 'None in the previous period' : null) : (change >= 0 ? '+' : '') + change + '% vs previous period';
+        function fact(label, value, note) {
             return el('div', { class: 'vm-act-fact' }, [
-                el('span', { class: 'vm-act-label', text: label }),
-                el('span', { class: 'vm-act-value', text: value }),
-                note ? el('span', { class: 'vm-act-note' + (tone ? ' ' + tone : ''), text: note }) : null
+                el('div', { class: 'vm-stat-label', text: label }),
+                el('div', { class: 'vm-act-figure' }, [
+                    el('span', { class: 'vm-stat-value', text: value }),
+                    note ? el('span', { class: 'vm-stat-delta', text: note }) : null
+                ])
             ]);
         }
         return el('div', { class: 'vm-act-facts' }, [
-            fact('Releases', total.toLocaleString('en-US'), change === null ? (data.previous_total === 0 && total ? 'None in the previous period' : null) : (change >= 0 ? '+' : '') + change + '% vs previous period', change === null ? '' : (change >= 0 ? 'up' : 'down')),
+            fact('Releases', total.toLocaleString('en-US'), before),
             fact('Per week', (Math.round(total / Math.max(periods, 1) * 10) / 10).toLocaleString('en-US')),
-            fact('Applications releasing', data.rows.length + ' of ' + (data.application_count || data.rows.length))
+            fact('Applications', data.rows.length + ' of ' + (data.application_count || data.rows.length), 'with a release')
         ]);
     }
 
@@ -991,19 +989,23 @@
         for (var i = 0; i < n; i++) sums.push(chart.major ? ACTIVITY_KINDS.reduce(function (acc, kind) { return acc + ((chart[kind[0]] || [])[i] || 0); }, 0) : (data.totals[i] || 0));
         var max = Math.max.apply(null, sums.concat([1]));
         var unit = chartDays === 1 ? 'day' : 'week';
-        var cols = el('div', { class: 'vm-act-cols', role: 'img', 'aria-label': 'Releases per ' + unit + ': ' + sums.join(', ') });
-        var axis = el('div', { class: 'vm-act-axis', 'aria-hidden': 'true' });
+        var dense = n > 31 ? ' is-dense' : '';
+        var cols = el('div', { class: 'vm-act-cols' + dense, role: 'img', 'aria-label': 'Releases per ' + unit + ': ' + sums.join(', ') });
+        var axis = el('div', { class: 'vm-act-axis' + dense, 'aria-hidden': 'true' });
         var lastMonth = -1;
+        // The first column names its month only when the next month's label is far enough not to touch it.
+        var daysLeft = new Date(start.getFullYear(), start.getMonth() + 1, 1) - start;
+        var firstFits = daysLeft / DAY / chartDays >= Math.ceil(n / 16);
         for (var j = 0; j < n; j++) {
             var from = new Date(start.getTime() + j * chartDays * DAY);
             var kinds = ACTIVITY_KINDS.filter(function (kind) { return (chart[kind[0]] || [])[j]; }).map(function (kind) { return chart[kind[0]][j] + ' ' + kind[1]; });
             var col = el('div', { class: 'vm-act-col', title: (chartDays === 1 ? fmtShort(from) : 'Week of ' + fmtShort(from)) + ': ' + sums[j] + (sums[j] === 1 ? ' release' : ' releases') + (kinds.length ? ' (' + kinds.join(', ') + ')' : '') });
-            var bar = el('i', { class: 'vm-act-bar' });
-            bar.style.height = (sums[j] ? Math.max(4, sums[j] / max * 100) : 0) + '%';
+            var bar = el('i', { class: 'vm-act-bar' + (sums[j] ? ' is-on' : '') });
+            if (sums[j]) bar.style.height = Math.max(8, sums[j] / max * 100) + '%';
             col.appendChild(bar);
             cols.appendChild(col);
             var tick = el('span');
-            if (from.getMonth() !== lastMonth && (j === 0 || from.getDate() <= chartDays)) {
+            if (from.getMonth() !== lastMonth && (j === 0 ? firstFits || from.getDate() <= chartDays : from.getDate() <= chartDays)) {
                 tick.textContent = from.toLocaleDateString(document.documentElement.lang || undefined, { month: 'short' });
                 lastMonth = from.getMonth();
             }
@@ -1035,8 +1037,8 @@
             bar.firstChild.style.width = Math.max(2, row.total / most * 100) + '%';
             list.appendChild(el('li', { class: 'vm-act-row', 'data-ov-row': '1', title: marks.length ? kindText(marks) : null }, [
                 el('div', { class: 'vm-act-name' }, [
-                    appButton('vm-release-app', row.application_id, row.application_name, { stack: true }),
-                    last ? el('span', { class: 'vm-act-split', text: last }) : null
+                    appButton('vm-release-app', row.application_id, row.application_name),
+                    last ? el('span', { class: 'vm-act-last', text: last }) : null
                 ]),
                 bar,
                 el('span', { class: 'vm-act-total', text: String(row.total) })
@@ -1053,7 +1055,7 @@
         var chartDays = data.chart_days || data.bucket_days || 1;
         container.textContent = '';
         sub.textContent = 'Releases recorded ' + fmtDay(start) + ' – ' + fmtDay(end);
-        setViewAll('heatmap', data.rows.length, ACTIVITY_TOP, function () { return heatmapGrid(data); });
+        setViewAll('heatmap', data.rows.length, function () { return heatmapGrid(data); });
         if (!data.rows.length) {
             container.appendChild(empty('No releases in this period', fmtDay(start) + ' – ' + fmtDay(end)));
             return;
@@ -1260,7 +1262,7 @@
         var build = feedFilter === 'release'
             ? function () { return releaseTable(items); }
             : function () { return feedGroups(items); };
-        setViewAll('feed', items.length, 8, build);
+        setViewAll('feed', items.length, build);
         if (!data.items.length) {
             container.appendChild(empty('Nothing new this week', 'Releases, deployments picking up a version and health changes will show up here.'));
             return;

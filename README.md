@@ -8,6 +8,8 @@
 
 Vermicelli started as a version counter. Version 3 follows a release from the commit to production: it numbers every release, checks what each environment actually runs and whether it is healthy, and shows who changed what along the way.
 
+**[Website](https://namig7.github.io/vermicelli/)** · [Install](https://namig7.github.io/vermicelli/install.html) · [Documentation](https://namig7.github.io/vermicelli/docs.html)
+
 [![GitHub](https://img.shields.io/badge/GitHub-181717?style=flat&logo=github&logoColor=white)](https://github.com/namig7/vermicelli)
 ![GitHub License](https://img.shields.io/github/license/namig7/vermicelli)
 ![GitHub last commit](https://img.shields.io/github/last-commit/namig7/vermicelli)
@@ -222,7 +224,7 @@ sudo useradd --system --home /opt/vermicelli vermicelli
 sudo git clone https://github.com/namig7/vermicelli /opt/vermicelli
 cd /opt/vermicelli
 sudo python3 -m venv .venv
-sudo .venv/bin/pip install -r requirements.txt gunicorn
+sudo .venv/bin/pip install -r requirements.txt
 sudo cp .env.example .env
 sudo sed -i "s|^SECRET_KEY=.*|SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')|" .env
 sudo chown -R vermicelli:vermicelli /opt/vermicelli
@@ -254,7 +256,7 @@ To update, run git and pip as the service user, so every file stays writable by 
 ```bash
 cd /opt/vermicelli
 sudo -u vermicelli git pull
-sudo -u vermicelli .venv/bin/pip install -r requirements.txt gunicorn
+sudo -u vermicelli .venv/bin/pip install -r requirements.txt
 sudo cp deploy/vermicelli.service /etc/systemd/system/ && sudo systemctl daemon-reload
 sudo systemctl restart vermicelli
 ```
@@ -273,6 +275,8 @@ docker build -t vermicelli:local .
 docker build --build-arg PYTHON_VERSION=3.14.5 -t vermicelli:local .   # pin Python in CI
 ```
 
+The container applies database migrations and then runs gunicorn with one process and eight threads. `WEB_THREADS` and `WEB_CONCURRENCY` (processes; set `SECRET_KEY` as well) change that, `PORT` changes the port inside the container.
+
 Use `vermicelli:local` in place of `namigg/vermicelli:latest` in any option above.
 
 ### Database commands in a container
@@ -283,7 +287,24 @@ docker exec vermicelli python scripts/seed_demo.py   # add sample data
 docker exec vermicelli python scripts/reset_db.py    # drop every table and start over
 ```
 
-More options and troubleshooting are in the in-app Documentation and the [wiki](https://github.com/namig7/vermicelli/wiki).
+### Publishing the image
+
+Pushing a tag such as `v3.0.0` runs [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml). It checks that the tag equals `APP_VERSION`, starts the image once as a test and pushes `namigg/vermicelli` as `3.0.0`, `3.0` and `latest` for amd64 and arm64. The repository needs the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write).
+
+```bash
+git tag v3.0.0 && git push origin v3.0.0
+```
+
+By hand, on a computer with Docker:
+
+```bash
+docker login -u namigg
+docker buildx create --use --name vermicelli
+docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=3.0.0 \
+  -t namigg/vermicelli:3.0.0 -t namigg/vermicelli:3.0 -t namigg/vermicelli:latest --push .
+```
+
+More options and troubleshooting are in the [documentation](https://namig7.github.io/vermicelli/docs.html) (also inside the app) and the [wiki](https://github.com/namig7/vermicelli/wiki).
 
 ## Releasing from CI
 
@@ -341,3 +362,5 @@ curl -H "X-API-Key: $VERMICELLI_API_KEY" \
 ## License
 
 [MIT](LICENSE)
+
+The avatar letters use the *Aldentica* pasta font by Alex Testere & Pauliina Siniauer ([SaveurMagazine/pastafont](https://github.com/SaveurMagazine/pastafont)). The font is theirs and is not covered by the MIT license.

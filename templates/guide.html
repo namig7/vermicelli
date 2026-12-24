@@ -3,7 +3,7 @@
      static/guide/light/ and static/guide/dark/ and use fictional demo data. -->
 <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/guide.css') }}">
 {% set doc_language = ui_language if ui_language in ('en', 'es', 'ru') else 'en' %}
-{% set base_url = vermicelli_url or 'https://vermicelli.example.com' %}
+{% set base_url = docs_url %}
 <div class="vm-guide-page">
     <div class="vm-page-head">
         <div class="vm-page-head-text">
@@ -12,6 +12,7 @@
         </div>
         <div class="vm-page-actions">
             <button type="button" class="vm-btn vm-btn-secondary" data-whats-new>What's new</button>
+            <a class="vm-btn vm-btn-ghost" href="{{ website_url }}" target="_blank" rel="noopener noreferrer">Vermicelli website</a>
             <a class="vm-btn vm-btn-ghost" href="https://github.com/namig7/vermicelli" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
     </div>

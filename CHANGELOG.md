@@ -25,6 +25,10 @@ Vermicelli is now a release control room: versions, environments, deployment hea
 
 ### People and access
 - Projects with managers and operators, access per application, project statuses and pins.
+- The Docker image runs gunicorn instead of the development server, checks its own health and is built for amd64 and arm64.
+- The overview asks the database far less often. Withdrawn releases no longer count as the latest version in lists and project details.
+- Links to the Vermicelli website in the footer, on the sign-in and status pages, in About and in the command palette.
+- Avatars with pasta letters: your initials or one letter you pick.
 - Profiles with avatars and job details. Admins open anyone's details from any username.
 - Notifications in the header, plus Slack, Teams or JSON webhooks per project.
 

@@ -6,7 +6,8 @@ import core
 from test_url import create_user, login_as
 from test_release_insights import make_app
 
-from main import ApplicationDeployment, Version, db, utc_now
+from core import PLATFORM_ADMIN
+from main import Application, ApplicationDeployment, Project, Version, db, utc_now
 
 client = test_url.client
 
@@ -314,3 +315,20 @@ def test_a_withdrawn_release_is_no_longer_waited_for(client, monkeypatch):
     assert client.post(f'/api/application/{app_obj.id}/versions/restore', json={'version': '1.1.0'}).status_code == 200
     assert not unreleased(client)
     assert Version.query.filter_by(application_id=app_obj.id, number='1.1.0').one().withdrawn_at is None
+
+
+def test_a_withdrawn_release_is_not_the_latest_in_lists(client):
+    app_obj = Application(name='withdrawn-latest')
+    project = Project(name='Withdrawn', status='Draft')
+    project.applications.append(app_obj)
+    db.session.add(project)
+    db.session.flush()
+    now = utc_now()
+    db.session.add(Version(application_id=app_obj.id, number='1.0.0', version_type='semver', change_date=now - timedelta(days=2)))
+    db.session.add(Version(application_id=app_obj.id, number='1.1.0', version_type='semver', change_date=now - timedelta(days=1), withdrawn_at=now))
+    db.session.commit()
+    login_as(client, create_user('lists-admin', PLATFORM_ADMIN))
+    listed = next(item for item in client.get('/get_applications_data').get_json() if item['id'] == app_obj.id)
+    detailed = client.get(f'/project/{project.id}').get_json()['applications'][0]
+    overview = client.get('/api/overview').get_json()['my_applications']['items'][0]
+    assert (listed['version_info'], detailed['current_version'], overview['latest']) == ('1.0.0', '1.0.0', '1.0.0')

@@ -24,6 +24,7 @@ from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import create_engine, or_, text
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import selectinload
 from flask_session import Session
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -101,6 +102,8 @@ def static_file_version(endpoint, values):
 
 # The release shown in the footer, on About and in "What's new" (keep CHANGELOG.md in step).
 APP_VERSION = '3.0.0'
+# The public website: landing page, install guide and documentation (scripts/build_site.py).
+WEBSITE_URL = 'https://namig7.github.io/vermicelli/'
 
 # Database configuration
 DB_ENGINE = os.environ.get("DB_ENGINE", "sqlite").lower()  # By default, uses SQLite
@@ -1721,6 +1724,15 @@ def user_initials(user):
     return (''.join(part[0] for part in name[:2]) or '?').upper()
 
 
+# The letters of the avatar font (static/fonts/Aldentica-Regular.ttf).
+AVATAR_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+
+def user_avatar_text(user):
+    """What the avatar shows: the letter the user picked, otherwise their initials."""
+    return getattr(user, 'avatar_letter', None) or user_initials(user)
+
+
 class User(db.Model):
     """Represents an authenticated user and their platform role."""
     __tablename__ = 'users'
@@ -1742,6 +1754,7 @@ class User(db.Model):
     overview_hidden = db.Column(db.String(255))
     feed_seen_at = db.Column(db.DateTime)
     avatar_color = db.Column(db.String(20), default=random_avatar_color)
+    avatar_letter = db.Column(db.String(1))
     job_title = db.Column(db.String(120))
     organization = db.Column(db.String(120))
     department = db.Column(db.String(120))
@@ -2055,6 +2068,8 @@ class DeploymentCheck(db.Model):
 
 
 SETTING_BASE_URL = 'base_url'
+# Shown in the documentation until an admin sets the address, instead of the host of the current request.
+EXAMPLE_BASE_URL = 'https://vermicelli.example.com'
 SETTING_GIT_PROVIDERS = 'git_providers'
 SETTING_DEFAULT_LANGUAGE = 'default_language'
 SETTING_SELF_SIGNUP = 'self_signup'
@@ -2463,11 +2478,15 @@ def inject_public_base_url():
         db.session.rollback()
     return {
         'vermicelli_url': public_base_url(),
+        'docs_url': get_system_setting(SETTING_BASE_URL) or EXAMPLE_BASE_URL,
         'app_version': APP_VERSION,
+        'website_url': WEBSITE_URL,
         'ui_language': ui_language_for(user),
         'ui_languages': LANGUAGES,
         'avatar_colors': AVATAR_COLORS,
         'avatar_color': user_avatar_color(user),
+        'avatar_letters': AVATAR_LETTERS,
+        'avatar_text': user_avatar_text(user),
         'ui_translations': ui_translations,
         'table_density': user_table_density(user),
         'git_providers': enabled_git_providers(),
@@ -4211,9 +4230,12 @@ def import_backup_payload(payload):
 OVERVIEW_MATRIX_TYPES = DEPLOYMENT_TYPES
 
 
-def visible_applications_for_user(user):
-    """Applications the user can view, mirroring fetch_applications_data's scoping."""
-    query = Application.query
+def visible_applications_for_user(user, load=()):
+    """Applications the user can view, mirroring fetch_applications_data's scoping.
+
+    load: relationships the caller goes through for every application (besides the projects), so each
+    is read with one query instead of one per application."""
+    query = Application.query.options(selectinload(Application.projects), *(selectinload(relation) for relation in load))
     project_ids = accessible_project_ids(user)
     if project_ids is not None:
         application_ids = [membership.application_id for membership in user.application_memberships] if user else []
@@ -4299,10 +4321,10 @@ def overview_projects_for_user(user, applications):
     return sorted(projects.values(), key=lambda project: project.name.lower())
 
 
-def overview_scope(user, project_id=None):
+def overview_scope(user, project_id=None, load=()):
     """Applications the overview covers (optionally one project), the filterable projects,
     the selected project and every version per application, newest first."""
-    applications = visible_applications_for_user(user)
+    applications = visible_applications_for_user(user, load)
     projects = overview_projects_for_user(user, applications)
     selected_project = None
     if project_id is not None:
@@ -4721,7 +4743,8 @@ def application_project_name(app_obj):
 
 def build_overview_data(user, project_id=None, heatmap_start=None, heatmap_end=None):
     now = utc_now()
-    applications, projects, selected_project, versions_by_app = overview_scope(user, project_id)
+    applications, projects, selected_project, versions_by_app = overview_scope(user, project_id, load=(
+        Application.deployments, Application.repository_branches, Application.version_increments))
     app_by_id = {app_obj.id: app_obj for app_obj in applications}
     nests = project_nest_states(projects, user)
 
@@ -4825,7 +4848,7 @@ def build_overview_data(user, project_id=None, heatmap_start=None, heatmap_end=N
         'project_name': selected_project.name if selected_project else None,
         'my_applications': overview_my_applications(user, applications, versions_by_app, writable, now),
         'heatmap': overview_release_heatmap(applications, versions_by_app, now, heatmap_start, heatmap_end),
-        'attention': overview_attention(user, applications, writable, now),
+        'attention': overview_attention(user, applications, writable, now, versions_by_app),
         'promotion': overview_promotion_times(applications),
         'promotion_pairs': overview_promotion_pairs(applications),
         'uptime': overview_uptime(applications, now),
@@ -4901,6 +4924,8 @@ def overview_my_applications(user, applications, versions_by_app, writable, now)
     included), most recently released first."""
     favorite_ids = {favorite.application_id for favorite in (user.favorites if user else [])}
     mine = list(applications)
+    # A withdrawn release is not the latest one: the pipeline and the details page skip it as well.
+    versions_by_app = {app_id: [version for version in versions if not version.withdrawn_at] for app_id, versions in versions_by_app.items()}
 
     def sort_key(app_obj):
         history = versions_by_app.get(app_obj.id) or []
@@ -5322,16 +5347,15 @@ def deployment_version_issues(app_obj, now, window_minutes=None, index=None, ski
     return items
 
 
-def unverified_release_attention(app_obj, now):
-    """The latest release if no healthy deployment has reported it in time."""
+def unverified_release_attention(app_obj, now, versions, window_minutes):
+    """The latest release if no healthy deployment has reported it in time. versions: newest first."""
     if not any((d.base_url or '').strip() for d in app_obj.deployments):
         return []
-    active = Version.query.filter(Version.application_id == app_obj.id, Version.withdrawn_at.is_(None)).order_by(
-        Version.change_date.desc(), Version.id.desc()).limit(2).all()
+    active = [version for version in versions if version.withdrawn_at is None][:2]
     if not active or active[0].verified_at is not None:
         return []
     latest = active[0]
-    info = release_verifications(app_obj.id, [latest], now=now)[latest.id]
+    info = release_verifications(app_obj.id, [latest], now=now, window_minutes=window_minutes)[latest.id]
     if info['status'] not in ('overdue', 'failing'):
         return []
     previous = active[1].number if len(active) > 1 else None
@@ -5350,9 +5374,11 @@ def unverified_release_attention(app_obj, now):
     }]
 
 
-def overview_attention(user, applications, writable, now):
+def overview_attention(user, applications, writable, now, versions_by_app):
     """Things a person who can change the application should fix. Only writable applications are listed."""
     items = []
+    window_minutes = rollout_window_minutes()
+    index = release_index(writable)
     for app_obj in applications:
         if app_obj.id not in writable:
             continue
@@ -5387,10 +5413,10 @@ def overview_attention(user, applications, writable, now):
                         'title': f'Key "{increment.name}" unused for {warning["days"]} days',
                         'detail': warning['text'],
                     })
-        unverified = unverified_release_attention(app_obj, now)
+        unverified = unverified_release_attention(app_obj, now, versions_by_app[app_obj.id], window_minutes)
         items.extend(unverified)
         # While the latest release has reached no deployment, one item for it says enough.
-        items.extend(deployment_version_issues(app_obj, now, skip_behind=bool(unverified)))
+        items.extend(deployment_version_issues(app_obj, now, window_minutes, index, skip_behind=bool(unverified)))
     # Items someone already decided about are set aside until the time or the version changes.
     active = active_acknowledgements([app_obj.id for app_obj in applications if app_obj.id in writable], now)
     shown, hidden = [], []
@@ -5879,6 +5905,8 @@ def serialize_user(user, display_user=None):
         'overview_hidden': user_overview_hidden(user),
         'avatar_color': user_avatar_color(user),
         'initials': user_initials(user),
+        'avatar_letter': user.avatar_letter or '',
+        'avatar_text': user_avatar_text(user),
         'job_title': user.job_title or '',
         'organization': user.organization or '',
         'department': user.department or '',

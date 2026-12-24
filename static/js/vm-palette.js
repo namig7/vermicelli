@@ -24,6 +24,7 @@
         { label: 'Switch to dark theme', hint: 'Theme', keywords: 'appearance mode night', run: function () { setTheme('dark'); } },
         { label: 'Use system theme', hint: 'Theme', keywords: 'appearance mode auto', run: function () { setTheme('system'); } },
         { label: 'Documentation', hint: 'Help', keywords: 'docs guide help manual api integration ci', run: function () { go('guide'); } },
+        { label: 'Vermicelli website', hint: 'Help', keywords: 'landing home site install', run: function () { window.open('https://namig7.github.io/vermicelli/', '_blank', 'noopener'); } },
         { label: 'Sign out', hint: 'Account', keywords: 'logout log out', run: function () { window.location.href = '/logout'; } }
     ];
 

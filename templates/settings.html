@@ -29,8 +29,8 @@
 
     <section id="profileTab" class="settings-tab-panel" role="tabpanel" aria-labelledby="profileTabButton">
         <section class="settings-panel settings-identity p-6">
-            <button type="button" id="settingsAvatarButton" class="settings-avatar-btn" aria-label="Change avatar colour" title="Change avatar colour" data-no-ib>
-                <span id="settingsAvatar" class="settings-avatar" aria-hidden="true"></span>
+            <button type="button" id="settingsAvatarButton" class="settings-avatar-btn" aria-label="Change avatar" title="Change avatar" data-no-ib>
+                <span id="settingsAvatar" class="settings-avatar" aria-hidden="true" data-i18n-skip></span>
                 <span class="settings-avatar-edit" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="pencil" aria-hidden="true"><path d="M1.93 12.73 L2.33 10.54 A0.91 0.91 0 0 1 2.58 10.05 L9.06 3.58 A2.18 2.18 0 0 1 12.15 3.58 L12.41 3.84 A2.18 2.18 0 0 1 12.41 6.93 L5.94 13.41 A0.91 0.91 0 0 1 5.46 13.66 L3.26 14.06 A1.14 1.14 0 0 1 1.93 12.73 Z"/><path d="M9.48 5.10 L10.89 6.51"/></svg></span>
             </button>
             <div class="min-w-0">
@@ -385,7 +385,11 @@
 
 <template id="settingsAvatarTemplate">
     <div class="settings-avatar-modal">
-        <span class="settings-avatar settings-avatar-preview" aria-hidden="true"></span>
+        <span class="settings-avatar settings-avatar-preview" aria-hidden="true" data-i18n-skip></span>
+        <div class="vm-letter-picker" role="radiogroup" aria-label="Avatar letter">
+            <button type="button" role="radio" class="vm-letter vm-letter-initials" data-avatar-letter="" data-no-ib>Initials</button>
+            {% for letter in avatar_letters %}<button type="button" role="radio" class="vm-letter" data-avatar-letter="{{ letter }}" aria-label="{{ letter }}" data-i18n-skip data-no-ib>{{ letter }}</button>{% endfor %}
+        </div>
         <div class="vm-avatar-picker" id="settingsAvatarPicker" role="radiogroup" aria-label="Avatar colour">
                     {% for color in avatar_colors %}<button type="button" role="radio" class="vm-avatar-swatch vm-av-{{ color }}" data-avatar-color="{{ color }}" aria-checked="{{ 'true' if color == avatar_color else 'false' }}" aria-label="{{ color | replace('wholewheat', 'whole wheat') | replace('squid', 'squid ink') | capitalize }}" title="{{ color | replace('wholewheat', 'whole wheat') | replace('squid', 'squid ink') | capitalize }}" data-no-ib></button>{% endfor %}
                 </div>

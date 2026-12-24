@@ -1,6 +1,6 @@
 /*
  * <cicd-animation>: a release on its way from a commit to monitoring, in the look of Vermicelli.
- * Used by the documentation (app and website) and the website's home page. No dependencies.
+ * Used by About, the documentation (app and website) and the website's home page. No dependencies.
  *
  *   <script src="cicd-animation.js" defer></script>
  *   <cicd-animation version="1.4.2" lang="en"></cicd-animation>

@@ -16,13 +16,14 @@
                 <a href="https://github.com/namig7/vermicelli" target="_blank" rel="noopener noreferrer" class="vm-btn vm-btn-secondary"><span data-vm-icon="code"></span>Source code</a>
                 <button type="button" class="vm-btn vm-btn-ghost" onclick="window.VM && VM.feedback && VM.feedback()"><span data-vm-icon="message-square-text"></span>Send feedback</button>
             </div>
-            <p class="vm-about-meta">MIT License · <a href="https://github.com/namig7/vermicelli/releases" target="_blank" rel="noopener noreferrer">Releases</a> · <a href="https://hub.docker.com/r/namigg/vermicelli" target="_blank" rel="noopener noreferrer">Docker Hub</a></p>
+            <p class="vm-about-meta">MIT License · <a href="{{ website_url }}" target="_blank" rel="noopener noreferrer">Vermicelli website</a> · <a href="https://github.com/namig7/vermicelli/releases" target="_blank" rel="noopener noreferrer">Releases</a> · <a href="https://hub.docker.com/r/namigg/vermicelli" target="_blank" rel="noopener noreferrer">Docker Hub</a></p>
         </div>
     </section>
 
     <section aria-labelledby="aboutFlowTitle">
         <h2 id="aboutFlowTitle" class="vm-about-h2">From commit to production</h2>
         <p class="vm-about-lead">Every release goes through the same steps. Vermicelli keeps track of each one, so nobody has to ask which version runs where.</p>
+        <div class="vm-about-journey">
         <ol class="vm-about-flow">
             <li><span data-vm-icon="branch"></span><b>Commit</b><small>Branches and builds from GitHub, GitLab or Gitea</small></li>
             <li><span data-vm-icon="tag"></span><b>Release</b><small>The next version number, notes and author</small></li>
@@ -30,6 +31,8 @@
             <li><span data-vm-icon="activity"></span><b>Monitor</b><small>Health, uptime and outages, on a schedule</small></li>
             <li><span data-vm-icon="trending-up"></span><b>Promote</b><small>Drift and time to production</small></li>
         </ol>
+        <cicd-animation></cicd-animation>
+        </div>
     </section>
 
     <section aria-labelledby="aboutWhatTitle">
@@ -134,7 +137,7 @@ sudo useradd --system --home /opt/vermicelli vermicelli
 sudo git clone https://github.com/namig7/vermicelli /opt/vermicelli
 cd /opt/vermicelli
 sudo python3 -m venv .venv
-sudo .venv/bin/pip install -r requirements.txt gunicorn
+sudo .venv/bin/pip install -r requirements.txt
 sudo cp .env.example .env
 sudo sed -i "s|^SECRET_KEY=.*|SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')|" .env
 sudo chown -R vermicelli:vermicelli /opt/vermicelli
@@ -153,7 +156,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now vermicelli</pre><but
                 <li><span data-vm-icon="layers"></span>The increment decides which part goes up: major, minor, patch or a pre-release</li>
                 <li><span data-vm-icon="message-square-text"></span>Release notes come from your commit message</li>
             </ul>
-            <div class="vm-about-code"><pre data-i18n-skip>curl -X POST "{{ vermicelli_url or 'https://vermicelli.example.com' }}/app/APP_ID/update_version" \
+            <div class="vm-about-code"><pre data-i18n-skip>curl -X POST "{{ docs_url }}/app/APP_ID/update_version" \
   -H "X-API-Key: $VERMICELLI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"release_notes": "Add Apple Pay support",
@@ -174,3 +177,4 @@ sudo systemctl daemon-reload && sudo systemctl enable --now vermicelli</pre><but
     </section>
 </div>
 <script src="{{ url_for('static', filename='js/pages/about.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cicd-animation.js') }}"></script>

@@ -256,8 +256,7 @@ var settingsTimezoneOptions = JSON.parse(document.getElementById('settingsData')
     function renderSettings(user) {
         currentUser = user;
         const displayName = user.full_name || user.username;
-        $('#settingsAvatar').text(user.initials || '?');
-        setAvatarColor(user.avatar_color);
+        showAvatar(user);
         $('#settingsDisplayName').text(displayName);
         $('#settingsUsernameMeta').text(`@${user.username}`);
         $('#settingsUserIdDisplay').text(user.id);
@@ -398,54 +397,62 @@ var settingsTimezoneOptions = JSON.parse(document.getElementById('settingsData')
         $('#settingsEditModalMessage').text('').removeClass('text-red-600 text-green-600');
     }
 
-    // Avatar colour: the settings avatar and the header button show the same ingredient.
-    // The colour is picked in a modal opened from the avatar; it is saved on confirm.
-    function setAvatarColor(color) {
-        if (!color) return;
-        $('#settingsAvatar, #userMenuButton').each(function () {
-            this.className = this.className.replace(/\bvm-av-[a-z]+\b/g, '').trim() + ' vm-av-' + color;
-        });
-        if (currentUser) currentUser.avatar_color = color;
+    // Avatar: the settings avatar and the header button show the same letters on the same ingredient.
+    // Both are picked in a modal opened from the avatar and saved on confirm.
+    function paintAvatar(node, text, color) {
+        node.textContent = text;
+        node.classList.toggle('is-single', text.length === 1);
+        node.className = node.className.replace(/\bvm-av-[a-z]+\b/g, '').trim() + ' vm-av-' + color;
     }
 
-    function pickAvatarColor(root, color) {
-        const preview = root.querySelector('.settings-avatar-preview');
-        preview.className = preview.className.replace(/\bvm-av-[a-z]+\b/g, '').trim() + ' vm-av-' + color;
-        root.querySelectorAll('[data-avatar-color]').forEach(function (node) {
-            node.setAttribute('aria-checked', node.getAttribute('data-avatar-color') === color ? 'true' : 'false');
+    function showAvatar(user) {
+        document.querySelectorAll('#settingsAvatar, #userMenuButton').forEach(function (node) {
+            paintAvatar(node, user.avatar_text || '?', user.avatar_color);
         });
     }
 
     function openAvatarModal() {
         const template = document.getElementById('settingsAvatarTemplate');
-        if (!template || !window.VM || !VM.dialog) return;
+        if (!template || !currentUser || !window.VM || !VM.dialog) return;
         const root = template.content.firstElementChild.cloneNode(true);
-        let chosen = (currentUser && currentUser.avatar_color) || root.querySelector('[data-avatar-color]').getAttribute('data-avatar-color');
-        root.querySelector('.settings-avatar-preview').textContent = (currentUser && currentUser.initials) || '?';
-        pickAvatarColor(root, chosen);
+        const chosen = { avatar_color: currentUser.avatar_color, avatar_letter: currentUser.avatar_letter || '' };
+        function check(attribute, value) {
+            root.querySelectorAll('[' + attribute + ']').forEach(function (node) {
+                node.setAttribute('aria-checked', node.getAttribute(attribute) === value ? 'true' : 'false');
+            });
+        }
+        function preview() {
+            paintAvatar(root.querySelector('.settings-avatar-preview'), chosen.avatar_letter || currentUser.initials || '?', chosen.avatar_color);
+            check('data-avatar-color', chosen.avatar_color);
+            check('data-avatar-letter', chosen.avatar_letter);
+        }
+        preview();
         root.addEventListener('click', function (event) {
-            const swatch = event.target.closest('[data-avatar-color]');
-            if (!swatch) return;
-            chosen = swatch.getAttribute('data-avatar-color');
-            pickAvatarColor(root, chosen);
+            const option = event.target.closest('[data-avatar-color], [data-avatar-letter]');
+            if (!option) return;
+            if (option.hasAttribute('data-avatar-color')) chosen.avatar_color = option.getAttribute('data-avatar-color');
+            else chosen.avatar_letter = option.getAttribute('data-avatar-letter');
+            preview();
         });
         VM.dialog({
-            title: 'Avatar colour',
-            subtitle: 'Pick the colour behind your initials. Everyone sees it.',
+            title: 'Avatar',
+            subtitle: 'Pick a pasta letter and a colour. Everyone sees them.',
             content: root,
             showCancelButton: true,
             confirmButtonText: 'Save'
         }).then(function (result) {
-            if (!result.isConfirmed || !chosen) return;
-            const previous = currentUser && currentUser.avatar_color;
-            setAvatarColor(chosen);
-            $.ajax({ url: '/api/me', method: 'PUT', contentType: 'application/json', data: JSON.stringify({ avatar_color: chosen }) })
-                .done(function (user) { setAvatarColor(user.avatar_color); showStatus('#generalSettingsMessage', 'Saved'); })
-                .fail(function (error) { setAvatarColor(previous); showMessage('#generalSettingsMessage', requestError(error), true); });
+            if (!result.isConfirmed) return;
+            $.ajax({ url: '/api/me', method: 'PUT', contentType: 'application/json', data: JSON.stringify(chosen) })
+                .done(function (user) {
+                    ['avatar_color', 'avatar_letter', 'avatar_text'].forEach(function (key) { currentUser[key] = user[key]; });
+                    showAvatar(user);
+                    showStatus('#generalSettingsMessage', 'Saved');
+                })
+                .fail(function (error) { showMessage('#generalSettingsMessage', requestError(error), true); });
         });
     }
 
-    $(document).off('click.avatarColor').on('click.avatarColor', '#settingsAvatarButton', openAvatarModal);
+    $(document).off('click.avatar').on('click.avatar', '#settingsAvatarButton', openAvatarModal);
 
     function loadSettings() {
         $.getJSON('/api/me').done(function(user) {

@@ -156,6 +156,24 @@ def test_avatar_colour_is_picked_at_sign_up_and_changed_in_settings(client):
     assert create_user('fresh').avatar_color in AVATAR_COLORS
 
 
+def test_avatar_shows_initials_or_a_chosen_letter(client):
+    user = create_user('jdoe', PLATFORM_ADMIN)
+    user.full_name = 'John Doe'
+    db.session.commit()
+    login_as(client, user)
+    assert '>JD</button>' in client.get('/').data.decode()
+
+    chosen = client.put('/api/me', json={'avatar_letter': 'q'}).get_json()
+    assert (chosen['avatar_letter'], chosen['avatar_text'], chosen['initials']) == ('Q', 'Q', 'JD')
+    header = client.get('/').data.decode()
+    assert '>Q</button>' in header and 'is-single' in header
+    # Other settings keep the letter; unusable letters are refused; an empty one goes back to initials.
+    assert client.put('/api/me', json={'full_name': 'Jane Doe'}).get_json()['avatar_text'] == 'Q'
+    for bad in ('QQ', '7', 'Ж'):
+        assert client.put('/api/me', json={'avatar_letter': bad}).status_code == 400
+    assert client.put('/api/me', json={'avatar_letter': ''}).get_json()['avatar_text'] == 'JD'
+
+
 def test_users_have_optional_work_details(client):
     admin = create_user('admin', PLATFORM_ADMIN)
     worker = create_user('worker')
@@ -204,3 +222,40 @@ def test_users_bulk_actions_skip_self_and_last_admin(client):
 
     login_as(client, create_user('plain'))
     assert client.post('/api/users/bulk', json={'action': 'enable', 'ids': ids}).status_code == 403
+
+
+def test_files_named_in_stylesheets_exist():
+    import re
+    from pathlib import Path
+    css = Path(__file__).resolve().parent.parent / 'static' / 'css'
+    checked = 0
+    for sheet in css.rglob('*.css'):
+        for target in re.findall(r'url\(\s*["\']?([^"\')]+)', sheet.read_text(encoding='utf-8')):
+            if target.startswith(('data:', '#', 'http', '%23')):
+                continue
+            checked += 1
+            assert (sheet.parent / target).is_file(), f'{sheet.name}: {target}'
+    assert checked
+
+
+def test_about_and_documentation_show_the_release_animation(client):
+    login_as(client, create_user('reader'))
+    for page in ('about', 'guide'):
+        body = client.get(f'/content/{page}').data.decode()
+        assert body.count('<cicd-animation>') == 1 and 'js/cicd-animation.js' in body
+
+
+def test_website_is_linked_from_the_app(client):
+    from core import WEBSITE_URL
+    login_as(client, create_user('visitor', PLATFORM_ADMIN))
+    for path in ('/', '/content/about', '/content/guide'):
+        assert f'href="{WEBSITE_URL}"' in client.get(path).data.decode(), path
+    client.get('/logout')
+    assert f'href="{WEBSITE_URL}"' in client.get('/login').data.decode()
+
+
+def test_documentation_shows_a_neutral_address_until_one_is_set(client):
+    login_as(client, create_user('reader', PLATFORM_ADMIN))
+    for path in ('/content/guide', '/content/about'):
+        page = client.get(path).data.decode()
+        assert 'http://localhost/' not in page and 'https://vermicelli.example.com' in page, path

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from flask import Blueprint, jsonify, make_response, render_template, request
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import selectinload
 
 from core import (
     AttentionAcknowledgement,
@@ -111,7 +112,6 @@ from core import (
     store_increment_api_key,
     sync_application_repository_branches,
     touch_projects,
-    utc_now,
     validate_prerelease_identifier,
     version_build_number,
     version_increment_from_request_key,
@@ -942,14 +942,15 @@ def fetch_applications_data():
         )
 
     applications = [
-        app_obj for app_obj in query.order_by(Application.id).all()
+        app_obj for app_obj in query.options(
+            selectinload(Application.projects), selectinload(Application.deployments)).order_by(Application.id).all()
         if can_view_application(user, app_obj)
     ]
     favorite_ids = {favorite.application_id for favorite in (user.favorites if user else [])}
-    # The two newest versions of every listed application, in one query.
+    # The two newest versions of every listed application that were not withdrawn, in one query.
     recent_versions = {}
     if applications:
-        for version in Version.query.filter(Version.application_id.in_([app_obj.id for app_obj in applications])).order_by(
+        for version in Version.query.filter(Version.application_id.in_([app_obj.id for app_obj in applications]), Version.withdrawn_at.is_(None)).order_by(
                 Version.change_date.desc(), Version.id.desc()).all():
             history = recent_versions.setdefault(version.application_id, [])
             if len(history) < 2:

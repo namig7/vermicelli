@@ -85,7 +85,7 @@
     <p>One row per application, one column per environment: Development → Testing → Staging → Production. Each dot is a deployment, coloured by state; a number on the line tells how many releases an environment is behind. <strong>Drifting</strong> shows only applications where something is down or behind; <strong>All</strong> shows every application with deployments. The environment list narrows it to one environment.</p>
     {{ shot('overview-pipeline', 'The pipeline with drift.') }}
     <h3>Release activity and Time to production</h3>
-    <p><strong>Release activity</strong> counts releases in a period you pick (30 days to a year, or a custom range) and draws the busiest applications as strands: a big loop for a major release, a small loop for a minor one and a wave for a patch. <strong>Time to production</strong> shows how long versions take from one environment to a later one, with the fastest and the slowest applications.</p>
+    <p><strong>Release activity</strong> counts releases in a period you pick (30 days to a year, or a custom range): how many there were, how they spread over time, and which applications release the most. Point at a column to see major, minor and patch releases. <strong>Time to production</strong> shows how long versions take from one environment to a later one, with the fastest and the slowest applications.</p>
     {{ shot('overview-charts', 'Release activity and Time to production.') }}
     <h3>Make it yours</h3>
     <p>The project list at the top narrows the whole page to one project (only projects you belong to are listed). <strong>Customize</strong> (the grid button) turns modules on and off; the choice is saved to your account. The expand button on a module opens it full size.</p>
@@ -219,7 +219,7 @@
     <h2>Account settings</h2>
     <p>Open the account menu (your initials, top right) and choose <strong>Settings</strong>. Each tab has its own address: <code>/settings#preferences</code>, <code>#security</code>, <code>#activity</code>.</p>
     <ul>
-        <li><strong>Profile</strong> — avatar colour, name, e-mail, job title, organization, department and location, and the access you have.</li>
+        <li><strong>Profile</strong> — avatar (your initials or one pasta letter, and a colour), name, e-mail, job title, organization, department and location, and the access you have.</li>
         <li><strong>Preferences</strong> — language, time zone and date format; theme and table density; the start page; the Overview modules. Changes are saved at once.</li>
         <li><strong>Security</strong> — your password and every browser signed in to your account, with device, address and time. Sign out one session, all others, or everywhere.</li>
         <li><strong>My activity</strong> — releases you made and changes you saved.</li>

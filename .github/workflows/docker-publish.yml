@@ -1,0 +1,75 @@
+# Builds the image for amd64 and arm64 and pushes it to Docker Hub when a version tag (v3.0.0) is pushed.
+# Needs the repository variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN.
+name: Docker image
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: namigg/vermicelli
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag is the version of the app
+        run: |
+          version=$(sed -n "s/^APP_VERSION = '\(.*\)'$/\1/p" core.py)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match APP_VERSION $version in core.py" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build for this machine
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: vermicelli:test
+          build-args: VERSION=${{ env.VERSION }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start it and open the first page
+        run: |
+          docker run -d --name test -p 8000:8000 -e SECRET_KEY=test vermicelli:test
+          for _ in $(seq 30); do
+            if curl -fsSL http://127.0.0.1:8000/ | grep -q 'Welcome to Vermicelli'; then exit 0; fi
+            sleep 1
+          done
+          docker logs test
+          exit 1
+
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build for both platforms and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ env.VERSION }}
+          cache-from: type=gha

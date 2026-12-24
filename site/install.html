@@ -169,7 +169,7 @@ sudo useradd --system --home /opt/vermicelli vermicelli
 sudo git clone https://github.com/namig7/vermicelli /opt/vermicelli
 cd /opt/vermicelli
 sudo python3 -m venv .venv
-sudo .venv/bin/pip install -r requirements.txt gunicorn
+sudo .venv/bin/pip install -r requirements.txt
 sudo cp .env.example .env
 sudo sed -i "s|^SECRET_KEY=.*|SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')|" .env
 sudo chown -R vermicelli:vermicelli /opt/vermicelli
@@ -282,7 +282,7 @@ DB_SSLMODE=require</pre></div>
           <li><strong>Docker:</strong> <code>docker pull namigg/vermicelli:latest</code>, then remove and recreate the container with the same volume and <code>SECRET_KEY</code>.</li>
           <li><strong>Compose:</strong> <code>docker compose -f deploy/docker-compose.&lt;sqlite|postgres&gt;.yaml pull</code>, then <code>up -d</code>.</li>
           <li><strong>Kubernetes:</strong> <code>kubectl -n vermicelli rollout restart deployment/vermicelli</code> (the image uses the <code>latest</code> tag).</li>
-          <li><strong>systemd:</strong> as the service user, <code>sudo -u vermicelli git pull</code> and <code>sudo -u vermicelli .venv/bin/pip install -r requirements.txt gunicorn</code>, then <code>sudo systemctl restart vermicelli</code>. Running them as root leaves files the service cannot write.</li>
+          <li><strong>systemd:</strong> as the service user, <code>sudo -u vermicelli git pull</code> and <code>sudo -u vermicelli .venv/bin/pip install -r requirements.txt</code>, then <code>sudo systemctl restart vermicelli</code>. Running them as root leaves files the service cannot write.</li>
         </ul>
         <p>Database migrations are applied on start; existing databases created before migrations existed are adopted without data loss. Export a backup first from <strong>System settings → Backups</strong>.</p>
         <h3>Database commands in a container</h3>

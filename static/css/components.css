@@ -33,9 +33,7 @@
 .vm-badge-brand { background: var(--brand-soft); color: var(--brand-ink); }
 .vm-badge-success { background: var(--success-soft); color: var(--success); }
 .vm-badge-danger { background: var(--danger-soft); color: var(--danger); }
-.vm-badge-warning { background: var(--warning-soft); color: var(--warning); }
 .vm-badge-info { background: var(--info-soft); color: var(--info); }
-.vm-badge-violet { background: var(--accent-violet-soft); color: var(--accent-violet); }
 .vm-badge-outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .vm-badge-muted { background: transparent; color: var(--ink-muted); box-shadow: inset 0 0 0 1px var(--line); }
 .vm-badge .vm-mono { font-size: 12px; }
@@ -44,10 +42,6 @@
 .vm-status { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 13px; color: var(--ink-body); }
 .vm-dot { width: 10px; height: 10px; border-radius: var(--radius-full); background: var(--ink-muted); flex: 0 0 auto; }
 .vm-dot-success { background: var(--success); }
-.vm-dot-danger { background: var(--danger); }
-.vm-dot-warning { background: var(--warning); }
-.vm-dot-brand { background: var(--brand); }
-.vm-dot-live { box-shadow: 0 0 0 3px var(--success-soft); }
 
 /* Spinner */
 /* A strand that ties a loop and lets it go (static/art/loader-*.svg). */
@@ -107,7 +101,7 @@ select.vm-input { appearance: none; padding-right: 36px; background-image: linea
 .vm-nav a { padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); color: var(--ink-body); font-weight: 500; font-size: 14px; text-decoration: none; }
 .vm-nav a:hover { background: var(--surface-muted); color: var(--ink); }
 .vm-nav a[aria-current="page"] { background: var(--brand-soft); color: var(--brand-ink); }
-.vm-avatar { display: inline-flex; align-items: center; justify-content: center; width: var(--icon-button); height: var(--icon-button); border: 0; border-radius: var(--radius-full); background: var(--brand); color: var(--on-brand); font: 700 14px/1 var(--font-sans); cursor: pointer; }
+.vm-avatar { display: inline-flex; align-items: center; justify-content: center; width: var(--icon-button); height: var(--icon-button); border: 0; border-radius: var(--radius-full); background: var(--brand); color: var(--on-brand); cursor: pointer; }
 .vm-menu { min-width: 224px; padding: var(--space-1); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
 .vm-menu-head { padding: var(--space-2) var(--space-3) var(--space-3); border-bottom: 1px solid var(--line); margin-bottom: var(--space-1); }
 .vm-menu-head b { display: block; color: var(--ink); font-size: 14px; }
@@ -130,9 +124,7 @@ select.vm-input { appearance: none; padding-right: 36px; background-image: linea
 .vm-toast span { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
 .vm-toast .vm-icon-md { margin-top: 1px; }
 .vm-banner { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); font-size: 14px; }
-.vm-banner-warning { background: var(--warning-soft); color: var(--warning); }
 .vm-banner-danger { background: var(--danger-soft); color: var(--danger); }
-.vm-banner-info { background: var(--info-soft); color: var(--info); }
 
 /* Empty state */
 .vm-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-10) var(--space-6); text-align: center; border: 1px dashed var(--line-control); border-radius: var(--radius-lg); background: var(--surface); }
@@ -521,6 +513,17 @@ html:not(#vm-a):not(#vm-b) .vm-av-porcini { --av: #8b6c52; --av-ink: #ffffff; }
 html:not(#vm-a):not(#vm-b) .vm-av-olive { --av: #6b6a4a; --av-ink: #ffffff; }
 html:not(#vm-a):not(#vm-b) .vm-av-squid { --av: #3d4550; --av-ink: #ffffff; }
 html:not(#vm-a):not(#vm-b) :is(.vm-avatar, .settings-avatar)[class*="vm-av-"] { background: var(--av) !important; color: var(--av-ink) !important; }
+/* Avatar letters are pasta (static/fonts/README.md): initials, or one larger letter. The font is drawn
+   in thin outlines, so a hair of stroke keeps it readable at header size. */
+@font-face { font-family: "Aldentica"; src: url("../fonts/Aldentica-Regular.ttf") format("truetype"); font-display: swap; }
+html:not(#vm-a):not(#vm-b) :is(.vm-avatar, .settings-avatar, .vm-person-avatar) { font: 400 calc(var(--av-size, 32px) * .44)/1 var(--font-avatar); letter-spacing: 0; -webkit-text-stroke: .35px currentColor; }
+html:not(#vm-a):not(#vm-b) :is(.vm-avatar, .settings-avatar, .vm-person-avatar).is-single { font-size: calc(var(--av-size, 32px) * .69); }
+.vm-letter-picker { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 360px; }
+html:not(#vm-a):not(#vm-b) .vm-letter { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; min-width: 0; min-height: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: 400 24px/1 var(--font-avatar); -webkit-text-stroke: .25px currentColor; cursor: pointer; }
+html:not(#vm-a):not(#vm-b) .vm-letter:hover { background: var(--surface-muted); }
+html:not(#vm-a):not(#vm-b) .vm-letter[aria-checked="true"] { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 1px var(--brand); }
+html:not(#vm-a):not(#vm-b) .vm-letter:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+html:not(#vm-a):not(#vm-b) .vm-letter-initials { width: auto; padding: 0 var(--space-3); font: 600 13px/1 var(--font-sans); -webkit-text-stroke: 0; }
 html:not(#vm-a):not(#vm-b) .vm-avatar[class*="vm-av-"]:hover, html:not(#vm-a):not(#vm-b) .vm-avatar[class*="vm-av-"][aria-expanded="true"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--av) 35%, transparent); }
 .vm-avatar-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .vm-avatar-field { border: 0; padding: 0; margin-left: 0; margin-right: 0; }
@@ -655,7 +658,7 @@ html:not(#vm-a):not(#vm-b) .vm-access-chip.is-current { border-color: var(--bran
 .vm-ss-option { padding-right: calc(var(--space-2) + 4px); }
 
 /* Avatar used in the user details dialog. */
-.vm-person-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 50%; background: var(--av, var(--brand)); color: var(--av-ink, var(--on-brand)); font: 600 24px/1 var(--font-sans); letter-spacing: .02em; }
+.vm-person-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 50%; background: var(--av, var(--brand)); color: var(--av-ink, var(--on-brand)); --av-size: 64px; }
 /* Usernames open the user details dialog only for admins; for everyone else they stay plain text. */
 body[data-platform-role="admin"] .vm-access-chip button.open-access-user-details { cursor: pointer; }
 body[data-platform-role="admin"] .vm-access-chip button.open-access-user-details:hover { color: var(--brand-ink); text-decoration: underline; text-underline-offset: 2px; }

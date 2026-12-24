@@ -6,6 +6,7 @@ import secrets
 from datetime import datetime
 from flask import Blueprint, jsonify, make_response, render_template, request
 from sqlalchemy import func
+from sqlalchemy.orm import selectinload
 
 from core import (
     application_environment_states,
@@ -56,6 +57,7 @@ from core import (
     project_role_display_code,
     project_role_display_label,
     project_webhook_events,
+    release_index,
     serialize_project_access_summary,
     serialize_project_application_option,
     touch_project,
@@ -228,7 +230,9 @@ def get_projects_data():
             })
         projects_query = projects_query.filter(Project.id.in_(project_ids))
 
-    projects = projects_query.all()
+    with_applications = selectinload(Project.applications)
+    projects = projects_query.options(
+        with_applications.selectinload(Application.projects), with_applications.selectinload(Application.deployments)).all()
 
     def project_access_sort_value(project):
         return project_role_display_code(user, project.id) or access_code(project_access_level_for_user(user, project.id)) or ''
@@ -466,9 +470,13 @@ def get_project_details(project_id):
         return json_error('You do not have access to this project.', 403)
     project_access_level = project_access_level_for_user(current, project_id)
 
-    def latest_application_version_number(app_obj):
-        latest_version = Version.query.filter_by(application_id=app_obj.id).order_by(Version.change_date.desc()).first()
-        return latest_version.number if latest_version else 'No versions available'
+    visible = [
+        app_obj for app_obj in sorted(project.applications, key=lambda item: item.name.lower())
+        if is_project_admin(current, project_id) or has_platform_role(current, PLATFORM_ADMIN) or can_view_application(current, app_obj)
+    ]
+    # Withdrawn releases do not count: deployments are compared with the newest one that ships.
+    releases = release_index([app_obj.id for app_obj in visible])
+    latest_numbers = {app_id: entry[0].number for app_id, entry in releases.items()}
 
     return jsonify({
         'id': project.id,
@@ -495,12 +503,11 @@ def get_project_details(project_id):
                 'access_label': access_label(application_access_level_for_user(current, app)),
                 'access_code': access_code(application_access_level_for_user(current, app)),
                 'can_view': can_view_application(current, app),
-                'current_version': latest_application_version_number(app),
-                'nest_state': application_nest_state(app, latest_application_version_number(app)),
-                'environments': application_environment_states(app, latest_application_version_number(app)),
+                'current_version': latest_numbers.get(app.id, 'No versions available'),
+                'nest_state': application_nest_state(app, latest_numbers.get(app.id)),
+                'environments': application_environment_states(app, latest_numbers.get(app.id)),
             }
-            for app in sorted(project.applications, key=lambda item: item.name.lower())
-            if is_project_admin(current, project_id) or has_platform_role(current, PLATFORM_ADMIN) or can_view_application(current, app)
+            for app in visible
         ]
     })
 

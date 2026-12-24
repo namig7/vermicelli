@@ -13,7 +13,7 @@
 <main class="vm-status-page">
     <header class="vm-sp-head">
         <div class="vm-sp-brand">
-            <img src="{{ url_for('static', filename='public/logo-vermicelli-128.png') }}" alt="" aria-hidden="true">
+            <img class="site-logo" src="{{ url_for('static', filename='public/logo-vermicelli-128.png') }}" alt="" aria-hidden="true">
             <span>Status</span>
         </div>
         <h1 data-i18n-skip>{{ project.name }}</h1>
@@ -74,7 +74,7 @@
 
     <footer class="vm-sp-foot">
         <span>Uptime covers the last 30 days of health checks.</span>
-        <span>Updated {{ generated }} · Powered by Vermicelli</span>
+        <span>Updated {{ generated }} · Powered by <a href="{{ website_url }}" target="_blank" rel="noopener noreferrer">Vermicelli</a></span>
     </footer>
 </main>
 {% endblock %}
