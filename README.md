@@ -289,7 +289,7 @@ docker exec vermicelli python scripts/reset_db.py    # drop every table and star
 
 ### Publishing the image
 
-Pushing a tag such as `v3.0.0` runs [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml). It checks that the tag equals `APP_VERSION`, starts the image once as a test and pushes `namigg/vermicelli` as `3.0.0`, `3.0` and `latest` for amd64 and arm64. The repository needs the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write).
+Pushing a tag such as `v3.0.0` runs [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml). It checks that the tag equals `APP_VERSION`, starts the image once as a test and pushes `namigg/vermicelli` as `3.0.0`, `3.0` and `latest` for amd64 and arm64. The environment `Vermicelli-DockerHub` (repository Settings → Environments) holds the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write).
 
 ```bash
 git tag v3.0.0 && git push origin v3.0.0

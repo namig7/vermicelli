@@ -1,5 +1,6 @@
 # Builds the image for amd64 and arm64 and pushes it to Docker Hub when a version tag (v3.0.0) is pushed.
-# Needs the repository variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN.
+# The variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN are in the environment Vermicelli-DockerHub
+# (repository Settings > Environments).
 name: Docker image
 
 on:
@@ -15,6 +16,7 @@ env:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: Vermicelli-DockerHub
     steps:
       - uses: actions/checkout@v7
 
