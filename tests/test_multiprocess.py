@@ -106,3 +106,16 @@ def test_only_one_process_runs_the_scheduled_checks(tmp_path):
     for worker in workers:
         worker.join(10)
     assert answers == [False, False, True]
+
+
+def test_a_database_in_a_folder_is_relative_to_the_app(monkeypatch, tmp_path):
+    monkeypatch.setattr(core, 'BASE_DIR', tmp_path)
+    monkeypatch.setattr(app, 'instance_path', str(tmp_path / 'instance'))
+    assert core.sqlite_uri('verdb') == 'sqlite:///verdb.db'
+    assert core.sqlite_uri('/srv/verdb') == 'sqlite:////srv/verdb.db'
+    assert core.sqlite_uri('data/verdb') == f'sqlite:///{tmp_path}/data/verdb.db'
+    assert (tmp_path / 'data').is_dir()
+    # a database that already works from instance/ stays where it is
+    (tmp_path / 'instance' / 'old').mkdir(parents=True)
+    (tmp_path / 'instance' / 'old' / 'verdb.db').touch()
+    assert core.sqlite_uri('old/verdb') == 'sqlite:///old/verdb.db'

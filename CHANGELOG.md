@@ -3,6 +3,10 @@
 All notable changes to Vermicelli. Versions follow [Semantic Versioning](https://semver.org/).
 The version shown in the app comes from `APP_VERSION` in `core.py`; keep the two in step.
 
+## 3.0.2
+
+- Fixed: the Docker, Compose and Kubernetes setups with SQLite in `data/` did not start, because the path was looked up inside `instance/`.
+
 ## 3.0.1
 
 - Security: the Docker image is built on the current Python 3.14 and Debian packages and no longer contains pip.

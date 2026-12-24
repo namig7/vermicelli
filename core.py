@@ -101,7 +101,7 @@ def static_file_version(endpoint, values):
 
 
 # The release shown in the footer, on About and in "What's new" (keep CHANGELOG.md in step).
-APP_VERSION = '3.0.1'
+APP_VERSION = '3.0.2'
 # The public website: landing page, install guide and documentation (scripts/build_site.py).
 WEBSITE_URL = 'https://namig7.github.io/vermicelli/'
 
@@ -114,9 +114,28 @@ DB_HOST = os.environ.get("DB_HOST", "localhost")
 DB_PORT = os.environ.get("DB_PORT", "5432")
 DB_SSLMODE = os.environ.get("DB_SSLMODE", "")
 
+
+def sqlite_uri(name):
+    """URI of the SQLite file for a DB value (the path without .db).
+
+    A plain name such as verdb lives in instance/. A path with a folder, such as data/verdb, is
+    relative to the app folder, so in Docker it is in the volume mounted at /app/data.
+    """
+    name = name or 'verdb'
+    path = Path(name)
+    if len(path.parts) > 1 and not path.is_absolute() and not (Path(app.instance_path) / f'{name}.db').exists():
+        path = BASE_DIR / path
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass  # require_writable_data_paths() names the folder
+        name = path.as_posix()
+    return f'sqlite:///{name}.db'
+
+
 # Construct SQLAlchemy URI
 if DB_ENGINE == "sqlite":
-    app.config['SQLALCHEMY_DATABASE_URI'] = f"sqlite:///{DB_NAME}.db"
+    app.config['SQLALCHEMY_DATABASE_URI'] = sqlite_uri(DB_NAME)
 else:
     ssl_query = f"?sslmode={DB_SSLMODE}" if DB_SSLMODE else ""
     app.config['SQLALCHEMY_DATABASE_URI'] = f"postgresql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}{ssl_query}"
@@ -989,7 +1008,7 @@ def setup_database_config_from_request(payload):
 def database_uri_from_setup_config(config):
     engine = config.get('DB_ENGINE', 'sqlite')
     if engine == 'sqlite':
-        return f"sqlite:///{config.get('DB') or 'verdb'}.db"
+        return sqlite_uri(config.get('DB'))
     query = {}
     sslmode = config.get('DB_SSLMODE')
     if sslmode:

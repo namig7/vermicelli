@@ -109,7 +109,7 @@
 docker run -d --name vermicelli --restart unless-stopped \
   -p 8000:8000 \
   -e SECRET_KEY="$(openssl rand -hex 32)" \
-  -e DB_ENGINE=sqlite -e DB=data/verdb \
+  -e DB_ENGINE=sqlite -e DB=/app/data/verdb \
   -v "$(pwd)/data:/app/data" \
   namigg/vermicelli:latest</pre><button type="button" class="vm-btn vm-btn-ghost vm-btn-sm vm-about-copy">Copy</button></div>
             </div>

@@ -63,7 +63,7 @@
 docker run -d --name vermicelli --restart unless-stopped \
   -p 8000:8000 \
   -e SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
-  -e DB_ENGINE=sqlite -e DB=data/verdb \
+  -e DB_ENGINE=sqlite -e DB=/app/data/verdb \
   -v "$(pwd)/data:/app/data" \
   namigg/vermicelli:latest</pre></div>
         <p>Open <code>http://localhost:8000</code>. The database is stored at <code>./data/verdb.db</code> on the host, so it survives container upgrades.</p>
@@ -91,7 +91,7 @@ cp .env.example .env          <span class="c"># set SECRET_KEY (and POSTGRES_PAS
       - ../.env
     environment:
       DB_ENGINE: sqlite
-      DB: data/verdb
+      DB: /app/data/verdb
     ports:
       - "8000:8000"
     volumes:
@@ -251,7 +251,7 @@ sudo nginx -t &amp;&amp; sudo systemctl reload nginx</pre></div>
               <tr><td><code>SECRET_KEY</code></td><td>Signs sessions. Long, random, the same for every worker and restart. Required.</td></tr>
               <tr><td><code>SESSION_TYPE</code></td><td><code>filesystem</code> (default).</td></tr>
               <tr><td><code>DB_ENGINE</code></td><td><code>sqlite</code> (default) or <code>postgres</code>.</td></tr>
-              <tr><td><code>DB</code></td><td>Database name. With SQLite, the file path without <code>.db</code>: in Docker use <code>data/verdb</code> with a volume on <code>/app/data</code>.</td></tr>
+              <tr><td><code>DB</code></td><td>Database name. With SQLite, the file path without <code>.db</code>: in Docker use <code>/app/data/verdb</code> with a volume on <code>/app/data</code>.</td></tr>
               <tr><td><code>DB_USER</code>, <code>DB_PASSWORD</code>, <code>DB_HOST</code>, <code>DB_PORT</code></td><td>PostgreSQL connection.</td></tr>
               <tr><td><code>DB_SSLMODE</code></td><td>PostgreSQL <code>sslmode</code>, for example <code>require</code>. Empty by default.</td></tr>
               <tr><td><code>POSTGRES_PASSWORD</code></td><td>Used by <code>deploy/docker-compose.postgres.yaml</code> for both the database and the app.</td></tr>

@@ -181,7 +181,7 @@ mkdir -p data
 docker run -d --name vermicelli --restart unless-stopped \
   -p 8000:8000 \
   -e SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
-  -e DB_ENGINE=sqlite -e DB=data/verdb \
+  -e DB_ENGINE=sqlite -e DB=/app/data/verdb \
   -v "$(pwd)/data:/app/data" \
   namigg/vermicelli:latest
 ```
@@ -289,19 +289,21 @@ docker exec vermicelli python scripts/reset_db.py    # drop every table and star
 
 ### Publishing the image
 
-Pushing a tag such as `v3.0.1` runs [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml). It checks that the tag equals `APP_VERSION`, starts the image once as a test and pushes `namigg/vermicelli` as `3.0.1`, `3.0` and `latest` for amd64 and arm64. The environment `Vermicelli-DockerHub` (repository Settings → Environments) holds the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write).
+Pushing a tag such as `v3.0.2` runs [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml). It checks that the tag equals `APP_VERSION`, starts the image once as a test and pushes `namigg/vermicelli` as `3.0.2`, `3.0` and `latest` for amd64 and arm64. The environment `Vermicelli-DockerHub` (repository Settings → Environments) holds the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write).
 
 ```bash
-git tag v3.0.1 && git push origin v3.0.1
+git tag v3.0.2 && git push origin v3.0.2
 ```
+
+The text of the Docker Hub page is in [`deploy/docker-hub.md`](deploy/docker-hub.md); paste it there after changing it.
 
 By hand, on a computer with Docker:
 
 ```bash
 docker login -u namigg
 docker buildx create --use --name vermicelli
-docker buildx build --platform linux/amd64,linux/arm64 --pull --build-arg VERSION=3.0.1 \
-  -t namigg/vermicelli:3.0.1 -t namigg/vermicelli:3.0 -t namigg/vermicelli:latest --push .
+docker buildx build --platform linux/amd64,linux/arm64 --pull --build-arg VERSION=3.0.2 \
+  -t namigg/vermicelli:3.0.2 -t namigg/vermicelli:3.0 -t namigg/vermicelli:latest --push .
 ```
 
 More options and troubleshooting are in the [documentation](https://namig7.github.io/vermicelli/docs.html) (also inside the app) and the [wiki](https://github.com/namig7/vermicelli/wiki).
