@@ -104,6 +104,7 @@
         <li><strong>Application health</strong> — every deployment by its last check: down, behind the latest release, healthy and current, or not checked. Pick one environment or all of them; uptime for 30 days is below.</li>
         <li><strong>Recent releases</strong>, <strong>About this application</strong> (project, labels, owner, on call), <strong>Outages, 30 days</strong>, the <strong>Repository</strong> branch with its last commit and build, and the <strong>Version badge</strong>.</li>
     </ul>
+    <p>Add a repository link (GitHub, GitLab, Bitbucket Cloud, Gitea or Forgejo) and Vermicelli reads its branches, last commits and builds: every hour, when you open the application, and with the refresh icon. <strong>No build</strong> means that CI has not run for that commit. Private repositories and your own servers need a token and an address in the server's <code>.env</code>.</p>
     {{ shot('app-health', 'Application health for one environment.') }}
 </section>
 
@@ -141,7 +142,7 @@
         <thead><tr><th>Address</th><th>Expected answer</th></tr></thead>
         <tbody>
             <tr><td><code>&lt;base URL&gt;</code></td><td>Any answer: the service is reachable.</td></tr>
-            <tr><td><code>&lt;base URL&gt;/version</code></td><td>JSON such as <code>{"version": "2.2.0", "environment": "staging"}</code>.</td></tr>
+            <tr><td><code>&lt;base URL&gt;/version</code></td><td>JSON such as <code>{"version": "2.2.0", "environment": "staging", "commit": "4f9c2d1"}</code>.</td></tr>
             <tr><td><code>&lt;base URL&gt;/health</code></td><td>JSON such as <code>{"status": "ok"}</code>; <code>ok</code>, <code>healthy</code>, <code>up</code> and <code>pass</code> count as healthy.</td></tr>
         </tbody>
     </table></div>
@@ -284,6 +285,22 @@ jobs:
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --wait-verified 900 --environment production
 # or, in a later pipeline stage, only check a version that was already created
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --verify 1.4.0 --wait-verified 600{% endcall %}
+    <h3>Confirming the code behind a version</h3>
+    <p>A version number alone does not prove which code runs. When CI sends <code>commit</code> with the release and the deployment returns the same commit on <code>/version</code>, Vermicelli compares both. Put the commit into the build:</p>
+    {% call code('Dockerfile') %}ARG GIT_SHA
+ENV GIT_SHA=$GIT_SHA
+# docker build --build-arg GIT_SHA="$(git rev-parse HEAD)" …
+# GET /version then answers {"version": "1.4.0", "commit": "4f9c2d1…"}{% endcall %}
+    <p>Vermicelli reads <code>commit</code>, <code>commit_sha</code>, <code>git_sha</code>, <code>sha</code> or <code>revision</code>, also inside <code>git</code> or <code>build</code>, as a full or short SHA (at least 7 characters).</p>
+    <div class="vm-guide-table-wrap"><table class="vm-guide-table">
+        <thead><tr><th>The deployment reports</th><th>Result</th></tr></thead>
+        <tbody>
+            <tr><td>Same version, same commit</td><td>Verified, with a ✓ next to the commit.</td></tr>
+            <tr><td>Same version, another commit</td><td>Not verified: <em>Deployed from another commit</em>. The deployment is listed in <strong>Needs attention</strong>.</td></tr>
+            <tr><td>The deployment reports no commit</td><td>Only the version is compared, as before. The Deployments tab shows <em>No commit</em>.</td></tr>
+        </tbody>
+    </table></div>
+    <p>The answer also has <code>commit</code> and <code>commit_verified</code>. Add <code>--require-commit</code> to <code>update.sh</code> to accept only a deployment that reports the released commit.</p>
     <h3>Other API answers</h3>
     <p><code>GET /api/application/&lt;id&gt;</code> returns an application with its versions and links (signed-in users). The answer of a release includes <code>application_url</code>, built from the Vermicelli URL.</p>
 </section>
@@ -303,6 +320,7 @@ jobs:
             <tr><td>A deployment stays grey</td><td>It has never been checked: click the refresh icon on its row, or look at the schedule in System settings.</td></tr>
             <tr><td>A deployment is red</td><td>Its <code>/health</code> answer is not 2xx or reports another status. Open the raw result from its row.</td></tr>
             <tr><td>A webhook never arrives</td><td>Use <strong>Send test</strong> in the project and read the error, then look at System settings → Logs.</td></tr>
+            <tr><td>Repository data cannot be refreshed</td><td>Check the link. A private repository needs a token such as <code>GITLAB_TOKEN</code>; for your own server also set its address, for example <code>GITLAB_URL</code>. A token is sent only to its own server.</td></tr>
         </tbody>
     </table></div>
 </section>

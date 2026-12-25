@@ -104,6 +104,7 @@
         <li><strong>Salud de la aplicación</strong> — cada despliegue según su última comprobación: caído, por detrás de la última versión, sano y al día, o sin comprobar. Elige un entorno o todos; debajo está la disponibilidad de 30 días.</li>
         <li><strong>Versiones recientes</strong>, <strong>Sobre esta aplicación</strong> (proyecto, etiquetas, responsable, guardia), <strong>Caídas, 30 días</strong>, la rama del <strong>Repositorio</strong> con su último commit y build, y la <strong>Distintivo de versión</strong>.</li>
     </ul>
+    <p>Añade un enlace al repositorio (GitHub, GitLab, Bitbucket Cloud, Gitea o Forgejo) y Vermicelli leerá sus ramas, últimos commits y builds: cada hora, al abrir la aplicación y con el icono de recarga. <strong>Sin build</strong> significa que CI no se ejecutó para ese commit. Los repositorios privados y los servidores propios necesitan un token y una dirección en el <code>.env</code> del servidor.</p>
     {{ shot('app-health', 'Salud de la aplicación en un entorno.') }}
 </section>
 
@@ -141,7 +142,7 @@
         <thead><tr><th>Dirección</th><th>Respuesta esperada</th></tr></thead>
         <tbody>
             <tr><td><code>&lt;URL base&gt;</code></td><td>Cualquier respuesta: el servicio es accesible.</td></tr>
-            <tr><td><code>&lt;URL base&gt;/version</code></td><td>JSON como <code>{"version": "2.2.0", "environment": "staging"}</code>.</td></tr>
+            <tr><td><code>&lt;URL base&gt;/version</code></td><td>JSON como <code>{"version": "2.2.0", "environment": "staging", "commit": "4f9c2d1"}</code>.</td></tr>
             <tr><td><code>&lt;URL base&gt;/health</code></td><td>JSON como <code>{"status": "ok"}</code>; <code>ok</code>, <code>healthy</code>, <code>up</code> y <code>pass</code> cuentan como sano.</td></tr>
         </tbody>
     </table></div>
@@ -284,6 +285,22 @@ jobs:
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --wait-verified 900 --environment production
 # o, en una etapa posterior, solo comprobar una versión ya creada
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --verify 1.4.0 --wait-verified 600{% endcall %}
+    <h3>Confirmar el código de una versión</h3>
+    <p>El número de versión no demuestra qué código se ejecuta. Si CI envía <code>commit</code> con la versión y el despliegue devuelve el mismo commit en <code>/version</code>, Vermicelli compara ambos. Incluya el commit en la compilación:</p>
+    {% call code('Dockerfile') %}ARG GIT_SHA
+ENV GIT_SHA=$GIT_SHA
+# docker build --build-arg GIT_SHA="$(git rev-parse HEAD)" …
+# GET /version then answers {"version": "1.4.0", "commit": "4f9c2d1…"}{% endcall %}
+    <p>Vermicelli lee <code>commit</code>, <code>commit_sha</code>, <code>git_sha</code>, <code>sha</code> o <code>revision</code>, también dentro de <code>git</code> o <code>build</code>, como SHA completo o corto (7 caracteres como mínimo).</p>
+    <div class="vm-guide-table-wrap"><table class="vm-guide-table">
+        <thead><tr><th>El despliegue informa</th><th>Resultado</th></tr></thead>
+        <tbody>
+            <tr><td>La misma versión y el mismo commit</td><td>Verificada, con un ✓ junto al commit.</td></tr>
+            <tr><td>La misma versión, otro commit</td><td>Sin verificar: <em>Deployed from another commit</em>. El despliegue aparece en <strong>Needs attention</strong>.</td></tr>
+            <tr><td>El despliegue no informa el commit</td><td>Solo se compara la versión, como antes. La pestaña de despliegues muestra <em>No commit</em>.</td></tr>
+        </tbody>
+    </table></div>
+    <p>La respuesta incluye también <code>commit</code> y <code>commit_verified</code>. Con <code>--require-commit</code>, <code>update.sh</code> solo acepta un despliegue que informe el commit publicado.</p>
     <h3>Otras respuestas de la API</h3>
     <p><code>GET /api/application/&lt;id&gt;</code> devuelve una aplicación con sus versiones y enlaces (usuarios con sesión). La respuesta de una publicación incluye <code>application_url</code>, construida con la URL de Vermicelli.</p>
 </section>
@@ -303,6 +320,7 @@ jobs:
             <tr><td>Un despliegue sigue gris</td><td>Nunca se comprobó: pulsa el icono de recarga de su fila o revisa la programación en Ajustes del sistema.</td></tr>
             <tr><td>Un despliegue está en rojo</td><td>Su respuesta de <code>/health</code> no es 2xx o informa otro estado. Abre el resultado en bruto desde su fila.</td></tr>
             <tr><td>Un webhook no llega</td><td>Usa <strong>Enviar prueba</strong> en el proyecto, lee el error y mira Ajustes del sistema → Registros.</td></tr>
+            <tr><td>Los datos del repositorio no se actualizan</td><td>Revisa el enlace. Un repositorio privado necesita un token como <code>GITLAB_TOKEN</code>; para un servidor propio indica también su dirección, por ejemplo <code>GITLAB_URL</code>. Un token solo se envía a su propio servidor.</td></tr>
         </tbody>
     </table></div>
 </section>

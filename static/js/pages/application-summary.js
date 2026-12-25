@@ -60,7 +60,7 @@
         var deps = data.deployments;
         var states = {};
         deps.pipeline.forEach(function (group) { group.deployments.forEach(function (dep) { states[dep.state] = (states[dep.state] || 0) + 1; }); });
-        var depDelta = !deps.total ? 'No deployments yet' : states.down ? states.down + ' down' : states.behind ? states.behind + ' behind latest' : 'All on the latest version';
+        var depDelta = !deps.total ? 'No deployments yet' : states.down ? states.down + ' down' : deps.other_commit ? deps.other_commit + ' from another commit' : states.behind ? states.behind + ' behind latest' : 'All on the latest version';
         box.appendChild(stat('On latest version', [String(deps.current), el('small', { text: ' / ' + deps.total })], depDelta, null, states.down ? 'down' : ''));
 
         var percent = data.uptime.percent;
@@ -81,10 +81,11 @@
 
     function depChip(dep) {
         var title = dep.name + ' · ' + (STATE_TEXT[dep.state] || dep.state) + ' · ' + dep.checked;
-        return el('li', { class: 'vm-dep vm-dep-' + dep.state, title: title }, [
+        return el('li', { class: 'vm-dep vm-dep-' + dep.state + (dep.commit_check === 'mismatch' ? ' is-other-commit' : ''), title: title }, [
             el('i', { 'aria-hidden': 'true' }),
             dep.name && dep.name.toLowerCase() !== (dep.type_label || '').toLowerCase() ? el('span', { class: 'vm-dep-name', text: dep.name }) : null,
             el('span', { class: 'vm-dep-version', text: dep.version || '—' }),
+            window.VM && VM.commitMark ? VM.commitMark(dep) : null,
             el('span', { class: 'sr-only', text: '(' + (STATE_TEXT[dep.state] || dep.state) + ')' }),
             dep.state === 'behind' && dep.version && window.VM && window.VM.shipsAttrs
                 ? el('button', Object.assign({ type: 'button', class: 'vm-dep-ships', text: 'What ships' }, window.VM.shipsAttrs(appId, '', dep.version, latestVersion)))
@@ -105,7 +106,7 @@
         types.forEach(function (type, index) {
             var group = groups[type];
             var worst = !group ? 'none' : group.deployments.some(function (d) { return d.state === 'down'; }) ? 'down'
-                : group.deployments.some(function (d) { return d.state === 'behind'; }) ? 'behind'
+                : group.deployments.some(function (d) { return d.state === 'behind' || d.commit_check === 'mismatch'; }) ? 'behind'
                 : group.deployments.every(function (d) { return d.state === 'current'; }) ? 'current' : 'unknown';
             row.appendChild(el('li', { class: 'vm-app-pipe-step is-' + worst }, [
                 el('div', { class: 'vm-app-pipe-head' }, [
@@ -166,9 +167,8 @@
         var build = document.getElementById('appBuild');
         build.textContent = '';
         if (data.build) {
-            var tone = data.build.status === 'success' ? 'ok' : data.build.status === 'failed' ? 'bad' : 'unknown';
-            build.appendChild(el('span', { class: 'vm-app-build is-' + tone }, [el('i', { 'aria-hidden': 'true' }),
-                data.build.status === 'success' ? 'Passing' : data.build.status === 'failed' ? 'Failing' : 'Unknown']));
+            var tone = { success: 'ok', failure: 'bad', error: 'bad', pending: 'busy' }[data.build.status] || 'unknown';
+            build.appendChild(el('span', { class: 'vm-app-build is-' + tone }, [el('i', { 'aria-hidden': 'true' }), data.build.status_label]));
             build.appendChild(el('span', { class: 'vm-muted' }, [' on ', el('code', { text: data.build.branch }),
                 data.build.when ? ' · ' + data.build.when : '']));
         } else {
@@ -356,7 +356,7 @@
         groups.forEach(function (group) {
             if (chosen && group.type !== chosen) return;
             group.deployments.forEach(function (dep) {
-                rows.push({ name: dep.name, env: group.type_label, state: healthState(dep.state), version: dep.version, checked: dep.checked });
+                rows.push({ name: dep.name, env: group.type_label, state: dep.state === 'current' && dep.commit_check === 'mismatch' ? 'behind' : healthState(dep.state), other: dep.commit_check === 'mismatch', version: dep.version, checked: dep.checked });
             });
         });
         var counts = VM.nestCounts(rows.map(function (row) { return row.state; }));
@@ -377,7 +377,7 @@
             var li = el('li', { class: 'is-' + item[0] + (inState.length ? '' : ' is-zero'), title: item[2] }, [
                 el('i', { 'aria-hidden': 'true' }),
                 el('b', { text: String(inState.length) }),
-                el('span', { class: 'vm-app-health-label', text: item[1] })
+                el('span', { class: 'vm-app-health-label', text: item[0] === 'behind' && inState.some(function (row) { return row.other; }) ? 'Behind or built from another commit' : item[1] })
             ]);
             if (inState.length) {
                 li.appendChild(el('span', { class: 'vm-app-health-deps' }, inState.map(function (row) {

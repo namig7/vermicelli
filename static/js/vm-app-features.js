@@ -203,7 +203,7 @@
             const filtered = entries.filter(function (entry) {
                 if (filter !== 'all' && entry.segment !== filter) return false;
                 if (!query) return true;
-                return (entry.number + ' ' + entry.notes + ' ' + entry.actor + ' ' + entry.source).toLowerCase().indexOf(query) >= 0;
+                return (entry.number + ' ' + entry.notes + ' ' + entry.actor + ' ' + entry.source + ' ' + entry.commit).toLowerCase().indexOf(query) >= 0;
             });
             list.textContent = '';
             count.textContent = filtered.length + ' of ' + entries.length + ' releases';
@@ -228,7 +228,8 @@
             const lines = ['# ' + ctx.appName + ' release history', ''];
             entries.forEach(function (entry) {
                 lines.push('## ' + entry.number + ' (' + entry.date_short + ')');
-                const meta = [SEGMENT_WORD[entry.segment] || '', entry.actor ? 'by ' + entry.actor : '', entry.source].filter(Boolean).join(' · ');
+                const meta = [SEGMENT_WORD[entry.segment] || '', entry.actor ? 'by ' + entry.actor : '', entry.source,
+                    entry.commit_short ? 'commit ' + (entry.commit_url ? '[' + entry.commit_short + '](' + entry.commit_url + ')' : entry.commit_short) : ''].filter(Boolean).join(' · ');
                 if (meta) lines.push('_' + meta + '_');
                 lines.push('', entry.notes || 'No release notes.', '');
             });
@@ -283,7 +284,10 @@
             entry.segment ? el('span', { class: SEGMENT_BADGE[entry.segment] || 'vm-badge', text: SEGMENT_WORD[entry.segment] || entry.segment }) : null
         ]);
         (entry.deployed_in || []).forEach(function (deployment) {
-            title.appendChild(el('span', { class: 'vm-badge vm-badge-success', title: deployment.name + ' runs this version' }, [el('span', { class: 'vm-dot vm-dot-success', style: 'width:6px;height:6px', 'aria-hidden': 'true' }), deployment.label]));
+            const other = deployment.commit_check === 'mismatch';
+            title.appendChild(el('span', { class: 'vm-badge ' + (other ? 'vm-badge-warning' : 'vm-badge-success'),
+                title: deployment.name + ' runs this version' + (other ? ' built from another commit, ' + deployment.commit_short : deployment.commit_check === 'match' ? ' and the same commit' : '')
+            }, [el('span', { class: 'vm-dot ' + (other ? 'vm-dot-warning' : 'vm-dot-success'), style: 'width:6px;height:6px', 'aria-hidden': 'true' }), deployment.label]));
         });
 
         let notesNode = null;
@@ -308,7 +312,13 @@
         return el('li', {}, [
             el('time', { class: 'vm-tl-date', datetime: entry.date || '', text: entry.date_short }),
             el('span', { class: 'vm-tl-node ' + segmentClass, 'aria-hidden': 'true' }),
-            el('div', { class: 'vm-tl-body' }, [title, notesNode, el('p', { class: 'vm-tl-meta', text: meta })])
+            el('div', { class: 'vm-tl-body' }, [title, notesNode, el('p', { class: 'vm-tl-meta' }, [
+                meta,
+                entry.commit_short ? ' · ' : null,
+                entry.commit_short ? (entry.commit_url
+                    ? el('a', { class: 'vm-commit', href: entry.commit_url, target: '_blank', rel: 'noopener noreferrer', title: 'Commit ' + entry.commit, text: entry.commit_short })
+                    : el('code', { class: 'vm-commit', title: 'Commit ' + entry.commit, text: entry.commit_short })) : null
+            ])])
         ]);
     }
 
@@ -525,7 +535,6 @@
             ? window.VMUrl.join('/app/' + appId + '/update_version')
             : '"' + window.location.origin + '/app/' + appId + '/update_version"';
         const gh = '$' + '{{ ';
-        const post = ' -H "X-API-Key: $VERMICELLI_API_KEY" -H "Content-Type: application/json"';
         // Only the git providers this instance uses (System settings → General); all of them when unknown.
         const enabled = document.body.dataset.gitProviders;
         const providers = enabled === undefined ? null : enabled.split(',').filter(Boolean);
@@ -536,6 +545,7 @@
                     'curl -fsS -X POST ' + endpoint + ' \\',
                     '  -H "X-API-Key: $VERMICELLI_API_KEY" \\',
                     '  -H "Content-Type: application/json" \\',
+                    '  -H "X-Commit-Sha: $(git rev-parse HEAD)" \\',
                     '  -d \'{"release_notes": "Describe this release"}\''
                 ].join('\n')
             },
@@ -551,6 +561,7 @@
                     '      | jq -R . | jq -s \'{git: {commits: .}}\' \\',
                     '      | curl -fsS -X POST ' + endpoint + ' \\',
                     '          -H "X-API-Key: $VERMICELLI_API_KEY" \\',
+                    '          -H "X-Commit-Sha: $GITHUB_SHA" \\',
                     '          -H "Content-Type: application/json" -d @-'
                 ].filter(function (line) { return line !== null; }).join('\n')
             },
@@ -563,9 +574,13 @@
                     '    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH',
                     '  script:',
                     '    - apk add --no-cache curl jq git',
-                    '    # Release notes are drafted from the pushed commits',
-                    '    - git log --pretty=%s "$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA" | jq -R . | jq -s \'{git: {commits: .}}\' > payload.json',
-                    '    - curl -fsS -X POST ' + endpoint + post + ' -d @payload.json'
+                    '    - |',
+                    '      # Release notes are drafted from the pushed commits',
+                    '      git log --pretty=%s "$CI_COMMIT_BEFORE_SHA..$CI_COMMIT_SHA" | jq -R . | jq -s \'{git: {commits: .}}\' \\',
+                    '        | curl -fsS -X POST ' + endpoint + ' \\',
+                    '            -H "X-API-Key: $VERMICELLI_API_KEY" \\',
+                    '            -H "X-Commit-Sha: $CI_COMMIT_SHA" \\',
+                    '            -H "Content-Type: application/json" -d @-'
                 ].join('\n')
             },
             {
@@ -578,9 +593,13 @@
                     '          image: alpine:3.20',
                     '          script:',
                     '            - apk add --no-cache curl jq git',
-                    '            # Release notes are drafted from the commit that triggered the pipeline',
-                    '            - git log -1 --pretty=%s "$BITBUCKET_COMMIT" | jq -R . | jq -s \'{git: {commits: .}}\' > payload.json',
-                    '            - curl -fsS -X POST ' + endpoint + post + ' -d @payload.json'
+                    '            - |',
+                    '              # Release notes are drafted from the pushed commits',
+                    '              git log -1 --pretty=%s "$BITBUCKET_COMMIT" | jq -R . | jq -s \'{git: {commits: .}}\' \\',
+                    '                | curl -fsS -X POST ' + endpoint + ' \\',
+                    '                    -H "X-API-Key: $VERMICELLI_API_KEY" \\',
+                    '                    -H "X-Commit-Sha: $BITBUCKET_COMMIT" \\',
+                    '                    -H "Content-Type: application/json" -d @-'
                 ].join('\n')
             }
         ].filter(function (snippet) {

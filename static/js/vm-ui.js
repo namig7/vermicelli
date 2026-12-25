@@ -951,6 +951,25 @@
         return holder.firstChild;
     }
 
+    /* ---------- Commits ----------
+       The commit a deployment reports, compared with the commit its version was released from
+       (commit_check: match, mismatch, unreported or null when the release has no commit). */
+    function commitMark(state) {
+        const check = state.commit_check;
+        if (!state.commit_short) return null;
+        const title = check === 'match' ? 'Runs commit ' + state.commit_short + ', the one this version was released from'
+            : check === 'mismatch' ? 'Runs commit ' + state.commit_short + ', but this version was released from ' + state.released_commit_short
+            : 'Runs commit ' + state.commit_short + '. The release has no commit to compare it with';
+        const link = state.commit_url
+            ? el('a', { class: 'vm-commit', href: state.commit_url, target: '_blank', rel: 'noopener noreferrer', text: state.commit_short, 'data-i18n-skip': true })
+            : el('code', { class: 'vm-commit', text: state.commit_short, 'data-i18n-skip': true });
+        return el('span', { class: 'vm-commit-mark' + (check === 'match' || check === 'mismatch' ? ' is-' + check : ''), title: title }, [
+            link,
+            check === 'match' ? el('span', { class: 'vm-commit-ok', role: 'img', 'aria-label': 'Commit matches the release' }, [window.VM.icon('check')]) : null,
+            check === 'mismatch' ? el('span', { class: 'vm-commit-other', text: 'Other commit' }) : null
+        ]);
+    }
+
     /* ---------- Resolving a Needs attention item ----------
        The API sends each release item with options (id, label, text, recommended, warning). The dialog
        explains the situation, lists every option with what it does, and runs the chosen one. */
@@ -1015,6 +1034,11 @@
             ships.addEventListener('click', function () { showChanges(item.application_id, item.application_name, item.from, item.to); });
             links.appendChild(ships);
         }
+        [['released_commit', 'Released commit '], ['commit', 'Running commit ']].forEach(function (pair) {
+            if (item.type === 'commit' && item[pair[0] + '_url']) {
+                links.appendChild(el('a', { class: 'vm-btn vm-btn-ghost vm-btn-sm', href: item[pair[0] + '_url'], target: '_blank', rel: 'noopener noreferrer', text: pair[1] + item[pair[0] + '_short'] }));
+            }
+        });
         let openApp = false;
         const open = el('button', { type: 'button', class: 'vm-btn vm-btn-ghost vm-btn-sm', text: 'Open application' });
         open.addEventListener('click', function () {
@@ -1091,7 +1115,7 @@
         return Promise.all(ids.map(function (id) { return jsonRequest('POST', '/api/application_deployments/' + id + '/check'); })).then(function (answers) {
             const lines = answers.map(function (answer) {
                 const state = answer.deployment;
-                return state.name + (state.reported_version ? ' runs ' + state.reported_version : ' does not report a version') + ' · ' + state.health_status_label.toLowerCase()
+                return state.name + (state.reported_version ? ' runs ' + state.reported_version : ' does not report a version') + (state.commit_short ? ' (' + state.commit_short + ')' : '') + ' · ' + state.health_status_label.toLowerCase()
                     + (state.last_error ? ' · ' + state.last_error : '');
             });
             return jsonRequest('GET', '/api/overview').then(function (data) {
@@ -1122,11 +1146,11 @@
         const note = extras['note_' + action];
         return jsonRequest('POST', appUrl + '/attention/acknowledge', {
             kind: item.type, action: action, deployment_id: item.deployment_id || null,
-            version: item.type === 'behind' ? item.to : item.version,
+            version: item.type === 'behind' ? item.to : (item.ack_version || item.version),
             minutes: extras.minutes ? Number(extras.minutes.value) : null,
             note: note ? note.value : ''
         }).then(function () {
-            return { accept: 'Hidden until the version changes', hold: 'Hidden until the next release' }[action]
+            return { accept: item.type === 'commit' ? 'Hidden until the commit changes' : 'Hidden until the version changes', hold: 'Hidden until the next release' }[action]
                 || 'Hidden for now. It returns if nothing changes';
         });
     }
@@ -1135,7 +1159,7 @@
         return jsonRequest('DELETE', '/api/attention/acknowledgements/' + id);
     }
 
-    window.VM = Object.assign(window.VM || {}, { emptyHtml: emptyHtml, ENV_TYPES: ENV_TYPES, ENV_SHORT: ENV_SHORT, ENV_LONG: ENV_LONG, envClass: envClass, envTag: envTag, envTagHtml: envTagHtml, resolveAttention: resolveAttention, undoAcknowledgement: undoAcknowledgement, jsonRequest: jsonRequest, escapeHtml: escapeHtml, toast: toast, dialog: dialog, appLabel: appLabel, versionChange: versionChange, versionSegment: versionSegment, uptimeRings: uptimeRings, showChanges: showChanges, shipsAttrs: shipsAttrs, searchSelect: searchSelect, rangeSlider: rangeSlider, nest: nestSvg, nestState: nestState, nestCounts: nestCounts });
+    window.VM = Object.assign(window.VM || {}, { emptyHtml: emptyHtml, ENV_TYPES: ENV_TYPES, ENV_SHORT: ENV_SHORT, ENV_LONG: ENV_LONG, envClass: envClass, envTag: envTag, envTagHtml: envTagHtml, commitMark: commitMark, resolveAttention: resolveAttention, undoAcknowledgement: undoAcknowledgement, jsonRequest: jsonRequest, escapeHtml: escapeHtml, toast: toast, dialog: dialog, appLabel: appLabel, versionChange: versionChange, versionSegment: versionSegment, uptimeRings: uptimeRings, showChanges: showChanges, shipsAttrs: shipsAttrs, searchSelect: searchSelect, rangeSlider: rangeSlider, nest: nestSvg, nestState: nestState, nestCounts: nestCounts });
     window.Swal = Swal;
 }(window, document));
 

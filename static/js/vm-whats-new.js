@@ -11,6 +11,22 @@
 
     const SECTIONS = [
         {
+            icon: 'shield-check', title: 'Commit verification',
+            items: [
+                'A release is verified when a healthy deployment reports both its version and its commit.',
+                'The same version built from another commit is listed in Needs attention.',
+                'Commits with links on environments, deployments, the latest release and the timeline.'
+            ]
+        },
+        {
+            icon: 'branch', title: 'Repositories',
+            items: [
+                'Branches and builds from GitHub, GitLab, Bitbucket and Gitea, refreshed every hour.',
+                'The real build status of every branch, including GitHub Actions.',
+                'Access tokens are sent only to their own server.'
+            ]
+        },
+        {
             icon: 'layout-dashboard', title: 'A new overview',
             items: [
                 'Four headline numbers: deployments up, 30-day uptime, applications on the latest version and time to production.',

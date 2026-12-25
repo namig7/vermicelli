@@ -2498,6 +2498,7 @@ html[data-theme="dark"] .app-details-swal-content {
 .vm-app-build i { width: 8px; height: 8px; border-radius: 50%; background: var(--line-control); }
 .vm-app-build.is-ok { color: var(--success); } .vm-app-build.is-ok i { background: var(--success); }
 .vm-app-build.is-bad { color: var(--danger); } .vm-app-build.is-bad i { background: var(--danger); }
+.vm-app-build.is-busy { color: var(--warning); } .vm-app-build.is-busy i { background: var(--warning); }
 
 /* Remaining tabs: same card look and sentence-case headings as the rest of the platform. */
 .app-details-page .detail-label { font-size: 15px; font-weight: 600; text-transform: none; color: var(--ink); }
@@ -2713,3 +2714,6 @@ html[data-theme="dark"] .app-details-swal-content {
 @keyframes vm-warmup-shine { from { background-position: -60px 0; } to { background-position: calc(100% + 60px) 0; } }
 @media (max-width: 560px) { .vm-warmup { grid-template-columns: auto minmax(0, 1fr); } .vm-warmup-left { grid-column: 2; } }
 @media (prefers-reduced-motion: reduce) { .vm-warmup-dots i, .vm-warmup-bar i::after { animation: none; } .vm-warmup-dots i { opacity: 1; transform: none; } }
+.vm-app-pipe .vm-dep { flex-wrap: wrap; }
+.app-details-page .details-chip.vm-commit { color: var(--info); font-family: var(--font-mono); }
+.vm-latest-chips { align-items: center; }

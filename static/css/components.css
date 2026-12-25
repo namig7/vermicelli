@@ -32,6 +32,7 @@
 .vm-badge { display: inline-flex; align-items: center; gap: var(--space-1); height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-full); background: var(--surface-muted); color: var(--ink-body); font: 500 12px/16px var(--font-sans); white-space: nowrap; }
 .vm-badge-brand { background: var(--brand-soft); color: var(--brand-ink); }
 .vm-badge-success { background: var(--success-soft); color: var(--success); }
+.vm-badge-warning { background: var(--warning-soft); color: var(--warning); }
 .vm-badge-danger { background: var(--danger-soft); color: var(--danger); }
 .vm-badge-info { background: var(--info-soft); color: var(--info); }
 .vm-badge-outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
@@ -42,6 +43,7 @@
 .vm-status { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 13px; color: var(--ink-body); }
 .vm-dot { width: 10px; height: 10px; border-radius: var(--radius-full); background: var(--ink-muted); flex: 0 0 auto; }
 .vm-dot-success { background: var(--success); }
+.vm-dot-warning { background: var(--warning); }
 
 /* Spinner */
 /* A strand that ties a loop and lets it go (static/art/loader-*.svg). */
@@ -260,8 +262,8 @@ dialog.vm-modal[open] { animation: vm-modal-in .2s ease-out; }
 .vm-dep-name { color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 10rem; }
 .vm-dep-version { font-family: var(--font-mono); }
 .vm-dep-current > i { background: var(--success); }
-.vm-dep-behind { border-color: color-mix(in srgb, var(--warning) 45%, var(--line)); background: var(--warning-soft, var(--surface)); }
-.vm-dep-behind > i { background: var(--warning); }
+.vm-dep-behind, .vm-dep.is-other-commit { border-color: color-mix(in srgb, var(--warning) 45%, var(--line)); background: var(--warning-soft, var(--surface)); }
+.vm-dep-behind > i, .vm-dep.is-other-commit > i { background: var(--warning); }
 .vm-dep-down { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); background: var(--danger-soft, var(--surface)); }
 .vm-dep-down > i { background: var(--danger); }
 
@@ -350,6 +352,13 @@ dialog.vm-modal.vm-modal-wide { max-width: min(680px, calc(100vw - 32px)); }
 .vm-dep-ships:focus-visible { outline: 2px solid var(--focus, var(--brand)); outline-offset: 1px; }
 .vm-commit { font: 500 12px/1 var(--font-mono); color: var(--info); text-decoration: none; }
 a.vm-commit:hover { text-decoration: underline; }
+.vm-commit-mark { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.vm-dep .vm-commit-mark { padding-left: 6px; border-left: 1px solid var(--line); }
+.vm-dep.is-other-commit .vm-commit-mark { padding-left: 0; border-left: 0; }
+.vm-commit-ok { display: inline-flex; color: var(--success); }
+.vm-commit-ok svg { width: 12px; height: 12px; }
+.vm-commit-other { padding: 0 6px; border-radius: var(--radius-sm); background: var(--warning); color: var(--surface); font: 600 11px/16px var(--font-sans); }
+.vm-commit-none { color: var(--ink-muted); font: 500 11px/16px var(--font-sans); }
 .vm-commit-icon { margin-right: 3px; font-family: var(--font-sans); }
 
 /* Public status page link row in project settings */
@@ -731,8 +740,8 @@ dialog.vm-modal.vm-whats-new-modal { max-width: min(860px, calc(100vw - 32px)); 
 .vm-verify.is-verified { border-color: color-mix(in srgb, var(--success) 35%, var(--line)); color: var(--success); }
 .vm-verify.is-verified i { background: var(--success); }
 .vm-verify.is-pending i { background: var(--warning); animation: vm-verify-wait 1.6s ease-in-out infinite; }
-.vm-verify.is-overdue, .vm-verify.is-failing { border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); background: var(--danger-soft, var(--surface)); color: var(--danger); }
-.vm-verify.is-overdue i, .vm-verify.is-failing i { background: var(--danger); }
+.vm-verify.is-overdue, .vm-verify.is-failing, .vm-verify.is-mismatch { border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); background: var(--danger-soft, var(--surface)); color: var(--danger); }
+.vm-verify.is-overdue i, .vm-verify.is-failing i, .vm-verify.is-mismatch i { background: var(--danger); }
 .vm-verify.is-skipped, .vm-verify.is-untracked, .vm-verify.is-unmonitored, .vm-verify.is-withdrawn { color: var(--ink-muted); }
 .vm-verify.is-withdrawn { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--ink-muted) 60%, transparent); }
 @keyframes vm-verify-wait { 50% { opacity: .35; } }

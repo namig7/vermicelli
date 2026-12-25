@@ -334,10 +334,14 @@
                         <div class="vm-latest-chips">
                             {% if latest_verification %}
                                 <span class="vm-verify is-{{ latest_verification.status }}" title="{{ latest_verification.message }}" data-vm-latest-verify>
-                                    <i aria-hidden="true"></i>{% if latest_verification.status == 'verified' %}Verified in {{ latest_verification.verified_in }}{% elif latest_verification.status == 'overdue' %}Not deployed after {{ latest_verification.age_label }}{% else %}{{ latest_verification.label }}{% endif %}
+                                    <i aria-hidden="true"></i>{% if latest_verification.status == 'verified' %}Verified in {{ latest_verification.verified_in }}{% if latest_verification.commit_verified %} · commit matches{% endif %}{% elif latest_verification.status == 'overdue' %}Not deployed after {{ latest_verification.age_label }}{% else %}{{ latest_verification.label }}{% endif %}
                                 </span>
                             {% endif %}
                             <span class="details-chip">{{ latest_version_type_short_label }}</span>
+                            {% if latest_version and latest_version.commit_sha %}
+                                {% if latest_commit_url %}<a class="details-chip vm-commit" href="{{ latest_commit_url }}" target="_blank" rel="noopener noreferrer" title="Commit {{ latest_version.commit_sha }}" data-i18n-skip>{{ latest_version.commit_sha[:8] }}</a>{% else %}<code class="details-chip vm-commit" title="Commit {{ latest_version.commit_sha }}" data-i18n-skip>{{ latest_version.commit_sha[:8] }}</code>{% endif %}
+                                <button type="button" class="vm-link-btn" data-copy-commit="{{ latest_version.commit_sha }}">Copy SHA</button>
+                            {% endif %}
                             {% if latest_uses_prerelease %}
                                 <span class="details-chip">Pre-release label {{ latest_prerelease_identifier or 'not set' }}</span>
                             {% endif %}
@@ -514,6 +518,7 @@
                             <tr>
                                 <th>Branch</th>
                                 <th>Commit SHA</th>
+                                <th>Build</th>
                                 <th>Last commit</th>
                                 <th>Commit note</th>
                             </tr>
@@ -533,6 +538,7 @@
                                         {% endif %}
                                     </td>
                                     <td class="font-mono text-sm" title="{{ branch.commit_sha }}">{{ branch.short_commit_sha or 'N/A' }}</td>
+                                    <td class="text-sm"><span class="vm-app-build is-{{ {'success': 'ok', 'failure': 'bad', 'error': 'bad', 'pending': 'busy'}.get(branch.build_status, 'unknown') }}"><i aria-hidden="true"></i>{{ branch.build_status_label }}</span></td>
                                     <td class="date-time-text metadata-date">{{ branch.last_commit_display }}</td>
                                     <td class="text-sm" title="{{ branch.full_commit_note }}">{{ branch.commit_note or 'N/A' }}</td>
                                 </tr>

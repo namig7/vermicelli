@@ -104,6 +104,7 @@
         <li><strong>Здоровье приложения</strong> — каждое развёртывание по последней проверке: не работает, отстаёт от последнего релиза, в порядке и на последней версии или не проверено. Выберите одно окружение или все; ниже — аптайм за 30 дней.</li>
         <li><strong>Последние релизы</strong>, <strong>О приложении</strong> (проект, метки, владелец, дежурный), <strong>Сбои за 30 дней</strong>, ветка <strong>Репозитория</strong> с последним коммитом и сборкой и <strong>Бейдж версии</strong>.</li>
     </ul>
+    <p>Добавьте ссылку на репозиторий (GitHub, GitLab, Bitbucket Cloud, Gitea или Forgejo), и Vermicelli прочитает ветки, последние коммиты и сборки: раз в час, при открытии приложения и по значку обновления. <strong>Нет сборки</strong> означает, что CI для этого коммита не запускался. Для закрытых репозиториев и собственных серверов нужны токен и адрес в файле <code>.env</code> на сервере.</p>
     {{ shot('app-health', 'Здоровье приложения в одном окружении.') }}
 </section>
 
@@ -141,7 +142,7 @@
         <thead><tr><th>Адрес</th><th>Ожидаемый ответ</th></tr></thead>
         <tbody>
             <tr><td><code>&lt;базовый URL&gt;</code></td><td>Любой ответ: сервис доступен.</td></tr>
-            <tr><td><code>&lt;базовый URL&gt;/version</code></td><td>JSON вида <code>{"version": "2.2.0", "environment": "staging"}</code>.</td></tr>
+            <tr><td><code>&lt;базовый URL&gt;/version</code></td><td>JSON вида <code>{"version": "2.2.0", "environment": "staging", "commit": "4f9c2d1"}</code>.</td></tr>
             <tr><td><code>&lt;базовый URL&gt;/health</code></td><td>JSON вида <code>{"status": "ok"}</code>; здоровыми считаются <code>ok</code>, <code>healthy</code>, <code>up</code> и <code>pass</code>.</td></tr>
         </tbody>
     </table></div>
@@ -284,6 +285,22 @@ jobs:
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --wait-verified 900 --environment production
 # или на следующем этапе пайплайна только проверить уже созданную версию
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --verify 1.4.0 --wait-verified 600{% endcall %}
+    <h3>Подтверждение кода версии</h3>
+    <p>Один номер версии не доказывает, какой код работает. Если CI передаёт <code>commit</code> вместе с релизом, а деплоймент возвращает тот же коммит на <code>/version</code>, Vermicelli сверяет и версию, и коммит. Запишите коммит в сборку:</p>
+    {% call code('Dockerfile') %}ARG GIT_SHA
+ENV GIT_SHA=$GIT_SHA
+# docker build --build-arg GIT_SHA="$(git rev-parse HEAD)" …
+# GET /version then answers {"version": "1.4.0", "commit": "4f9c2d1…"}{% endcall %}
+    <p>Vermicelli читает поля <code>commit</code>, <code>commit_sha</code>, <code>git_sha</code>, <code>sha</code> или <code>revision</code>, в том числе внутри <code>git</code> или <code>build</code>. Подходит полный или короткий SHA (от 7 символов).</p>
+    <div class="vm-guide-table-wrap"><table class="vm-guide-table">
+        <thead><tr><th>Деплоймент сообщает</th><th>Результат</th></tr></thead>
+        <tbody>
+            <tr><td>Та же версия, тот же коммит</td><td>Релиз верифицирован, рядом с коммитом стоит ✓.</td></tr>
+            <tr><td>Та же версия, другой коммит</td><td>Релиз не верифицирован: <em>Deployed from another commit</em>. Деплоймент попадает в <strong>Needs attention</strong>.</td></tr>
+            <tr><td>Деплоймент не сообщает коммит</td><td>Сверяется только версия, как раньше. На вкладке деплойментов видно <em>No commit</em>.</td></tr>
+        </tbody>
+    </table></div>
+    <p>В ответе также есть <code>commit</code> и <code>commit_verified</code>. С параметром <code>--require-commit</code> скрипт <code>update.sh</code> засчитывает только деплоймент, который сообщил коммит релиза.</p>
     <h3>Другие ответы API</h3>
     <p><code>GET /api/application/&lt;id&gt;</code> возвращает приложение с версиями и ссылками (для вошедших пользователей). Ответ на релиз содержит <code>application_url</code>, построенный из URL Vermicelli.</p>
 </section>
@@ -303,6 +320,7 @@ jobs:
             <tr><td>Развёртывание остаётся серым</td><td>Его ни разу не проверяли: нажмите значок обновления в строке или проверьте расписание в системных настройках.</td></tr>
             <tr><td>Развёртывание красное</td><td>Ответ <code>/health</code> не 2xx или сообщает другой статус. Откройте сырой результат из строки.</td></tr>
             <tr><td>Вебхук не приходит</td><td>Нажмите <strong>Отправить тест</strong> в проекте, прочитайте ошибку и загляните в Системные настройки → Логи.</td></tr>
+            <tr><td>Данные репозитория не обновляются</td><td>Проверьте ссылку. Закрытому репозиторию нужен токен, например <code>GITLAB_TOKEN</code>; для собственного сервера укажите и адрес, например <code>GITLAB_URL</code>. Токен отправляется только на свой сервер.</td></tr>
         </tbody>
     </table></div>
 </section>

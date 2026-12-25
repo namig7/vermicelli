@@ -19,10 +19,11 @@ Vermicelli started as a version counter. Version 3 follows a release from the co
 **Release**
 - Semantic versions (`MAJOR.MINOR.PATCH`) with pre-release and build parts in your own pattern.
 - One API call from CI per release, with a separate API key per increment; release notes and the commit are saved with each version.
-- A timeline of every version with search, filters, export and version comparison; links to commits and the latest build of each repository branch (GitHub, GitLab, Gitea).
+- A timeline of every version with search, filters, export and version comparison; links to commits and the latest build of each repository branch (GitHub, GitLab, Bitbucket, Gitea).
 
 **Watch**
 - Deployments in four environment types (Development, Testing, Staging, Production); scheduled checks of each deployment's address, `/version` and `/health`.
+- Proof of what runs: a release is verified when a healthy deployment reports its version and the commit it was built from. The same version from other code is flagged.
 - A pipeline view of which version runs where, environments behind the latest release and staging → production time.
 - Application health per environment: 30-day uptime, outages and recovery time.
 - Public status pages per project and version badges for READMEs.
@@ -49,8 +50,8 @@ Vermicelli started as a version counter. Version 3 follows a release from the co
 | Tag | What you get |
 | --- | --- |
 | `latest` | The newest release |
-| `3.0` | The newest 3.0.x release |
-| `3.0.2` and other full versions | Exactly that release |
+| `3.1` | The newest 3.1.x release |
+| `3.1.0` and other full versions | Exactly that release |
 
 Every tag is built for `linux/amd64` and `linux/arm64`.
 

@@ -739,6 +739,11 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
         });
     }
 
+    function buildBadge(branch) {
+        const tone = { success: 'ok', failure: 'bad', error: 'bad', pending: 'busy' }[branch.build_status] || 'unknown';
+        return `<span class="vm-app-build is-${tone}"><i aria-hidden="true"></i>${escapeHtml(branch.build_status_label || 'Unknown')}</span>`;
+    }
+
     function repositoryBranchRow(branch) {
         const branchName = escapeHtml(branch.branch_name || 'N/A');
         const branchTitle = escapeAttribute(branch.branch_name || '');
@@ -751,6 +756,7 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
             <tr>
                 <td class="font-medium">${branchCell}</td>
                 <td class="font-mono text-sm" title="${escapeAttribute(branch.commit_sha || '')}">${escapeHtml(branch.short_commit_sha || 'N/A')}</td>
+                <td class="text-sm">${buildBadge(branch)}</td>
                 <td class="date-time-text metadata-date">${escapeHtml(branch.last_commit_display || 'N/A')}</td>
                 <td class="text-sm" title="${escapeAttribute(branch.full_commit_note || '')}">${escapeHtml(branch.commit_note || 'N/A')}</td>
             </tr>
@@ -802,7 +808,10 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
         const ships = relation === 'behind' && latest
             ? ` <button type="button" class="vm-dep-ships" data-ships-app="${currentAppId}" data-ships-name="${escapeAttribute(currentApplicationInfo.name || '')}" data-ships-from="${escapeAttribute(reported)}" data-ships-to="${escapeAttribute(latest)}" title="Releases between ${escapeAttribute(reported)} and ${escapeAttribute(latest)}">What ships</button>`
             : '';
-        return escapeHtml(reported) + ships;
+        const mark = VM.commitMark(deployment);
+        const commit = mark ? ' ' + mark.outerHTML : deployment.commit_check === 'unreported'
+            ? ' <span class="vm-commit-none" title="Add a commit field to the /version answer, so Vermicelli can confirm that this build comes from the released code">No commit</span>' : '';
+        return escapeHtml(reported) + commit + ships;
     }
 
     function deploymentTypeBadge(deployment) {
@@ -2740,12 +2749,16 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
         let title = info.label;
         if (info.status === 'verified') {
             text = 'Verified in ' + (info.verified_in || 'a deployment');
-            title = 'A deployment that passed its health check reported this release' + (info.verified_at_display ? ' on ' + info.verified_at_display : '') + '.';
+            title = 'A deployment that passed its health check reported this release' + (info.verified_at_display ? ' on ' + info.verified_at_display : '') + '.' +
+                (info.commit_verified ? ' Its commit matches too.' : info.commit ? ' It reported no commit, so only the version was compared.' : '');
+            if (info.commit_verified) text += ' · commit matches';
         } else if (info.status === 'overdue') {
             text = 'Not deployed after ' + info.age_label;
             title = 'No deployment has reported this release. The build may have failed to deploy.';
         } else if (info.status === 'failing') {
             title = 'Reported by ' + (info.seen_in || []).join(', ') + ', but the health check never passed with it.';
+        } else if (info.status === 'mismatch') {
+            title = 'Released from commit ' + (info.commit || '').slice(0, 8) + ', but ' + (info.other_commits || []).map(function(other) { return other.where + ' runs ' + other.commit.slice(0, 8); }).join(', ') + '.';
         } else if (info.status === 'skipped') {
             title = 'No deployment ever reported this release; a newer one was deployed instead.';
         } else if (info.status === 'pending') {
@@ -2804,6 +2817,10 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
         loadVersionHistory(function(data) {
             printVersionHistory(data);
         });
+    });
+
+    $('[data-copy-commit]').on('click', function() {
+        copyTextToClipboard(this.dataset.copyCommit).then(function() { VM.toast({ title: 'Commit SHA copied', type: 'success', timeout: 2000 }); });
     });
 
     function commitHtml(version) {

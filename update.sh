@@ -41,6 +41,11 @@ while [[ $# -gt 0 ]]; do
             WAIT_VERIFIED="$2"
             shift 2
             ;;
+        --require-commit)
+            # Only count a deployment that also reports the released commit, not one that matches by version alone.
+            REQUIRE_COMMIT=1
+            shift
+            ;;
         --environment)
             # With --wait-verified or --verify: only count deployments of this environment (e.g. production).
             VERIFY_ENVIRONMENT="$2"
@@ -72,7 +77,7 @@ COMMIT_SHA=${COMMIT_SHA:-${GITHUB_SHA:-${CI_COMMIT_SHA:-${GITEA_SHA:-${BITBUCKET
 
 # Ensure the required API key is provided
 if [ -z "$API_KEY" ]; then
-    echo "Error: Missing required flag --apikey. Usage: ./update.sh --apikey <api-key> --appid <id> [--releasenotes <notes>] [--commit <sha>] [--url <base-url>] [--wait-verified <seconds> [--environment <env>]] | --verify <version>"
+    echo "Error: Missing required flag --apikey. Usage: ./update.sh --apikey <api-key> --appid <id> [--releasenotes <notes>] [--commit <sha>] [--url <base-url>] [--wait-verified <seconds> [--environment <env>] [--require-commit]] | --verify <version>"
     exit 1
 fi
 if [ -n "$VERSION_PART" ]; then
@@ -134,13 +139,17 @@ verify_version() {
         fi
         echo "[$STATUS] $MESSAGE"
         case "$STATUS" in
-            verified) return 0 ;;
+            verified)
+                if [ -z "$REQUIRE_COMMIT" ] || [ "$(echo "$STATUS_RESPONSE" | jq -r '.commit_verified')" == "true" ]; then
+                    return 0
+                fi
+                echo "The version matches; waiting for a deployment to report the released commit too." ;;
             unmonitored|skipped|untracked|withdrawn)
                 exit 1 ;;
         esac
         if [ "$(date +%s)" -ge "$deadline" ]; then
             echo "Error: $version was not verified in time." >&2
-            echo "$STATUS_RESPONSE" | jq -r '.deployments[]? | "  \(.environment) · \(.name): \(.version // "no version") (\(.health))"' >&2
+            echo "$STATUS_RESPONSE" | jq -r '.deployments[]? | "  \(.environment) · \(.name): \(.version // "no version") \(.commit // "no commit") (\(.health))"' >&2
             exit 1
         fi
         sleep "$poll"

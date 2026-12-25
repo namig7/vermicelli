@@ -53,7 +53,7 @@
             if (!before) return;
             if (isDown(state) && !isDown(before)) changes.push({ kind: 'down', state: state, before: before });
             else if (isUp(state) && isDown(before)) changes.push({ kind: 'recovered', state: state, before: before });
-            if (state.version && before.version && state.version !== before.version) changes.push({ kind: 'version', state: state, before: before });
+            if (state.version && before.version && (state.version !== before.version || (state.commit_check === 'mismatch' && before.commit_check !== 'mismatch'))) changes.push({ kind: 'version', state: state, before: before });
             else if (state.last_checked_at !== before.last_checked_at) changes.push({ kind: 'checked', state: state, before: before });
         });
         return changes;
@@ -75,6 +75,9 @@
                 } else if (state.release_relation === 'ahead' || state.release_relation === 'unreleased') {
                     VM.toast({ type: 'warning', title: label(state) + ' runs ' + state.version + ', which was never released',
                         text: (state.release_relation === 'ahead' ? 'Newer than the latest release ' + state.latest + '. ' : '') + 'See Overview > Needs attention.', timeout: 10000 });
+                } else if (state.commit_check === 'mismatch') {
+                    VM.toast({ type: 'warning', title: label(state) + ' runs ' + state.version + ' built from another commit',
+                        text: 'Released from ' + state.released_commit_short + ', running ' + state.commit_short + '. See Overview > Needs attention.', timeout: 10000 });
                 } else if (state.release_relation === 'current') {
                     VM.toast({ type: 'success', title: label(state) + ' runs ' + state.version, text: 'The latest release. It ran ' + change.before.version + ' before.' });
                 } else {

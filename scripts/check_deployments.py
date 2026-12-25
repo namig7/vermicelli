@@ -1,4 +1,4 @@
-"""Check every deployment that is due, once, and exit — for cron or a Kubernetes CronJob.
+"""Check every deployment and refresh every repository that is due, once, and exit — for cron or a Kubernetes CronJob.
 
     python scripts/check_deployments.py          # respects the interval in System settings
     python scripts/check_deployments.py --all    # check every deployment now
@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault('VERMICELLI_SCHEDULER', '0')
 
 from main import app  # noqa: E402
-from core import run_migrations, run_scheduled_checks  # noqa: E402
+from core import run_migrations, run_scheduled_checks, run_scheduled_repository_sync  # noqa: E402
 
 
 def main():
@@ -23,7 +23,8 @@ def main():
     with app.app_context():
         run_migrations()
         count = run_scheduled_checks(force=args.all)
-    print(f'Checked {count} deployment{"" if count == 1 else "s"}.')
+        repositories = run_scheduled_repository_sync()
+    print(f'Checked {count} deployment{"" if count == 1 else "s"}, refreshed {repositories} repositor{"y" if repositories == 1 else "ies"}.')
 
 
 if __name__ == '__main__':

@@ -769,8 +769,8 @@
     var ATTENTION_GROUPS = [
         { key: 'down', title: 'Down', types: ['health'], tone: 'is-danger',
           help: 'Deployments whose last health check failed.' },
-        { key: 'releases', title: 'Releases', types: ['unverified', 'unreleased', 'behind'], tone: '',
-          help: 'Versions that do not match what was released: a release no healthy deployment reports, a deployment running a version that was never released, or one still on an older release after the rollout window (System settings).' },
+        { key: 'releases', title: 'Releases', types: ['unverified', 'unreleased', 'commit', 'behind'], tone: '',
+          help: 'Versions that do not match what was released: a release no healthy deployment reports, a deployment running a version that was never released or was built from another commit, or one still on an older release after the rollout window (System settings).' },
         { key: 'house', title: 'Housekeeping', types: ['owner', 'key'], tone: 'is-muted',
           help: 'Release keys that need tidying up. The application keeps working, but a key without an active owner can no longer release, and a key unused for more than 90 days is probably safe to turn off.' }
     ];
@@ -800,6 +800,10 @@
         if (item.type === 'behind') {
             return [el('b', { text: item.deployment || item.environment || '' }), ' still runs ', el('span', { class: 'vm-version', text: item.from || '?' }),
                 ' · ', el('span', { class: 'vm-version', text: item.to || '?' }), ' released ' + (item.released || '') + ' ago'];
+        }
+        if (item.type === 'commit') {
+            return [el('b', { text: item.deployment || '' }), ' runs ', el('span', { class: 'vm-version', text: item.version || '?' }),
+                ' from commit ', el('span', { class: 'vm-version', text: item.commit_short }), ' · released from ', el('span', { class: 'vm-version', text: item.released_commit_short })];
         }
         if (item.type === 'unreleased') {
             var how = item.withdrawn ? ' · withdrawn release' : item.ahead ? ' · never released, newer than ' : ' · not in the release history';

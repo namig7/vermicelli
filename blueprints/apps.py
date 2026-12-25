@@ -57,6 +57,7 @@ from core import (
     check_application_deployment,
     db,
     default_build_number_for_application,
+    commit_url,
     deployed_versions_by_number,
     deployment_type_label,
     error_page_response,
@@ -101,6 +102,7 @@ from core import (
     relative_time_label,
     release_notes_from_payload,
     render_badge_svg,
+    reported_deployment_commit,
     reported_deployment_version,
     request_boolean,
     safe_version_tuple,
@@ -186,6 +188,9 @@ def application_release_timeline(application_id):
             'notes': '' if (version.notes or '') == DEFAULT_RELEASE_NOTES else (version.notes or ''),
             'actor': version.actor_username or '',
             'source': version.source or '',
+            'commit': version.commit_sha or '',
+            'commit_short': (version.commit_sha or '')[:8],
+            'commit_url': commit_url(app_obj, version.commit_sha),
             'deployed_in': deployed.get(version.number, []),
         })
     return jsonify({'application': {'id': app_obj.id, 'name': app_obj.name}, 'entries': entries})
@@ -663,7 +668,8 @@ def record_deployment_release(deployment_id):
         return json_error(f'{number} is not a version Vermicelli can store: {error}', 400)
     version = Version(application_id=app_obj.id, number=number, version_type=latest.version_type,
                       notes=f'Recorded from deployment {deployment.name}, which already ran this version.',
-                      actor_username=current.username, source=f'Deployment · {deployment.name}'[:120])
+                      actor_username=current.username, source=f'Deployment · {deployment.name}'[:120],
+                      commit_sha=reported_deployment_commit(deployment.version_response))
     db.session.add(version)
     db.session.flush()
     if deployment.health_status in VERIFIED_HEALTH:
@@ -819,7 +825,10 @@ def refresh_application_repository(app_id):
                 'repository_branches': cached_branches
             }), 200
         return json_error(f'Could not refresh repository data: {error}', 400)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:      # stored by another tab at the same moment: show what it stored
+        db.session.rollback()
     return jsonify({
         'message': 'Repository data refreshed.',
         'repository_branches': [
@@ -1444,6 +1453,7 @@ def update_version(application_id):
 
         return jsonify({
             'new_version': new_version_number,
+            'commit': commit_sha,
             'release_status_url': public_url(f'app/{app_obj.id}/release_status?version={new_version_number}'),
             'notes': release_notes,
             'increment': increment.name,
@@ -1486,6 +1496,7 @@ def release_status(application_id):
         'name': d.name,
         'environment': normalize_deployment_type(d.deployment_type),
         'version': reported_deployment_version(d.version_response) or None,
+        'commit': reported_deployment_commit(d.version_response),
         'health': d.health_status or 'unknown',
         'checked_at': d.last_checked_at.isoformat() + 'Z' if d.last_checked_at else None,
     } for d in sorted(app_obj.deployments, key=lambda d: d.name.lower())]

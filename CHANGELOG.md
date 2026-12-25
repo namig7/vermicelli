@@ -3,6 +3,21 @@
 All notable changes to Vermicelli. Versions follow [Semantic Versioning](https://semver.org/).
 The version shown in the app comes from `APP_VERSION` in `core.py`; keep the two in step.
 
+## 3.1.0
+
+- **Commit verification.** When CI sends the commit and the deployment returns it on `/version`, a release is verified only if both the version and the commit match. The same version built from another commit is shown as *Deployed from another commit* and listed in *Needs attention*. Deployments that report no commit are compared by version, as before.
+- The commit, with a link to the repository, is shown for each environment, the latest release, the deployments and the release timeline with its exports.
+- `release_status` answers with `commit`, `commit_verified` and the commit of every deployment; `update.sh --require-commit` waits for the released commit.
+- The CI snippets send the commit. Fixed: the GitLab and Bitbucket snippets were not valid YAML.
+- Backups keep the commit, verification and withdrawal of each version.
+- Security: `GITLAB_TOKEN` and `GITEA_TOKEN` are sent only to their own server, not to any host in a repository link, and never follow a redirect to another server.
+- **Action needed** for your own GitLab or Gitea/Forgejo server: set its address in `GITLAB_URL` or `GITEA_URL`, otherwise its token is no longer used. `GITHUB_URL` adds GitHub Enterprise.
+- Branches and builds from Bitbucket Cloud, with an optional `BITBUCKET_TOKEN`.
+- Fixed: the build status. GitHub Actions always showed *Pending*, GitLab and Gitea *Unknown*, and a failed build was *Unknown* on the application page.
+- The build of every branch is shown in the repository table.
+- Linked repositories are read every hour (`VERMICELLI_REPOSITORY_SYNC`), with far fewer requests. Large repositories are filled in over several reads.
+- Clearer messages when a repository cannot be read.
+
 ## 3.0.2
 
 - Fixed: the Docker, Compose and Kubernetes setups with SQLite in `data/` did not start, because the path was looked up inside `instance/`.

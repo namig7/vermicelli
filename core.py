@@ -15,7 +15,7 @@ import threading
 import time
 from html import escape as html_escape
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
@@ -28,6 +28,8 @@ from sqlalchemy.orm import selectinload
 from flask_session import Session
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
+
+from repositories import RepositoryError, fetch_branches, link_provider
 
 load_dotenv()
 
@@ -101,7 +103,7 @@ def static_file_version(endpoint, values):
 
 
 # The release shown in the footer, on About and in "What's new" (keep CHANGELOG.md in step).
-APP_VERSION = '3.0.2'
+APP_VERSION = '3.1.0'
 # The public website: landing page, install guide and documentation (scripts/build_site.py).
 WEBSITE_URL = 'https://namig7.github.io/vermicelli/'
 DOCKER_HUB_URL = 'https://hub.docker.com/r/namigg/vermicelli'
@@ -1666,6 +1668,7 @@ def application_version_context(app_id, current_user):
         'initial_version_number': initial_version.number if initial_version else VERSIONING_INITIAL_DEFAULTS[versioning_type],
         'version_count': version_count,
         'latest_verification': latest_release_verification(latest_version),
+        'latest_commit_url': commit_url(db.session.get(Application, app_id), latest_version.commit_sha) if latest_version else None,
     }
 
 
@@ -1917,6 +1920,7 @@ class Version(db.Model):
     commit_sha = db.Column(db.String(64))  # the commit CI released, when it sends one
     verified_at = db.Column(db.DateTime)            # first time a healthy deployment reported this version
     verified_in = db.Column(db.String(160))         # "Production · prod-eu", kept if the deployment is removed
+    verified_commit = db.Column(db.Boolean)         # that deployment also reported commit_sha, not only the number
     withdrawn_at = db.Column(db.DateTime)           # the release will not ship: kept in history, number never reused
     withdrawn_reason = db.Column(db.String(300))
     withdrawn_by = db.Column(db.String(80))
@@ -2084,6 +2088,7 @@ class DeploymentCheck(db.Model):
     checked_at = db.Column(db.DateTime, default=utc_now, nullable=False)
     health_status = db.Column(db.String(50), nullable=False)
     version = db.Column(db.String(64))
+    commit_sha = db.Column(db.String(64))  # the commit it reported next to the version, if it does
     response_ms = db.Column(db.Integer)
 
 
@@ -2563,27 +2568,6 @@ def is_valid_url(url: str) -> bool:
     return bool(re.match(pattern, url.strip()))
 
 
-def normalized_repository_path(path):
-    path = unquote(path or '').strip('/')
-    if path.endswith('.git'):
-        path = path[:-4]
-    return path
-
-
-def repository_headers(provider):
-    headers = {
-        'Accept': 'application/json',
-        'User-Agent': 'Vermicelli repository metadata sync',
-    }
-    if provider == 'github' and os.environ.get('GITHUB_TOKEN'):
-        headers['Authorization'] = f"Bearer {os.environ['GITHUB_TOKEN']}"
-    elif provider == 'gitlab' and os.environ.get('GITLAB_TOKEN'):
-        headers['PRIVATE-TOKEN'] = os.environ['GITLAB_TOKEN']
-    elif provider == 'gitea' and os.environ.get('GITEA_TOKEN'):
-        headers['Authorization'] = f"token {os.environ['GITEA_TOKEN']}"
-    return headers
-
-
 FEEDBACK_REPOSITORY = 'namig7/vermicelli'
 FEEDBACK_KINDS = {'bug': 'Bug', 'idea': 'Idea', 'question': 'Question'}
 
@@ -2630,215 +2614,51 @@ def create_feedback_issue(kind, summary, details):
         raise RuntimeError('GitHub did not accept the feedback. Try again later or use the link instead.') from error
 
 
-def fetch_repository_json(url, provider):
-    request_obj = Request(url, headers=repository_headers(provider))
-    with urlopen(request_obj, timeout=8) as response:
-        return json.loads(response.read().decode('utf-8'))
-
-
-def parse_repository_datetime(value):
-    if not value:
-        return None
-    try:
-        normalized_value = str(value)
-        if normalized_value.endswith('Z'):
-            normalized_value = normalized_value[:-1] + '+00:00'
-        parsed_value = datetime.fromisoformat(normalized_value)
-        if parsed_value.tzinfo is not None:
-            parsed_value = parsed_value.astimezone(timezone.utc).replace(tzinfo=None)
-        return parsed_value
-    except ValueError:
-        return None
-
-
-def repository_branch_status(branch, default_branch):
-    if branch.get('default') or (branch.get('name') and branch.get('name') == default_branch):
-        return 'default'
-    if branch.get('protected'):
-        return 'protected'
-    return 'active'
-
-
 def repository_build_status_label(build_status):
     labels = {
         'success': 'Passing',
         'failure': 'Failing',
         'error': 'Error',
         'pending': 'Pending',
+        'cancelled': 'Cancelled',
+        'none': 'No build',
         'unknown': 'Unknown',
     }
     return labels.get(build_status or 'unknown', str(build_status).replace('_', ' ').title())
 
 
-def github_commit_build_status(api_base, commit_sha):
-    if not commit_sha:
-        return 'unknown'
-    try:
-        status_data = fetch_repository_json(f'{api_base}/commits/{quote(commit_sha, safe="")}/status', 'github')
-        return status_data.get('state') or 'unknown'
-    except (HTTPError, URLError, TimeoutError, ValueError, json.JSONDecodeError):
-        return 'unknown'
-
-
-def repository_branch_url(parsed_url, provider, path, branch_name):
-    encoded_branch = quote(branch_name, safe='')
-    if provider == 'github':
-        return f'{parsed_url.scheme}://{parsed_url.netloc}/{path}/tree/{encoded_branch}'
-    if provider == 'gitlab':
-        return f'{parsed_url.scheme}://{parsed_url.netloc}/{path}/-/tree/{encoded_branch}'
-    return f'{parsed_url.scheme}://{parsed_url.netloc}/{path}/src/branch/{encoded_branch}'
-
-
-def github_repository_branches(parsed_url, path, checked_at):
-    parts = path.split('/')
-    if len(parts) < 2:
-        return []
-    owner, repo = parts[0], parts[1]
-    api_base = f'https://api.github.com/repos/{quote(owner)}/{quote(repo)}'
-    repo_data = fetch_repository_json(api_base, 'github')
-    default_branch = repo_data.get('default_branch')
-    branches = fetch_repository_json(f'{api_base}/branches?per_page=100', 'github')
-    results = []
-    for branch in branches:
-        branch_name = branch.get('name')
-        if not branch_name:
-            continue
-        commit_sha = (branch.get('commit') or {}).get('sha') or ''
-        commit_data = fetch_repository_json(f'{api_base}/commits/{quote(commit_sha, safe="")}', 'github') if commit_sha else {}
-        commit_details = commit_data.get('commit') or {}
-        committer = commit_details.get('committer') or {}
-        author = commit_details.get('author') or {}
-        results.append({
-            'provider': 'github',
-            'branch_name': branch_name,
-            'branch_url': repository_branch_url(parsed_url, 'github', path, branch_name),
-            'commit_sha': commit_sha,
-            'commit_note': commit_details.get('message') or '',
-            'last_commit_at': parse_repository_datetime(committer.get('date') or author.get('date')),
-            'branch_status': repository_branch_status(branch, default_branch),
-            'build_status': github_commit_build_status(api_base, commit_sha),
-            'is_default': branch_name == default_branch,
-            'last_checked_at': checked_at,
-        })
-    return results
-
-
-def gitlab_repository_branches(parsed_url, path, checked_at):
-    api_base = f'{parsed_url.scheme}://{parsed_url.netloc}/api/v4'
-    project_id = quote(path, safe='')
-    branches = fetch_repository_json(f'{api_base}/projects/{project_id}/repository/branches?per_page=100', 'gitlab')
-    results = []
-    for branch in branches:
-        branch_name = branch.get('name')
-        if not branch_name:
-            continue
-        commit_data = branch.get('commit') or {}
-        results.append({
-            'provider': 'gitlab',
-            'branch_name': branch_name,
-            'branch_url': repository_branch_url(parsed_url, 'gitlab', path, branch_name),
-            'commit_sha': commit_data.get('id') or '',
-            'commit_note': commit_data.get('message') or commit_data.get('title') or '',
-            'last_commit_at': parse_repository_datetime(commit_data.get('committed_date') or commit_data.get('authored_date')),
-            'branch_status': repository_branch_status(branch, None),
-            'build_status': 'unknown',
-            'is_default': bool(branch.get('default')),
-            'last_checked_at': checked_at,
-        })
-    return results
-
-
-def gitea_repository_branches(parsed_url, path, checked_at):
-    parts = path.split('/')
-    if len(parts) < 2:
-        return []
-    owner, repo = parts[0], parts[1]
-    api_base = f'{parsed_url.scheme}://{parsed_url.netloc}/api/v1/repos/{quote(owner)}/{quote(repo)}'
-    repo_data = fetch_repository_json(api_base, 'gitea')
-    default_branch = repo_data.get('default_branch')
-    branches = fetch_repository_json(f'{api_base}/branches?limit=100', 'gitea')
-    results = []
-    for branch in branches:
-        branch_name = branch.get('name')
-        if not branch_name:
-            continue
-        commit_data = branch.get('commit') or {}
-        commit_details = commit_data.get('commit') or commit_data
-        committer = commit_details.get('committer') or {}
-        author = commit_details.get('author') or {}
-        results.append({
-            'provider': 'gitea',
-            'branch_name': branch_name,
-            'branch_url': repository_branch_url(parsed_url, 'gitea', path, branch_name),
-            'commit_sha': commit_data.get('id') or commit_data.get('sha') or '',
-            'commit_note': commit_details.get('message') or '',
-            'last_commit_at': parse_repository_datetime(
-                commit_data.get('timestamp') or commit_details.get('created') or committer.get('date') or author.get('date')
-            ),
-            'branch_status': repository_branch_status(branch, default_branch),
-            'build_status': 'unknown',
-            'is_default': branch_name == default_branch,
-            'last_checked_at': checked_at,
-        })
-    return results
-
-
-def fetch_repository_branches(repository_url):
-    parsed_url = urlparse(repository_url or '')
-    path = normalized_repository_path(parsed_url.path)
-    if not parsed_url.scheme or not parsed_url.netloc or not path:
-        return []
-
-    checked_at = utc_now()
-    host = parsed_url.netloc.lower()
-    if host == 'github.com':
-        return github_repository_branches(parsed_url, path, checked_at)
-    if 'gitlab' in host:
-        return gitlab_repository_branches(parsed_url, path, checked_at)
-    return gitea_repository_branches(parsed_url, path, checked_at)
-
-
 def sync_application_repository_branches(app_obj):
+    """Read the linked repository and store its branches. Returns (ok, error text)."""
     if not app_obj.link:
-        if app_obj.id is not None:
-            ApplicationRepositoryBranch.query.filter_by(application_id=app_obj.id).delete(synchronize_session='fetch')
-            db.session.flush()
-            db.session.expire(app_obj, ['repository_branches'])
-        else:
-            app_obj.repository_branches.clear()
+        app_obj.repository_branches.clear()
         return True, None
 
+    stored = {branch.branch_name: branch for branch in app_obj.repository_branches}
+    known = {
+        name: {key: getattr(branch, key) for key in ('commit_sha', 'commit_note', 'last_commit_at', 'build_status')}
+        for name, branch in stored.items()
+    }
     try:
-        branches = fetch_repository_branches(app_obj.link)
-    except (HTTPError, URLError, TimeoutError, ValueError, json.JSONDecodeError) as error:
+        branches = fetch_branches(app_obj.link, known)
+    except RepositoryError as error:
         logging.warning("Could not fetch repository metadata for application %s: %s", app_obj.id, error)
         return False, str(error)
 
-    if app_obj.id is not None:
-        ApplicationRepositoryBranch.query.filter_by(application_id=app_obj.id).delete(synchronize_session='fetch')
-        db.session.flush()
-        db.session.expire(app_obj, ['repository_branches'])
-    else:
-        app_obj.repository_branches.clear()
-
-    seen_branch_names = set()
-    for branch in branches:
-        branch_name = branch['branch_name']
-        if branch_name in seen_branch_names:
-            continue
-        seen_branch_names.add(branch_name)
-        app_obj.repository_branches.append(ApplicationRepositoryBranch(
-            provider=branch['provider'],
-            branch_name=branch_name,
-            branch_url=branch.get('branch_url') or '',
-            commit_sha=branch['commit_sha'],
-            commit_note=branch.get('commit_note') or '',
-            last_commit_at=branch.get('last_commit_at'),
-            branch_status=branch['branch_status'],
-            build_status=branch.get('build_status') or 'unknown',
-            is_default=branch['is_default'],
-            last_checked_at=branch['last_checked_at'],
-        ))
+    # Reading takes seconds: another tab or the hourly sync may have stored the same branches meanwhile.
+    if app_obj.id and app_obj in db.session and app_obj not in db.session.new:
+        db.session.refresh(app_obj, ['repository_branches'])
+        stored = {branch.branch_name: branch for branch in app_obj.repository_branches}
+    checked_at = utc_now()
+    for values in branches:
+        branch = stored.pop(values['branch_name'], None)
+        if branch is None:
+            branch = ApplicationRepositoryBranch(branch_name=values['branch_name'])
+            app_obj.repository_branches.append(branch)
+        for key, value in values.items():
+            setattr(branch, key, value)
+        branch.last_checked_at = checked_at
+    for branch in stored.values():
+        app_obj.repository_branches.remove(branch)
     return True, None
 
 
@@ -3062,6 +2882,7 @@ def check_application_deployment(deployment, probe=None):
         db.session.add(DeploymentCheck(
             deployment_id=deployment.id, checked_at=checked_at, response_ms=deployment.response_ms,
             health_status=deployment.health_status or 'unknown', version=(reported or '')[:64] or None,
+            commit_sha=reported_deployment_commit(deployment.version_response) if reported else None,
         ))
     return not errors, '; '.join(errors) if errors else None
 
@@ -3155,6 +2976,56 @@ def run_scheduled_checks(now=None, force=False):
     return len(deployments)
 
 
+# --- Scheduled repository sync ----------------------------------------------------------------
+SETTING_REPOSITORY_SYNC_LAST_RUN = 'repository_sync_last_run'
+DEFAULT_REPOSITORY_SYNC_MINUTES = 60
+
+
+def repository_sync_minutes():
+    """VERMICELLI_REPOSITORY_SYNC: minutes between syncs, 0 turns them off."""
+    try:
+        return max(0, int(os.environ.get('VERMICELLI_REPOSITORY_SYNC', '').strip() or DEFAULT_REPOSITORY_SYNC_MINUTES))
+    except ValueError:
+        return DEFAULT_REPOSITORY_SYNC_MINUTES
+
+
+def run_scheduled_repository_sync(now=None):
+    """Refresh the branches of every linked repository that was not read within the interval.
+    Returns how many were refreshed."""
+    now = now or utc_now()
+    minutes = repository_sync_minutes()
+    if not minutes:
+        return 0
+    due_before = now - timedelta(minutes=minutes) * 0.9
+    last_run = get_system_setting(SETTING_REPOSITORY_SYNC_LAST_RUN)
+    if last_run:
+        try:
+            if datetime.fromisoformat(last_run) > due_before:
+                return 0
+        except ValueError:
+            pass
+    set_system_setting(SETTING_REPOSITORY_SYNC_LAST_RUN, now.isoformat())
+    db.session.commit()
+    fresh = {row[0] for row in db.session.query(ApplicationRepositoryBranch.application_id)
+             .filter(ApplicationRepositoryBranch.last_checked_at > due_before).distinct()}
+    ids = [row[0] for row in db.session.query(Application.id).filter(Application.link.isnot(None), Application.link != '')]
+    refreshed = 0
+    for application_id in ids:
+        if application_id in fresh:
+            continue
+        try:
+            app_obj = db.session.get(Application, application_id)
+            if app_obj is not None and sync_application_repository_branches(app_obj)[0]:
+                db.session.commit()
+                refreshed += 1
+            else:
+                db.session.rollback()
+        except Exception:  # one repository must not stop the rest
+            db.session.rollback()
+            logging.getLogger(__name__).exception('Scheduled sync of the repository of application %s failed', application_id)
+    return refreshed
+
+
 _scheduler_lock_handle = None
 
 
@@ -3194,8 +3065,7 @@ def start_check_scheduler():
             return False
         _scheduler_started = True
 
-    def loop():
-        import time
+    def loop(job):
         time.sleep(20)
         while True:
             try:
@@ -3204,9 +3074,9 @@ def start_check_scheduler():
                 # exits, another takes the lock on its next round.
                 if holds_scheduler_lock():
                     with app.app_context():
-                        run_scheduled_checks()
+                        job()
             except Exception:
-                logging.getLogger(__name__).exception('Scheduled deployment checks failed')
+                logging.getLogger(__name__).exception('Scheduled job %s failed', job.__name__)
             finally:
                 try:
                     with app.app_context():
@@ -3217,7 +3087,9 @@ def start_check_scheduler():
             # minute; run_scheduled_checks does nothing until something is due.
             time.sleep(20)
 
-    threading.Thread(target=loop, name='vermicelli-checks', daemon=True).start()
+    # Two threads, so a slow Git server never delays the deployment checks.
+    threading.Thread(target=loop, args=(run_scheduled_checks,), name='vermicelli-checks', daemon=True).start()
+    threading.Thread(target=loop, args=(run_scheduled_repository_sync,), name='vermicelli-repositories', daemon=True).start()
     return True
 
 
@@ -3249,6 +3121,8 @@ def record_deployment_version(deployment, observed_at=None):
 
 # --- Release verification -------------------------------------------------------------------
 # A release counts as verified once a deployment that passes its health check reports it.
+# When CI sent the commit and the deployment reports one, both must match: the same number built from
+# other code does not verify the release. A deployment that reports no commit is judged by the number.
 # CI can bump the version and then wait for that (GET /app/<id>/release_status, update.sh --wait-verified).
 VERIFIED_HEALTH = ('healthy', 'reachable')
 SETTING_ROLLOUT_WINDOW = 'rollout_alert_minutes'
@@ -3267,6 +3141,7 @@ RELEASE_STATUS_LABELS = {
     'verified': 'Verified',
     'pending': 'Waiting for a deployment',
     'failing': 'Deployed, failing checks',
+    'mismatch': 'Deployed from another commit',
     'overdue': 'Not deployed',
     'skipped': 'Never deployed',
     'untracked': 'Before monitoring',
@@ -3294,22 +3169,32 @@ def deployment_place_label(deployment):
 
 
 def mark_release_verified(deployment, reported_version, checked_at=None):
-    """Mark the application's release verified the first time a healthy deployment reports it."""
+    """Mark the application's release verified the first time a healthy deployment reports it. A release
+    verified by its number alone is confirmed later, once a deployment also reports its commit."""
     wanted = normalize_release_number(reported_version)
     if not wanted or not deployment.application_id:
         return []
+    reported_commit = reported_deployment_commit(deployment.version_response)
+    open_releases = Version.verified_at.is_(None)
+    if reported_commit:
+        open_releases = db.or_(open_releases, db.and_(Version.commit_sha.isnot(None), Version.verified_commit.isnot(True)))
     marked = []
-    candidates = Version.query.filter(Version.application_id == deployment.application_id, Version.verified_at.is_(None)).all()
-    for version in candidates:
-        if normalize_release_number(version.number) == wanted:
-            version.verified_at = checked_at or utc_now()
-            version.verified_in = deployment_place_label(deployment)
-            marked.append(version)
+    for version in Version.query.filter(Version.application_id == deployment.application_id, open_releases).all():
+        if normalize_release_number(version.number) != wanted:
+            continue
+        check = commit_check(version.commit_sha, reported_commit)
+        if check == 'mismatch' or (version.verified_at and check != 'match'):
+            continue
+        version.verified_at = checked_at or utc_now()
+        version.verified_in = deployment_place_label(deployment)
+        version.verified_commit = check == 'match'
+        marked.append(version)
     return marked
 
 
 def _release_sightings(app_id, environment=None):
-    """Normalized version -> list of (deployment, first seen, ever healthy) from the stored history."""
+    """Normalized version -> deployment id -> the commits it reported with that version while healthy
+    (None: no commit), each with the first time, from the stored history."""
     deployments = {d.id: d for d in ApplicationDeployment.query.filter_by(application_id=app_id).all()}
     if not deployments:
         return deployments, {}
@@ -3318,19 +3203,20 @@ def _release_sightings(app_id, environment=None):
     for event in events:
         if environment and event.deployment_type != environment:
             continue
-        sightings.setdefault(normalize_release_number(event.version), {})[event.deployment_id] = {'seen_at': event.observed_at, 'healthy_at': None}
-    rows = db.session.query(DeploymentCheck.deployment_id, DeploymentCheck.version, db.func.min(DeploymentCheck.checked_at)).filter(
+        sightings.setdefault(normalize_release_number(event.version), {})[event.deployment_id] = {}
+    rows = db.session.query(DeploymentCheck.deployment_id, DeploymentCheck.version, DeploymentCheck.commit_sha,
+                            db.func.min(DeploymentCheck.checked_at)).filter(
         DeploymentCheck.deployment_id.in_(tuple(deployments)),
         DeploymentCheck.version.isnot(None),
         DeploymentCheck.health_status.in_(VERIFIED_HEALTH),
-    ).group_by(DeploymentCheck.deployment_id, DeploymentCheck.version).all()
-    for deployment_id, version, healthy_at in rows:
+    ).group_by(DeploymentCheck.deployment_id, DeploymentCheck.version, DeploymentCheck.commit_sha).all()
+    for deployment_id, version, commit, healthy_at in rows:
         deployment = deployments[deployment_id]
         if environment and normalize_deployment_type(deployment.deployment_type) != environment:
             continue
-        entry = sightings.setdefault(normalize_release_number(version), {}).setdefault(deployment_id, {'seen_at': healthy_at, 'healthy_at': None})
-        if entry['healthy_at'] is None or healthy_at < entry['healthy_at']:
-            entry['healthy_at'] = healthy_at
+        entry = sightings.setdefault(normalize_release_number(version), {}).setdefault(deployment_id, {})
+        if commit not in entry or healthy_at < entry[commit]:
+            entry[commit] = healthy_at
     return deployments, sightings
 
 
@@ -3339,6 +3225,7 @@ def release_verifications(app_id, versions, now=None, environment=None, window_m
 
     verified    a healthy deployment reported it
     failing     a deployment reported it, but never passed its health check with it
+    mismatch    healthy deployments reported it, but every one was built from another commit
     pending     nobody runs it yet, released less than the rollout window ago (System settings)
     overdue     nobody runs it, released longer ago, and it is still the newest release that matters
     skipped     never deployed, a newer release was deployed instead
@@ -3364,19 +3251,29 @@ def release_verifications(app_id, versions, now=None, environment=None, window_m
     for version in reversed(ordered):
         key = normalize_release_number(version.number)
         seen = sightings.get(key, {})
-        healthy = [(info['healthy_at'], deployments[dep_id]) for dep_id, info in seen.items() if info['healthy_at']]
+        healthy, others, commit_verified = [], [], False
+        for dep_id, commits in seen.items():
+            for commit, healthy_at in commits.items():
+                check = commit_check(version.commit_sha, commit)
+                if check == 'mismatch':
+                    others.append({'where': deployment_place_label(deployments[dep_id]), 'commit': commit})
+                else:
+                    healthy.append((check != 'match', naive_utc(healthy_at), dep_id))
         verified_at, verified_in = None, None
         if not environment and version.verified_at:
-            verified_at, verified_in = version.verified_at, version.verified_in
+            verified_at, verified_in, commit_verified = version.verified_at, version.verified_in, bool(version.verified_commit)
         elif healthy:
-            healthy.sort(key=lambda item: naive_utc(item[0]))
-            verified_at, verified_in = healthy[0][0], deployment_place_label(healthy[0][1])
+            # A deployment that also proved the commit counts before one that reported only the number.
+            by_number_only, verified_at, dep_id = min(healthy)
+            verified_in, commit_verified = deployment_place_label(deployments[dep_id]), not by_number_only
         released = naive_utc(version.change_date) or now
         age_hours = max(0.0, (now - released).total_seconds() / 3600)
         if version.withdrawn_at:
             status = 'withdrawn'    # will not ship: never waited for, and does not hide older releases
         elif verified_at:
             status = 'verified'
+        elif others:
+            status = 'mismatch'
         elif seen:
             status = 'failing'
         elif not monitored:
@@ -3397,6 +3294,9 @@ def release_verifications(app_id, versions, now=None, environment=None, window_m
             'verified_at': naive_utc(verified_at).isoformat() + 'Z' if verified_at else None,
             'verified_in': verified_in,
             'seen_in': running,
+            'commit': version.commit_sha,
+            'commit_verified': commit_verified,
+            'other_commits': others,
             'age_hours': round(age_hours, 2),
             'environment': environment,
         }
@@ -3407,7 +3307,13 @@ def release_status_message(version_number, info):
     status = info['status']
     where = f" in {deployment_type_label(info['environment'])}" if info.get('environment') else ''
     if status == 'verified':
-        return f'{version_number} is verified{where}: {info["verified_in"]} passed its health check with it.'
+        text = f'{version_number} is verified{where}: {info["verified_in"]} passed its health check with it'
+        if info['commit_verified']:
+            return f'{text} and runs commit {info["commit"][:8]}.'
+        return f'{text}.' + (' It does not report a commit, so only the version was compared.' if info['commit'] else '')
+    if status == 'mismatch':
+        places = ', '.join(f'{other["where"]} runs {other["commit"][:8]}' for other in info['other_commits'])
+        return f'{version_number} was released from commit {info["commit"][:8]}, but {places}.'
     if status == 'failing':
         return f'{version_number} is deployed{where} ({", ".join(info["seen_in"])}) but has not passed a health check yet.'
     if status == 'withdrawn':
@@ -3504,6 +3410,7 @@ def serialize_application_deployment(deployment, user=None):
         'effective_check_interval': effective_check_interval(deployment),
         'response_ms': deployment.response_ms,
         'last_error': deployment.last_error,
+        **deployment_commit_state(deployment, release_commits([deployment.application_id]).get(deployment.application_id, {})),
     }
 
 
@@ -3540,7 +3447,10 @@ def live_deployments_payload(user, application_id=None, since=None):
         'deployments': [live_deployment_state(deployment) for deployment in deployments],
     }
     index = release_index(ids)
-    for state in payload['deployments']:
+    commits = release_commits(ids)
+    for deployment, state in zip(deployments, payload['deployments']):
+        own_commits = deployment_commit_state(deployment, commits.get(deployment.application_id, {}))
+        state.update({key: own_commits[key] for key in ('commit_short', 'commit_check', 'released_commit_short')})
         latest, known, withdrawn = index.get(state['application_id'], (None, set(), set()))
         state['latest'] = latest.number if latest else None
         state['release_relation'] = deployment_release_relation(state['version'], latest.number, known, withdrawn) if latest else None
@@ -3758,6 +3668,13 @@ def serialize_backup_payload():
                     'notes': version.notes or '',
                     'actor_username': version.actor_username or '',
                     'source': version.source or '',
+                    'commit_sha': version.commit_sha or '',
+                    'verified_at': backup_datetime(version.verified_at),
+                    'verified_in': version.verified_in or '',
+                    'verified_commit': version.verified_commit,
+                    'withdrawn_at': backup_datetime(version.withdrawn_at),
+                    'withdrawn_reason': version.withdrawn_reason or '',
+                    'withdrawn_by': version.withdrawn_by or '',
                 }
                 for version in Version.query.order_by(Version.id).all()
             ],
@@ -4131,6 +4048,13 @@ def import_backup_payload(payload):
                 notes=row.get('notes') or '',
                 actor_username=row.get('actor_username') or None,
                 source=row.get('source') or None,
+                commit_sha=normalize_commit_sha(row.get('commit_sha')),
+                verified_at=parse_backup_datetime(row.get('verified_at')),
+                verified_in=row.get('verified_in') or None,
+                verified_commit=row.get('verified_commit') if isinstance(row.get('verified_commit'), bool) else None,
+                withdrawn_at=parse_backup_datetime(row.get('withdrawn_at')),
+                withdrawn_reason=row.get('withdrawn_reason') or None,
+                withdrawn_by=row.get('withdrawn_by') or None,
             ))
 
         for row in data['version_increments']:
@@ -4292,6 +4216,71 @@ def reported_deployment_version(response_text):
     return None
 
 
+COMMIT_KEYS = ('commit', 'commit_sha', 'commitSha', 'sha', 'git_sha', 'gitSha', 'git_commit', 'gitCommit', 'revision')
+
+
+def reported_deployment_commit(response_text):
+    """The commit /version reports next to the version: {"version": "1.4.0", "commit": "4f9c2d1…"}. Also
+    read inside "git" or "build", and as {"git": {"commit": {"id": …}}} (Spring Boot). None if it has none."""
+    parsed = parse_deployment_json(response_text)
+    if not isinstance(parsed, dict):
+        return None
+    for holder in (parsed, parsed.get('git'), parsed.get('build')):
+        if not isinstance(holder, dict):
+            continue
+        for key in COMMIT_KEYS:
+            value = holder.get(key)
+            if isinstance(value, dict):
+                value = value.get('id') or value.get('sha')
+            if isinstance(value, dict):
+                value = value.get('full')
+            sha = normalize_commit_sha(value)
+            if sha:
+                return sha
+    return None
+
+
+def same_commit(first, second):
+    """Short and full forms of one commit are the same commit."""
+    return first.startswith(second) or second.startswith(first)
+
+
+def commit_check(released, reported):
+    """match, mismatch, unreported (the deployment names no commit) or None (the release has no commit)."""
+    if not released:
+        return None
+    if not reported:
+        return 'unreported'
+    return 'match' if same_commit(released, reported) else 'mismatch'
+
+
+def release_commits(app_ids):
+    """application id -> {normalized release number: commit CI sent with it}."""
+    commits = {}
+    if app_ids:
+        rows = Version.query.filter(Version.application_id.in_(tuple(app_ids)), Version.commit_sha.isnot(None)).with_entities(
+            Version.application_id, Version.number, Version.commit_sha).order_by(Version.change_date, Version.id)
+        for app_id, number, sha in rows:
+            commits.setdefault(app_id, {})[normalize_release_number(number)] = sha.lower()
+    return commits
+
+
+def deployment_commit_state(deployment, commits, app_obj=None):
+    """The commit a deployment reports, compared with the commit its version was released from.
+    commits: that application's entry of release_commits()."""
+    app_obj = app_obj or deployment.application
+    reported = reported_deployment_commit(deployment.version_response)
+    released = commits.get(normalize_release_number(reported_deployment_version(deployment.version_response)))
+    return {
+        'commit': reported,
+        'commit_short': (reported or '')[:8],
+        'commit_url': commit_url(app_obj, reported),
+        'commit_check': commit_check(released, reported),
+        'released_commit_short': (released or '')[:8],
+        'released_commit_url': commit_url(app_obj, released),
+    }
+
+
 def safe_version_tuple(number):
     try:
         major, minor, patch, build, prerelease = parse_version_number(number)
@@ -4443,6 +4432,7 @@ def application_deployment_states(app_obj, latest, now=None):
     now = now or utc_now()
     latest_tuple = safe_version_tuple(latest) if latest else None
     type_order = {deployment_type: index for index, deployment_type in enumerate(OVERVIEW_MATRIX_TYPES)}
+    commits = release_commits([app_obj.id]).get(app_obj.id, {})
     items = []
     for deployment in app_obj.deployments:
         deployment_type = normalize_deployment_type(deployment.deployment_type)
@@ -4455,6 +4445,7 @@ def application_deployment_states(app_obj, latest, now=None):
             'state': state,
             'version': reported,
             'checked': relative_time_label(deployment.last_checked_at, now) if deployment.last_checked_at else 'Never checked',
+            **deployment_commit_state(deployment, commits, app_obj),
         })
     items.sort(key=lambda item: (type_order.get(item['type'], len(type_order)), (item['name'] or '').lower()))
     return items
@@ -4513,10 +4504,10 @@ def commit_url(app_obj, sha):
     repo = repository_url(app_obj)
     if not repo or not sha:
         return None
-    host = urlparse(repo).netloc.lower()
-    if 'gitlab' in host:
+    provider = link_provider(repo)
+    if provider == 'gitlab':
         return f'{repo}/-/commit/{sha}'
-    if 'bitbucket' in host:
+    if provider == 'bitbucket':
         return f'{repo}/commits/{sha}'
     return f'{repo}/commit/{sha}'
 
@@ -4525,10 +4516,10 @@ def compare_url(app_obj, from_sha, to_sha):
     repo = repository_url(app_obj)
     if not repo or not from_sha or not to_sha:
         return None
-    host = urlparse(repo).netloc.lower()
-    if 'gitlab' in host:
+    provider = link_provider(repo)
+    if provider == 'gitlab':
         return f'{repo}/-/compare/{from_sha}...{to_sha}'
-    if 'bitbucket' in host:
+    if provider == 'bitbucket':
         return f'{repo}/branches/compare/{to_sha}%0D{from_sha}'
     return f'{repo}/compare/{from_sha}...{to_sha}'
 
@@ -5238,6 +5229,19 @@ def unreleased_options(reported, latest_number, step, ahead, environment_type, w
     return options
 
 
+def commit_options(reported, environment_type, window_label):
+    return [
+        _option('check', 'Check now',
+                'Asks the deployment for its version, commit and health. The item closes if the commit is the released one.', True),
+        _option('redeploy', f'Hide for {window_label} while I redeploy',
+                f'You deploy the released build of {reported} with your own deploy tool. The item returns if the '
+                f'deployment still reports the other commit after {window_label}.'),
+        _option('accept', 'Hide until the commit changes',
+                'For a build that runs here on purpose, such as a local or debug build.',
+                False, 'Production should run released builds.' if environment_type == 'production' else None),
+    ]
+
+
 def behind_options(reported, latest_number, window_label):
     return [
         _option('check', 'Check now',
@@ -5265,8 +5269,8 @@ def unverified_options(version_number, status, previous_number):
     ]
 
 
-ACK_KINDS = ('unreleased', 'behind', 'unverified')
-ACK_ACTIONS = {'unreleased': ('redeploy', 'accept'), 'behind': ('deploy', 'hold'), 'unverified': ('snooze',)}
+ACK_KINDS = ('unreleased', 'commit', 'behind', 'unverified')
+ACK_ACTIONS = {'unreleased': ('redeploy', 'accept'), 'commit': ('redeploy', 'accept'), 'behind': ('deploy', 'hold'), 'unverified': ('snooze',)}
 ACK_SNOOZE_CHOICES = (60, 240, 1440, 4320)
 
 
@@ -5286,6 +5290,8 @@ def active_acknowledgements(app_ids, now):
 def acknowledgement_key(item):
     if item['type'] == 'unreleased':
         return (item['application_id'], 'unreleased', item['deployment_id'], normalize_release_number(item['version']))
+    if item['type'] == 'commit':
+        return (item['application_id'], 'commit', item['deployment_id'], item['ack_version'])
     if item['type'] == 'behind':
         return (item['application_id'], 'behind', item['deployment_id'], normalize_release_number(item['to']))
     if item['type'] == 'unverified':
@@ -5299,17 +5305,19 @@ ACK_ACTION_TEXT = {
 }
 
 
-def deployment_version_issues(app_obj, now, window_minutes=None, index=None, skip_behind=False):
+def deployment_version_issues(app_obj, now, window_minutes=None, index=None, skip_behind=False, commits=None):
     """Deployments whose version does not match the release history, each with what can be done about it.
 
     unreleased  reports a version that was never released in Vermicelli (ahead: newer than the latest)
     withdrawn   still runs a release that was withdrawn
+    commit      reports a released version, but was built from another commit than that release
     behind      still runs an older release after the rollout window has passed since the latest one
     """
     index = index if index is not None else release_index([app_obj.id])
     if app_obj.id not in index:
         return []
     latest, known, withdrawn = index[app_obj.id]
+    commits = (release_commits([app_obj.id]) if commits is None else commits).get(app_obj.id, {})
     window_minutes = window_minutes or rollout_window_minutes()
     window = timedelta(minutes=window_minutes)
     window_label = release_age_label(window_minutes / 60)
@@ -5329,6 +5337,7 @@ def deployment_version_issues(app_obj, now, window_minutes=None, index=None, ski
             'version': reported, 'latest': latest.number,
             'checked': relative_time_label(deployment.last_checked_at, now),
         }
+        code = deployment_commit_state(deployment, commits, app_obj)
         if relation in ('ahead', 'unreleased'):
             ahead = relation == 'ahead'
             step = release_step(latest.number, reported)
@@ -5357,6 +5366,17 @@ def deployment_version_issues(app_obj, now, window_minutes=None, index=None, ski
                 ],
                 title=f'{deployment.name} runs {reported}, which was withdrawn',
                 detail=f'{reported} was withdrawn, but this deployment still runs it. Roll back to {latest.number} with your deploy tool, or undo the withdrawal.',
+                resolution='redeploy'))
+        elif code['commit_check'] == 'mismatch':
+            items.append(dict(base, type='commit', severity='warning',
+                commit_short=code['commit_short'], commit_url=code['commit_url'],
+                released_commit_short=code['released_commit_short'], released_commit_url=code['released_commit_url'],
+                # Decisions are about this build: another commit under the same number shows the item again.
+                ack_version=f'{normalize_release_number(reported)}@{code["commit_short"]}'[:64],
+                options=commit_options(reported, environment_type, window_label),
+                title=f'{deployment.name} runs {reported} built from another commit',
+                detail=f'{reported} was released from commit {code["released_commit_short"]}, but this deployment reports '
+                       f'{code["commit_short"]}. Deploy the released build again, or find out who built this one.',
                 resolution='redeploy'))
         elif relation == 'behind' and not skip_behind and released_for >= window:
             released = release_age_label(released_for.total_seconds() / 3600)
@@ -5400,6 +5420,7 @@ def overview_attention(user, applications, writable, now, versions_by_app):
     items = []
     window_minutes = rollout_window_minutes()
     index = release_index(writable)
+    commits = release_commits(writable)
     for app_obj in applications:
         if app_obj.id not in writable:
             continue
@@ -5437,7 +5458,7 @@ def overview_attention(user, applications, writable, now, versions_by_app):
         unverified = unverified_release_attention(app_obj, now, versions_by_app[app_obj.id], window_minutes)
         items.extend(unverified)
         # While the latest release has reached no deployment, one item for it says enough.
-        items.extend(deployment_version_issues(app_obj, now, window_minutes, index, skip_behind=bool(unverified)))
+        items.extend(deployment_version_issues(app_obj, now, window_minutes, index, skip_behind=bool(unverified), commits=commits))
     # Items someone already decided about are set aside until the time or the version changes.
     active = active_acknowledgements([app_obj.id for app_obj in applications if app_obj.id in writable], now)
     shown, hidden = [], []
@@ -5453,7 +5474,7 @@ def overview_attention(user, applications, writable, now, versions_by_app):
             'remaining': release_age_label(max(0.0, (naive_utc(ack.until) - now).total_seconds()) / 3600) if ack.until else None,
             'until_change': ack.until is None,
         }))
-    order = {'health': 0, 'unverified': 1, 'unreleased': 2, 'behind': 3, 'owner': 4, 'key': 5}
+    order = {'health': 0, 'unverified': 1, 'unreleased': 2, 'commit': 3, 'behind': 4, 'owner': 5, 'key': 6}
     shown.sort(key=lambda item: (order[item['type']], item['application_name'].lower()))
     hidden.sort(key=lambda item: (order[item['type']], item['application_name'].lower()))
     counts = {kind: sum(1 for item in shown if item['type'] == kind) for kind in order}
@@ -5550,7 +5571,8 @@ def application_summary(app_obj, user=None, now=None):
         if not pipeline or pipeline[-1]['type'] != item['type']:
             pipeline.append({'type': item['type'], 'type_label': item['type_label'], 'deployments': []})
         pipeline[-1]['deployments'].append(item)
-    current = sum(1 for item in deployments if item['state'] == 'current')
+    other_commit = sum(1 for item in deployments if item['commit_check'] == 'mismatch')
+    current = sum(1 for item in deployments if item['state'] == 'current' and item['commit_check'] != 'mismatch')
 
     promotion_rows = overview_promotion_times([app_obj])['rows']
     promotion = promotion_rows[0] if promotion_rows else None
@@ -5593,6 +5615,7 @@ def application_summary(app_obj, user=None, now=None):
         build = {
             'branch': branch.branch_name,
             'status': branch.build_status or 'unknown',
+            'status_label': repository_build_status_label(branch.build_status),
             'commit_short': (branch.commit_sha or '')[:8],
             'commit_note': branch.commit_note or '',
             'when': relative_time_label(branch.last_commit_at, now) if branch.last_commit_at else None,
@@ -5613,7 +5636,7 @@ def application_summary(app_obj, user=None, now=None):
             'average_gap_days': round(sum(gaps) / len(gaps), 1) if gaps else None,
             'first': format_datetime_for_user(versions[0].change_date, user) if versions else None,
         },
-        'deployments': {'total': len(deployments), 'current': current, 'pipeline': pipeline},
+        'deployments': {'total': len(deployments), 'current': current, 'other_commit': other_commit, 'pipeline': pipeline},
         'uptime': overview_uptime([app_obj], now),
         'promotion': promotion,
         'recent': recent,
@@ -5823,6 +5846,7 @@ def latest_version_for_app(application_id):
 
 def deployed_versions_by_number(app_obj):
     deployed = {}
+    commits = release_commits([app_obj.id]).get(app_obj.id, {})
     for deployment in app_obj.deployments:
         reported = reported_deployment_version(deployment.version_response)
         if reported and deployment.health_status != 'unhealthy':
@@ -5830,6 +5854,8 @@ def deployed_versions_by_number(app_obj):
                 'name': deployment.name,
                 'type': normalize_deployment_type(deployment.deployment_type),
                 'label': deployment_type_label(normalize_deployment_type(deployment.deployment_type)),
+                'commit_short': (reported_deployment_commit(deployment.version_response) or '')[:8],
+                'commit_check': deployment_commit_state(deployment, commits, app_obj)['commit_check'],
             })
     return deployed
 

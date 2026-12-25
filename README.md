@@ -37,10 +37,11 @@ A new design, a new overview and much more than version numbers: deployments and
 **Release**
 - Semantic versions (`MAJOR.MINOR.PATCH`) with pre-release and build parts in your own pattern.
 - One API call from CI per release, with a separate API key per increment; release notes and the commit are saved with each version.
-- A timeline of every version with search, filters, export and version comparison; links to commits and the latest build of each repository branch (GitHub, GitLab, Gitea).
+- A timeline of every version with search, filters, export and version comparison; links to commits and the latest build of each repository branch (GitHub, GitLab, Bitbucket, Gitea).
 
 **Watch**
 - Deployments in four environment types (Development, Testing, Staging, Production); scheduled checks of each deployment's address, `/version` and `/health`.
+- Proof of what runs: a release is verified when a healthy deployment reports its version and the commit it was built from. The same version from other code is flagged.
 - A pipeline view of which version runs where, environments behind the latest release and staging → production time.
 - Application health per environment: 30-day uptime, outages and recovery time.
 - Public status pages per project and version badges for READMEs.
@@ -106,7 +107,7 @@ Then open `http://localhost:8000`. The first visit opens initial setup, where yo
 
 ### Trying the deployment checks
 
-Each deployment is checked on its interval (System settings, or per deployment): Vermicelli requests its base URL, `/version` and `/health`. `/version` may answer JSON with `version` (and `environment`, which fills in a deployment left on Auto-detect) or plain text such as `1.2.0`; `/health` answers JSON with `status` (`ok`, `healthy`, `up` or `pass` mean healthy). Without a `/health` endpoint the deployment is judged by its base URL. A failed check is repeated once a few seconds later before the deployment counts as down, and a project webhook hears when it goes down and when it recovers.
+Each deployment is checked on its interval (System settings, or per deployment): Vermicelli requests its base URL, `/version` and `/health`. `/version` may answer JSON with `version` (and `environment`, which fills in a deployment left on Auto-detect, and `commit`, which is compared with the commit of the release) or plain text such as `1.2.0`; `/health` answers JSON with `status` (`ok`, `healthy`, `up` or `pass` mean healthy). Without a `/health` endpoint the deployment is judged by its base URL. A failed check is repeated once a few seconds later before the deployment counts as down, and a project webhook hears when it goes down and when it recovers.
 
 To try this without real services, run fake deployments with any tool that serves `/version` and `/health`, such as Mockaroni. Add their URLs as deployments. To have releases recorded here, point the tool's release call at `POST /app/<id>/update_version` with the `X-API-Key` header of a version increment.
 
@@ -161,8 +162,10 @@ python3 scripts/purge_tailwind.py path/to/tailwind.min.css
 | --- | --- | --- |
 | `SECRET_KEY` | — | Signs sessions. Long, random and the same for every worker. |
 | `DB_ENGINE`, `DB` | `sqlite`, `verdb` | Database; for PostgreSQL also `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE`. |
-| `VERMICELLI_SCHEDULER` | `1` | `0` turns off the built-in deployment checks, for example when cron runs `scripts/check_deployments.py`. |
-| `GITHUB_TOKEN`, `GITLAB_TOKEN`, `GITEA_TOKEN` | — | Optional tokens for private repositories and higher API limits when reading branches and builds. |
+| `VERMICELLI_SCHEDULER` | `1` | `0` turns off the built-in deployment checks and repository sync, for example when cron runs `scripts/check_deployments.py`. |
+| `GITHUB_TOKEN`, `GITLAB_TOKEN`, `BITBUCKET_TOKEN`, `GITEA_TOKEN` | — | Optional read-only tokens for private repositories and higher API limits when reading branches and builds. Each token is sent only to its own server: github.com, gitlab.com, bitbucket.org or the address below. |
+| `GITHUB_URL`, `GITLAB_URL`, `GITEA_URL` | github.com, gitlab.com, — | Address of your own GitHub Enterprise, GitLab or Gitea/Forgejo server, for example `https://git.example.com`. `GITEA_TOKEN` is used only when `GITEA_URL` is set. |
+| `VERMICELLI_REPOSITORY_SYNC` | `60` | Minutes between automatic reads of linked repositories; `0` leaves only the refresh button. |
 | `VERMICELLI_FEEDBACK_TOKEN` | — | Optional. Lets *Send feedback* file the GitHub issue directly (a classic token with `public_repo`). Without it the form opens a prefilled issue on GitHub. |
 | `FLASK_RELOAD`, `FLASK_DEBUG` | — | Local development only. |
 
@@ -295,10 +298,10 @@ docker exec vermicelli python scripts/reset_db.py    # drop every table and star
 
 ### Publishing the image
 
-Pushing a tag such as `v3.0.2` runs [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml). It checks that the tag equals `APP_VERSION`, starts the image once as a test and pushes `namigg/vermicelli` as `3.0.2`, `3.0` and `latest` for amd64 and arm64. The environment `Vermicelli-DockerHub` (repository Settings → Environments) holds the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write).
+Pushing a tag such as `v3.1.0` runs [`.github/workflows/docker-publish.yml`](.github/workflows/docker-publish.yml). It checks that the tag equals `APP_VERSION`, starts the image once as a test and pushes `namigg/vermicelli` as `3.1.0`, `3.1` and `latest` for amd64 and arm64. The environment `Vermicelli-DockerHub` (repository Settings → Environments) holds the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN` (a Docker Hub access token with Read & Write).
 
 ```bash
-git tag v3.0.2 && git push origin v3.0.2
+git tag v3.1.0 && git push origin v3.1.0
 ```
 
 The image is then copied to GitHub Packages (`ghcr.io/namig7/vermicelli`) with the same tags. To copy a version that is already on Docker Hub, run the *Docker image* workflow by hand and enter the version.
@@ -310,8 +313,8 @@ By hand, on a computer with Docker:
 ```bash
 docker login -u namigg
 docker buildx create --use --name vermicelli
-docker buildx build --platform linux/amd64,linux/arm64 --pull --build-arg VERSION=3.0.2 \
-  -t namigg/vermicelli:3.0.2 -t namigg/vermicelli:3.0 -t namigg/vermicelli:latest --push .
+docker buildx build --platform linux/amd64,linux/arm64 --pull --build-arg VERSION=3.1.0 \
+  -t namigg/vermicelli:3.1.0 -t namigg/vermicelli:3.1 -t namigg/vermicelli:latest --push .
 ```
 
 More options and troubleshooting are in the [documentation](https://namig7.github.io/vermicelli/docs.html) (also inside the app) and the [wiki](https://github.com/namig7/vermicelli/wiki).
@@ -367,6 +370,7 @@ curl -H "X-API-Key: $VERMICELLI_API_KEY" \
 ```bash
 ./update.sh --appid 10 --apikey "$VERMICELLI_API_KEY" --url https://vermicelli.example.com --wait-verified 900 --environment production
 ./update.sh --appid 10 --apikey "$VERMICELLI_API_KEY" --url https://vermicelli.example.com --verify 2.5.0 --wait-verified 600   # check only
+# add --require-commit to accept only a deployment that also reports the released commit
 ```
 
 ## History
