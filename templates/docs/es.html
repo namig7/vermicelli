@@ -155,13 +155,18 @@
         <li><strong>Sin comprobar</strong> — aún sin resultado o sin versión informada.</li>
     </ul>
     <h3>Probarlo sin servicios reales</h3>
-    <p><a href="https://github.com/namig7/mockaroni" target="_blank" rel="noopener noreferrer">Mockaroni</a> es una pequeña herramienta complementaria para máquinas de prueba: despliegues ficticios que controlas desde una página web. Cada uno responde a <code>/version</code> y <code>/health</code> como un servicio real. Solo necesita Python 3.10 o posterior y funciona por sí sola, con cualquier herramienta.</p>
+    <p><a href="https://github.com/namig7/mockaroni" target="_blank" rel="noopener noreferrer">Mockaroni</a> es una pequeña herramienta complementaria para máquinas de prueba: despliegues ficticios que controlas desde una página web. Cada uno responde a <code>/version</code> y <code>/health</code> como un servicio real. Se ejecuta en <a href="https://hub.docker.com/r/namigg/mockaroni" target="_blank" rel="noopener noreferrer">Docker</a> o con Python 3.10 o posterior y funciona por sí sola, con cualquier herramienta.</p>
     <ol>
         <li>Iníciala en el servidor de Vermicelli, como en el ejemplo de abajo, y abre <code>http://127.0.0.1:9100</code>. No tiene inicio de sesión: no la expongas a internet.</li>
-        <li>Añade aquí como despliegue la dirección de uno ficticio, por ejemplo <code>http://127.0.0.1:9101</code>. Si Vermicelli se ejecuta en un contenedor, usa una dirección accesible desde el contenedor.</li>
+        <li>Añade aquí como despliegue la dirección de uno ficticio, por ejemplo <code>http://127.0.0.1:9101</code>. Si Vermicelli también se ejecuta en un contenedor, pon ambos en la misma red de Docker y usa <code>http://mockaroni:9101</code>.</li>
         <li>Cambia en Mockaroni su versión o su modo (<code>down</code>, <code>slow</code>, <code>degraded</code>, <code>wrong-commit</code> y otros) y pulsa <strong>Comprobar despliegue</strong>. Verás cómo reaccionan los desfases, las caídas, las alertas y <strong>Needs attention</strong>.</li>
         <li>Para registrar aquí sus versiones, configura en Mockaroni un release hook: la URL <code>{{ base_url }}/app/&lt;id&gt;/update_version</code>, la cabecera <code>X-API-Key</code> y la clave de API de un incremento. Entonces Vermicelli asigna los números de versión.</li>
     </ol>
+    {% call code('Shell', 'Copiar') %}docker run -d --name mockaroni \
+  -p 127.0.0.1:9100-9130:9100-9130 \
+  -v mockaroni-data:/data \
+  namigg/mockaroni{% endcall %}
+    <p>Sin Docker:</p>
     {% call code('Shell', 'Copiar') %}git clone https://github.com/namig7/mockaroni.git
 cd mockaroni
 python3 mockaroni.py serve{% endcall %}

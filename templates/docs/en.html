@@ -155,13 +155,18 @@
         <li><strong>Not checked</strong> — no result or no reported version yet.</li>
     </ul>
     <h3>Trying it without real services</h3>
-    <p><a href="https://github.com/namig7/mockaroni" target="_blank" rel="noopener noreferrer">Mockaroni</a> is a small companion tool for test machines: fake deployments that you control from a web page. Each one answers <code>/version</code> and <code>/health</code> like a real service. It needs only Python 3.10 or newer and works on its own, so you can use it with any tool.</p>
+    <p><a href="https://github.com/namig7/mockaroni" target="_blank" rel="noopener noreferrer">Mockaroni</a> is a small companion tool for test machines: fake deployments that you control from a web page. Each one answers <code>/version</code> and <code>/health</code> like a real service. It runs in <a href="https://hub.docker.com/r/namigg/mockaroni" target="_blank" rel="noopener noreferrer">Docker</a> or with Python 3.10 or newer, and works on its own, so you can use it with any tool.</p>
     <ol>
         <li>Start it on the Vermicelli server, as in the example below, and open <code>http://127.0.0.1:9100</code>. It has no sign-in, so keep it off the internet.</li>
-        <li>Add the address of a fake deployment, for example <code>http://127.0.0.1:9101</code>, as a deployment here. If Vermicelli runs in a container, use an address that the container can reach.</li>
+        <li>Add the address of a fake deployment, for example <code>http://127.0.0.1:9101</code>, as a deployment here. If Vermicelli runs in a container too, put both in one Docker network and use <code>http://mockaroni:9101</code>.</li>
         <li>Change its version or its mode in Mockaroni (<code>down</code>, <code>slow</code>, <code>degraded</code>, <code>wrong-commit</code> and others) and click <strong>Check deployment</strong>. You will see how drift, outages, alerts and <strong>Needs attention</strong> react.</li>
         <li>To have its releases recorded here, set a release hook in Mockaroni: the URL <code>{{ base_url }}/app/&lt;id&gt;/update_version</code>, the header <code>X-API-Key</code> and the API key of an increment. Vermicelli then gives out the version numbers.</li>
     </ol>
+    {% call code('Shell') %}docker run -d --name mockaroni \
+  -p 127.0.0.1:9100-9130:9100-9130 \
+  -v mockaroni-data:/data \
+  namigg/mockaroni{% endcall %}
+    <p>Without Docker:</p>
     {% call code('Shell') %}git clone https://github.com/namig7/mockaroni.git
 cd mockaroni
 python3 mockaroni.py serve{% endcall %}

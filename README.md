@@ -111,15 +111,26 @@ Each deployment is checked on its interval (System settings, or per deployment):
 
 #### Without real services: Mockaroni
 
-[Mockaroni](https://github.com/namig7/mockaroni) is a small companion tool for this: fake deployments that you control from a web page. It needs only Python 3.10 or newer and works on its own, with any tool.
+[Mockaroni](https://github.com/namig7/mockaroni) is a small companion tool for this: fake deployments that you control from a web page. It works on its own, with any tool, in [Docker](https://hub.docker.com/r/namigg/mockaroni) or with Python 3.10 or newer.
+
+```bash
+docker run -d --name mockaroni \
+  -p 127.0.0.1:9100-9130:9100-9130 \
+  -v mockaroni-data:/data \
+  namigg/mockaroni
+```
+
+Or without Docker:
 
 ```bash
 git clone https://github.com/namig7/mockaroni.git
 cd mockaroni
-python3 mockaroni.py serve        # control page: http://127.0.0.1:9100, deployments: ports 9101 and up
+python3 mockaroni.py serve
 ```
 
-1. Add a fake deployment, for example `http://127.0.0.1:9101`, as a deployment in Vermicelli.
+The control page is `http://127.0.0.1:9100`, the deployments use the ports from 9101 up.
+
+1. Add a fake deployment, for example `http://127.0.0.1:9101`, as a deployment in Vermicelli. If Vermicelli runs in a container too, put both in one Docker network and use `http://mockaroni:9101`.
 2. Change its version or mode (`down`, `slow`, `degraded`, `wrong-commit`…) and check it again to see how drift, outages and *Needs attention* react.
 3. To record its releases in Vermicelli, set a release hook in Mockaroni: `POST /app/<id>/update_version` with the `X-API-Key` header of a version increment. Vermicelli then gives out the version numbers.
 
