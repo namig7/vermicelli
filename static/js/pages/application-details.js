@@ -816,7 +816,7 @@ var pageData = JSON.parse(document.getElementById('applicationDetailsData').text
 
     function deploymentTypeBadge(deployment) {
         const typeValue = deployment.deployment_type || 'other';
-        return `<span class="deployment-type-badge vm-env ${VM.envClass(typeValue)}">${escapeHtml(deployment.deployment_type_label || typeValue)}</span>`;
+        return VM.envTagHtml(typeValue, deployment.deployment_type_label, { chip: true });
     }
 
     // 30 cells, one per day: green = every check passed, red = every check failed, amber = some failed.

@@ -188,3 +188,66 @@ def test_a_deployment_from_another_commit_is_not_counted_as_current(client, monk
     login_as(client, create_user('commit-count', core.PLATFORM_ADMIN))
     deployments = client.get(f'/api/application/{app_obj.id}/summary').get_json()['deployments']
     assert (deployments['total'], deployments['current'], deployments['other_commit']) == (2, 1, 1)
+
+
+def waiting_ci(app_obj):
+    owner = create_user('waiting-ci', core.PLATFORM_ADMIN)
+    db.session.add(core.VersionIncrement(application_id=app_obj.id, user_id=owner.id, name='ci', api_key_hash=core.api_key_hash('vm_wait'),
+                                         api_key_prefix='vm_', api_key_last4='wait'))
+    db.session.commit()
+    return lambda query='': client_get(f'/app/{app_obj.id}/release_status{query}')
+
+
+def client_get(url):
+    return core.app.test_client().get(url, headers={'X-API-Key': 'vm_wait'}).get_json()
+
+
+def test_asking_for_a_new_release_checks_the_deployments(client, monkeypatch):
+    app_obj, prod, _stage, _latest = released_app()
+    ask = waiting_ci(app_obj)
+    check(monkeypatch, prod, version='1.0.0', commit=OTHER)
+    before = DeploymentCheck.query.count()
+
+    # The old version, and a deployment that is down during its restart, leave no trace.
+    assert ask()['status'] == 'pending'
+    monkeypatch.setattr(core, 'fetch_deployment_endpoint', lambda url: (None, '', 'Connection refused'))
+    assert ask()['status'] == 'pending'
+    db.session.refresh(prod)
+    assert (DeploymentCheck.query.count(), prod.health_status) == (before, 'healthy')
+
+    # The new version is seen at once, without a scheduled check, and stored once.
+    monkeypatch.setattr(core, 'fetch_deployment_endpoint', answers())
+    status = ask('?environment=production')
+    assert (status['status'], status['commit_verified']) == ('verified', True)
+    assert {d['name']: d['version'] for d in status['deployments']} == {'prod-eu': '1.1.0', 'stage': None}
+    ask('?environment=production')
+    assert DeploymentCheck.query.count() == before + 1
+
+
+def test_a_wrong_commit_is_seen_and_then_the_right_one(client, monkeypatch):
+    app_obj, _prod, _stage, _latest = released_app()
+    ask = waiting_ci(app_obj)
+    monkeypatch.setattr(core, 'fetch_deployment_endpoint', answers(commit=OTHER))
+    assert ask()['status'] == 'mismatch'
+    stored = DeploymentCheck.query.count()
+    assert ask()['status'] == 'mismatch' and DeploymentCheck.query.count() == stored
+    monkeypatch.setattr(core, 'fetch_deployment_endpoint', answers())
+    assert ask()['commit_verified'] is True
+
+
+def test_old_verified_and_manual_only_are_not_checked(client, monkeypatch):
+    app_obj, prod, stage, _latest = released_app()
+    ask = waiting_ci(app_obj)
+
+    def unexpected(url):
+        raise AssertionError(f'{url} was requested')
+    monkeypatch.setattr(core, 'fetch_deployment_endpoint', unexpected)
+    ask('?version=1.0.0')
+    prod.check_interval = stage.check_interval = 0
+    db.session.commit()
+    assert ask()['status'] == 'pending'
+    check(monkeypatch, prod)
+    prod.check_interval = None
+    db.session.commit()
+    monkeypatch.setattr(core, 'fetch_deployment_endpoint', unexpected)
+    assert ask()['status'] == 'verified'

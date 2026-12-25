@@ -283,11 +283,15 @@
             window.VM.versionChange(entry.previous, entry.number, { arrow: false }),
             entry.segment ? el('span', { class: SEGMENT_BADGE[entry.segment] || 'vm-badge', text: SEGMENT_WORD[entry.segment] || entry.segment }) : null
         ]);
-        (entry.deployed_in || []).forEach(function (deployment) {
+        const order = function (run) { return VM.ENV_TYPES.indexOf(run.type); };       // Production first there, last here
+        const runs = (entry.deployed_in || []).slice().sort(function (a, b) { return order(b) - order(a); });
+        runs.forEach(function (deployment) {
             const other = deployment.commit_check === 'mismatch';
-            title.appendChild(el('span', { class: 'vm-badge ' + (other ? 'vm-badge-warning' : 'vm-badge-success'),
-                title: deployment.name + ' runs this version' + (other ? ' built from another commit, ' + deployment.commit_short : deployment.commit_check === 'match' ? ' and the same commit' : '')
-            }, [el('span', { class: 'vm-dot ' + (other ? 'vm-dot-warning' : 'vm-dot-success'), style: 'width:6px;height:6px', 'aria-hidden': 'true' }), deployment.label]));
+            const several = runs.filter(function (run) { return run.type === deployment.type; }).length > 1;
+            const chip = VM.envTag(deployment.type, several ? deployment.label + ' · ' + deployment.name : deployment.label, { chip: true,
+                title: deployment.name + ' runs this version' + (other ? ' built from another commit, ' + deployment.commit_short : deployment.commit_check === 'match' ? ' and the same commit' : '') });
+            if (other) chip.append(icon('warning'), el('span', { class: 'sr-only', text: 'built from another commit' }));
+            title.appendChild(chip);
         });
 
         let notesNode = null;
@@ -346,7 +350,7 @@
     }
 
     function actWhere(item) {
-        return [el('b', { text: item.environment }), item.deployment && item.deployment.toLowerCase() !== String(item.environment).toLowerCase() ? ' (' + item.deployment + ')' : ''];
+        return VM.envWhere(item);
     }
 
     function actLine(item) {

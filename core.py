@@ -2976,6 +2976,71 @@ def run_scheduled_checks(now=None, force=False):
     return len(deployments)
 
 
+# --- Checks while CI waits for a release ------------------------------------------------------
+# CI polls release_status. Until the release is verified, each poll also checks the deployments, so the
+# answer does not have to wait for the next scheduled check.
+AWAITED_CHECK_SECONDS = 10           # an application is checked at most this often (per worker)
+AWAITED_CHECK_WAIT = 3               # seconds a poll waits for the result; a slower one is in the next poll
+_awaited_checks = {}
+_awaited_checks_lock = threading.Lock()
+
+
+def check_awaited_release(app_id, version_number, environment=None):
+    """Look for a release on the deployments of an application. Only a passed check that shows this release
+    is stored: a deployment is often down for a moment while it is being updated, and that must not lower its
+    uptime or send an alert. Problems are left to the scheduled checks. Returns how many were stored."""
+    from concurrent.futures import ThreadPoolExecutor
+    wanted = normalize_release_number(version_number)
+    default = deployment_check_interval()
+    targets = [(d.id, d.base_url) for d in ApplicationDeployment.query.filter_by(application_id=app_id)
+               if (d.base_url or '').strip() and effective_check_interval(d, default)      # 0: only manual checks
+               and (not environment or normalize_deployment_type(d.deployment_type) == environment)]
+    db.session.rollback()       # no open transaction during the requests
+    if not targets:
+        return 0
+    with ThreadPoolExecutor(max_workers=min(CHECK_WORKERS, len(targets))) as pool:
+        probes = list(pool.map(lambda target: probe_deployment(target[1], confirm=False), targets))
+    stored = 0
+    for (deployment_id, _url), (results, health) in zip(targets, probes):
+        answer = results['version']['response']
+        if health not in VERIFIED_HEALTH or normalize_release_number(reported_deployment_version(answer)) != wanted:
+            continue
+        deployment = db.session.get(ApplicationDeployment, deployment_id)
+        if deployment is None or (deployment.health_status == health
+                                  and normalize_release_number(reported_deployment_version(deployment.version_response)) == wanted
+                                  and reported_deployment_commit(deployment.version_response) == reported_deployment_commit(answer)):
+            continue            # removed meanwhile, or already known
+        check_application_deployment(deployment, probe=(results, health))
+        db.session.commit()
+        stored += 1
+    return stored
+
+
+def request_awaited_release_check(app_id, version_number, environment=None):
+    """Start check_awaited_release in the background and give it a moment to finish."""
+    if app.config.get('TESTING'):
+        return check_awaited_release(app_id, version_number, environment)
+    now = time.monotonic()
+    with _awaited_checks_lock:
+        if now - _awaited_checks.get((app_id, environment), -AWAITED_CHECK_SECONDS) < AWAITED_CHECK_SECONDS:
+            return None
+        _awaited_checks[(app_id, environment)] = now
+
+    def run():
+        with app.app_context():
+            try:
+                check_awaited_release(app_id, version_number, environment)
+            except Exception:
+                db.session.rollback()
+                logging.getLogger(__name__).exception('Check of application %s for release %s failed', app_id, version_number)
+
+    db.session.rollback()       # the caller reads the stored result in a new transaction
+    thread = threading.Thread(target=run, name='awaited-release-check', daemon=True)
+    thread.start()
+    thread.join(AWAITED_CHECK_WAIT)
+    return None
+
+
 # --- Scheduled repository sync ----------------------------------------------------------------
 SETTING_REPOSITORY_SYNC_LAST_RUN = 'repository_sync_last_run'
 DEFAULT_REPOSITORY_SYNC_MINUTES = 60
@@ -5606,7 +5671,7 @@ def application_summary(app_obj, user=None, now=None):
             'source': version.source or '',
             'commit_short': (version.commit_sha or '')[:8],
             'commit_url': commit_url(app_obj, version.commit_sha),
-            'running_on': [item['type_label'] for item in deployments if item['version'] == version.number],
+            'running_on': list(dict.fromkeys(item['type_label'] for item in deployments if item['version'] == version.number)),
         })
 
     branch = next((item for item in app_obj.repository_branches if item.is_default), None) or (app_obj.repository_branches[0] if app_obj.repository_branches else None)

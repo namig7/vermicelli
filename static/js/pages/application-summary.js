@@ -147,7 +147,7 @@
                             ? el('span', { class: 'vm-app-rel-version', 'data-i18n-skip': true }, [VM.versionChange(item.previous, item.version, { arrow: false })])
                             : el('span', { class: 'vm-app-rel-version', text: item.version, 'data-i18n-skip': true }),
                         item.segment === 'initial' || !(window.VM && VM.versionChange) ? el('span', { class: 'vm-app-rel-seg', text: SEGMENT_TEXT[item.segment] || item.segment }) : null,
-                        item.running_on.map ? el('span', { class: 'vm-app-rel-envs' }, item.running_on.map(function (env) { return el('span', { class: 'vm-app-rel-env', text: env }); })) : null
+                        item.running_on.map ? el('span', { class: 'vm-app-rel-envs' }, item.running_on.map(function (env) { return VM.envTag(env, env, { chip: true, title: 'Runs this version now' }); })) : null
                     ]),
                     item.notes ? el('p', { class: 'vm-app-rel-notes', text: item.notes }) : null,
                     el('p', { class: 'vm-app-rel-meta', title: item.date }, [
@@ -381,8 +381,8 @@
             ]);
             if (inState.length) {
                 li.appendChild(el('span', { class: 'vm-app-health-deps' }, inState.map(function (row) {
-                    return el('span', { class: 'vm-app-health-dep', title: row.env + ' · ' + row.name + (row.version ? ' · ' + row.version : '') + ' · ' + row.checked, 'data-i18n-skip': true },
-                        [chosen || row.name === row.env ? row.name : row.env + ' · ' + row.name]);
+                    return el('span', { class: 'vm-env is-chip ' + VM.envClass(row.env), title: row.env + ' · ' + row.name + (row.version ? ' · ' + row.version : '') + ' · ' + row.checked, 'data-i18n-skip': true },
+                        [chosen ? row.name : row.name.toLowerCase() === row.env.toLowerCase() ? row.env : row.env + ' · ' + row.name]);
                 })));
             }
             legend.appendChild(li);
@@ -414,8 +414,8 @@
             el('span', { class: 'vm-app-mttr-sub', text: info.total + (info.total === 1 ? ' outage' : ' outages') + (info.ongoing ? ' · ' + info.ongoing + ' ongoing' : '') })
         ]));
         info.environments.forEach(function (env) {
-            envs.appendChild(el('li', { class: 'vm-app-mttr-' + env.type }, [
-                el('span', { class: 'vm-app-mttr-env', text: env.type_label }),
+            envs.appendChild(el('li', { class: VM.envClass(env.type) }, [
+                el('span', { class: 'vm-app-mttr-env vm-env ' + VM.envClass(env.type), text: env.type_label }),
                 el('b', { text: env.mttr_hours === null ? '—' : hoursLabel(env.mttr_hours) }),
                 el('span', { class: 'vm-app-mttr-sub', text: env.count + (env.count === 1 ? ' outage' : ' outages') + ' · ' + hoursLabel(env.downtime_hours) + ' down' })
             ]));
@@ -433,7 +433,7 @@
         info.items.forEach(function (item) {
             body.appendChild(el('tr', { class: item.ongoing ? 'is-ongoing' : '' }, [
                 el('td', { title: item.started }, [item.when, el('span', { class: 'vm-app-outage-date', text: item.started })]),
-                el('td', {}, [el('span', { class: 'vm-app-rel-env', text: item.type_label })]),
+                el('td', {}, [VM.envTag(item.type_label, item.type_label, { chip: true })]),
                 el('td', { 'data-i18n-skip': true, text: item.deployment }),
                 el('td', { class: 'is-num' }, [item.ongoing ? el('span', { class: 'vm-app-outage-live', text: 'Ongoing · ' + hoursLabel(item.duration_hours) }) : hoursLabel(item.duration_hours)])
             ]));
@@ -482,7 +482,7 @@
             var name = dep.name && dep.name.toLowerCase() !== (dep.type_label || '').toLowerCase() ? dep.name : null;
             list.appendChild(el('li', { class: 'is-' + dep.relation, title: RELATION_TEXT[dep.relation] + (dep.down ? ' · health check failing' : '') + ' · checked ' + dep.checked }, [
                 el('i', { 'aria-hidden': 'true' }),
-                el('span', { class: 'vm-rollout-env' }, [dep.type_label, name ? el('span', { class: 'vm-rollout-name', 'data-i18n-skip': true, text: ' · ' + name }) : null]),
+                el('span', { class: 'vm-rollout-env' }, [VM.envTag(dep.type_label, dep.type_label, { chip: true }), name ? el('span', { class: 'vm-rollout-name', 'data-i18n-skip': true, text: name }) : null]),
                 el('span', { class: 'vm-rollout-version', 'data-i18n-skip': true, text: dep.version || '—' }),
                 el('span', { class: 'sr-only', text: '(' + RELATION_TEXT[dep.relation] + ')' })
             ]));

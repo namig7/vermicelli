@@ -263,6 +263,8 @@ a.eyebrow svg { width: 14px; height: 14px; }
 
 .start-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-6); align-items: start; }
 .start-grid .steps { grid-template-columns: minmax(0, 1fr); }
+.start-note { margin: var(--space-5) 0 0; color: var(--ink-body); }
+.start-note b { color: var(--ink); }
 .cta { margin-top: var(--space-8); }
 .cta .hero-actions { margin: 0; }
 

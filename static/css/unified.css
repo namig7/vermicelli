@@ -23,7 +23,7 @@
  *   Option (choice)  | membership-role-button, access-mode-button, increment-part-button,
  *                    | detail-role-button, settings-theme-button, version-format-toggle-button
  *   Field            | input, select, textarea, dropdown triggers
- *   Badge            | details-chip, branch-pill, deployment-type-badge, *-access-chip, …
+ *   Badge            | details-chip, branch-pill, *-access-chip, …
  *   Section icon     | detail-icon, project-detail-icon, project-title-icon
  *   Icon             | every svg[data-icon] (Hairline, 16px grid, 1.5 stroke)
  */
@@ -170,7 +170,7 @@ html:not(#vm-a):not(#vm-b) :is(input[type="checkbox"], input[type="radio"]) { ac
 html:not(#vm-a):not(#vm-b):not(#vm-c):not(#vm-d) .vm-palette-input input { border: 0 !important; background: transparent !important; outline: none !important; box-shadow: none !important; min-height: 0; padding: 0 !important; font-size: 16px !important; }
 
 /* ---------- Badges / chips ---------- */
-html:not(#vm-a):not(#vm-b) :is(.details-chip, .branch-pill, .deployment-type-badge, .increment-versioning-chip, .setup-pill, .settings-admin-badge) {
+html:not(#vm-a):not(#vm-b) :is(.details-chip, .branch-pill, .increment-versioning-chip, .setup-pill, .settings-admin-badge) {
     display: inline-flex !important; align-items: center !important; gap: var(--space-1) !important;
     height: 24px !important; min-height: 0 !important; padding: 0 var(--space-2) !important;
     border: 0 !important; border-radius: var(--radius-full) !important; box-shadow: none !important;
@@ -178,10 +178,7 @@ html:not(#vm-a):not(#vm-b) :is(.details-chip, .branch-pill, .deployment-type-bad
     font: 500 12px/16px var(--font-sans) !important; letter-spacing: 0 !important; text-transform: none !important; white-space: nowrap;
 }
 html:not(#vm-a):not(#vm-b) :is(.settings-admin-badge) { background: var(--admin-soft) !important; color: var(--admin-ink) !important; }
-/* environments are names, not states: neutral, production slightly stronger (health lives in the status dot) */
-html:not(#vm-a):not(#vm-b) .deployment-type-badge { background: transparent !important; color: var(--ink-body) !important; box-shadow: inset 0 0 0 1px var(--line-strong) !important; }
-html:not(#vm-a):not(#vm-b) .deployment-type-badge.env-production { color: var(--ink) !important; box-shadow: inset 0 0 0 1px var(--ink-muted) !important; font-weight: 600 !important; }
-html:not(#vm-a):not(#vm-b) :is(.details-chip, .branch-pill, .deployment-type-badge) svg { width: 12px !important; height: 12px !important; }
+html:not(#vm-a):not(#vm-b) :is(.details-chip, .branch-pill) svg { width: 12px !important; height: 12px !important; }
 html:not(#vm-a):not(#vm-b) .branch-pill { font-family: var(--font-mono) !important; }
 
 /* ---------- Section heading icons ---------- */

@@ -231,7 +231,7 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 }</pre></div>
-        <div class="note"><p>After the first sign-in, open <strong>System settings → General</strong> and enter the public address (for example <code>https://vermicelli.example.com</code>). Release scripts, CI snippets, badges, API responses and webhook messages use it. See <a href="guide.html#system">System settings</a>.</p></div>
+        <div class="note"><p>After the first sign-in, open <strong>System settings → General</strong> and enter the public address (for example <code>https://vermicelli.example.com</code>). Release scripts, CI snippets, badges, API responses and webhook messages use it. See <a href="docs.html#doc-system">System settings</a>.</p></div>
               <h3>Plain HTTP on an internal network</h3>
         <p>For a test machine or an internal network opened by its IP address, <a href="https://github.com/namig7/vermicelli/blob/master/deploy/nginx-http.conf">deploy/nginx-http.conf</a> forwards port 80 to Vermicelli without certificates. Do not use it on the internet.</p>
         <div class="code"><div class="code-head"><span>Shell</span><button type="button" class="copy" hidden>Copy</button></div>

@@ -8,6 +8,9 @@ The version shown in the app comes from `APP_VERSION` in `core.py`; keep the two
 - **Commit verification.** When CI sends the commit and the deployment returns it on `/version`, a release is verified only if both the version and the commit match. The same version built from another commit is shown as *Deployed from another commit* and listed in *Needs attention*. Deployments that report no commit are compared by version, as before.
 - The commit, with a link to the repository, is shown for each environment, the latest release, the deployments and the release timeline with its exports.
 - `release_status` answers with `commit`, `commit_verified` and the commit of every deployment; `update.sh --require-commit` waits for the released commit.
+- A release is verified within seconds of its deploy while CI waits for it: `release_status` checks the deployments itself instead of waiting for the next scheduled check.
+- Every environment has its own color and the same label wherever it is named: releases, the timeline, deployments, outages, activity and notifications.
+- The documentation shows how to try Vermicelli without real services, using [Mockaroni](https://github.com/namig7/mockaroni).
 - The CI snippets send the commit. Fixed: the GitLab and Bitbucket snippets were not valid YAML.
 - Backups keep the commit, verification and withdrawal of each version.
 - Security: `GITLAB_TOKEN` and `GITEA_TOKEN` are sent only to their own server, not to any host in a repository link, and never follow a redirect to another server.

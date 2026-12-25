@@ -40,15 +40,14 @@
     }
 
     function where(item) {
-        return item.deployment && item.environment && item.deployment.toLowerCase() !== item.environment.toLowerCase()
-            ? item.environment + ' (' + item.deployment + ')' : item.environment;
+        return window.VM.envWhere(item);
     }
 
     function line(item) {
         if (item.kind === 'release') return ['Released ', el('b', { class: 'vm-mono', text: item.version, 'data-i18n-skip': true })];
-        if (item.kind === 'deployed') return [where(item) + ' now runs ', el('b', { class: 'vm-mono', text: item.version, 'data-i18n-skip': true })];
-        if (item.kind === 'down') return [where(item) + ' health check failing'];
-        return [where(item) + ' recovered'];
+        if (item.kind === 'deployed') return where(item).concat([' now runs ', el('b', { class: 'vm-mono', text: item.version, 'data-i18n-skip': true })]);
+        if (item.kind === 'down') return where(item).concat([' health check failing']);
+        return where(item).concat([' recovered']);
     }
 
     function openApp(id) {

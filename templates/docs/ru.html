@@ -154,6 +154,18 @@
         <li><strong>Не работает</strong> — последняя проверка здоровья не прошла.</li>
         <li><strong>Не проверено</strong> — пока нет результата или версии.</li>
     </ul>
+    <h3>Проверка без настоящих сервисов</h3>
+    <p><a href="https://github.com/namig7/mockaroni" target="_blank" rel="noopener noreferrer">Mockaroni</a> — небольшой инструмент-компаньон для тестовых машин: ненастоящие деплойменты, которыми вы управляете с веб-страницы. Каждый отвечает на <code>/version</code> и <code>/health</code> как настоящий сервис. Нужен только Python 3.10 или новее; Mockaroni работает самостоятельно и подходит для любых инструментов.</p>
+    <ol>
+        <li>Запустите его на сервере Vermicelli, как в примере ниже, и откройте <code>http://127.0.0.1:9100</code>. Входа по паролю в нём нет, поэтому не открывайте его в интернет.</li>
+        <li>Добавьте здесь адрес ненастоящего деплоймента, например <code>http://127.0.0.1:9101</code>. Если Vermicelli работает в контейнере, укажите адрес, доступный из контейнера.</li>
+        <li>Поменяйте в Mockaroni версию или режим (<code>down</code>, <code>slow</code>, <code>degraded</code>, <code>wrong-commit</code> и другие) и нажмите <strong>Проверить развёртывание</strong>. Вы увидите, как реагируют расхождения, сбои, оповещения и <strong>Needs attention</strong>.</li>
+        <li>Чтобы его релизы записывались здесь, задайте в Mockaroni release hook: URL <code>{{ base_url }}/app/&lt;id&gt;/update_version</code>, заголовок <code>X-API-Key</code> и API-ключ инкремента. Тогда номера версий выдаёт Vermicelli.</li>
+    </ol>
+    {% call code('Shell', 'Копировать') %}git clone https://github.com/namig7/mockaroni.git
+cd mockaroni
+python3 mockaroni.py serve{% endcall %}
+    <p>В его репозитории есть и пример CI/CD для Vermicelli, доступного только в локальной сети: <a href="https://github.com/namig7/mockaroni/blob/main/deploy/release.py" target="_blank" rel="noopener noreferrer"><code>deploy/release.py</code></a> ждёт успешных проверок на GitHub, запрашивает версию у Vermicelli, устанавливает коммит и ждёт подтверждения.</p>
 </section>
 
 <section id="doc-access">
@@ -285,6 +297,7 @@ jobs:
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --wait-verified 900 --environment production
 # или на следующем этапе пайплайна только проверить уже созданную версию
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --verify 1.4.0 --wait-verified 600{% endcall %}
+    <p>Пока CI ждёт последний релиз, каждый запрос заодно проверяет деплойменты (не чаще раза в 10 секунд), поэтому ответ не ждёт следующей проверки по расписанию. Если деплоймент недоступен во время обновления, эта проверка не снижает его uptime и не отправляет оповещение. Деплойменты, у которых включены только ручные проверки, не проверяются.</p>
     <h3>Подтверждение кода версии</h3>
     <p>Один номер версии не доказывает, какой код работает. Если CI передаёт <code>commit</code> вместе с релизом, а деплоймент возвращает тот же коммит на <code>/version</code>, Vermicelli сверяет и версию, и коммит. Запишите коммит в сборку:</p>
     {% call code('Dockerfile') %}ARG GIT_SHA

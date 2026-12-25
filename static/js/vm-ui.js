@@ -933,22 +933,34 @@
     }
 
     /* ---------- Environments ----------
-       One look for an environment everywhere: its color (tokens --env-*) as a dot before the name.
+       One look for an environment everywhere: its color (tokens --env-*) as a dot before the name, or
+       as a chip ({chip: true}) where it stands alone. The type may also be its label ("Production").
        Lists run Production first; flows (Pipeline, matrix columns) run in promotion order. */
     const ENV_TYPES = ['production', 'staging', 'testing', 'development'];
     const ENV_SHORT = { production: 'Prod', staging: 'Stage', testing: 'Test', development: 'Dev' };
     const ENV_LONG = { production: 'Production', staging: 'Staging', testing: 'Testing', development: 'Development' };
-    function envClass(type) { return 'env-' + (ENV_SHORT[type] ? type : 'other'); }
+    function envType(type) { const key = String(type || '').toLowerCase(); return ENV_SHORT[key] ? key : 'other'; }
+    function envClass(type) { return 'env-' + envType(type); }
     function envTagHtml(type, label, options) {
         const opts = options || {};
-        const text = label || (opts.short ? ENV_SHORT[type] : ENV_LONG[type]) || type || 'Other';
-        return '<span class="vm-env ' + envClass(type) + (opts.className ? ' ' + opts.className : '') + '"' +
+        const text = label || (opts.short ? ENV_SHORT : ENV_LONG)[envType(type)] || type || 'Other';
+        return '<span class="vm-env ' + envClass(type) + (opts.chip ? ' is-chip' : '') + (opts.className ? ' ' + opts.className : '') + '"' +
             (opts.title ? ' title="' + escapeHtml(opts.title) + '"' : '') + '>' + escapeHtml(text) + '</span>';
     }
     function envTag(type, label, options) {
         const holder = document.createElement('span');
         holder.innerHTML = envTagHtml(type, label, options);
         return holder.firstChild;
+    }
+
+    /* The environment of a feed or attention item inside a sentence, with the deployment when its name says more. */
+    function envWhere(item) {
+        const name = item.environment || '';
+        const extra = item.deployment && item.deployment.toLowerCase() !== name.toLowerCase() ? item.deployment : '';
+        if (!name) return [el('b', { text: extra, 'data-i18n-skip': true })];
+        const tag = envTag(name, name);
+        tag.classList.add('is-inline');
+        return [tag, extra ? el('span', { 'data-i18n-skip': true, text: ' (' + extra + ')' }) : ''];
     }
 
     /* ---------- Commits ----------
@@ -1159,7 +1171,7 @@
         return jsonRequest('DELETE', '/api/attention/acknowledgements/' + id);
     }
 
-    window.VM = Object.assign(window.VM || {}, { emptyHtml: emptyHtml, ENV_TYPES: ENV_TYPES, ENV_SHORT: ENV_SHORT, ENV_LONG: ENV_LONG, envClass: envClass, envTag: envTag, envTagHtml: envTagHtml, commitMark: commitMark, resolveAttention: resolveAttention, undoAcknowledgement: undoAcknowledgement, jsonRequest: jsonRequest, escapeHtml: escapeHtml, toast: toast, dialog: dialog, appLabel: appLabel, versionChange: versionChange, versionSegment: versionSegment, uptimeRings: uptimeRings, showChanges: showChanges, shipsAttrs: shipsAttrs, searchSelect: searchSelect, rangeSlider: rangeSlider, nest: nestSvg, nestState: nestState, nestCounts: nestCounts });
+    window.VM = Object.assign(window.VM || {}, { emptyHtml: emptyHtml, ENV_TYPES: ENV_TYPES, ENV_SHORT: ENV_SHORT, ENV_LONG: ENV_LONG, envClass: envClass, envTag: envTag, envTagHtml: envTagHtml, envWhere: envWhere, commitMark: commitMark, resolveAttention: resolveAttention, undoAcknowledgement: undoAcknowledgement, jsonRequest: jsonRequest, escapeHtml: escapeHtml, toast: toast, dialog: dialog, appLabel: appLabel, versionChange: versionChange, versionSegment: versionSegment, uptimeRings: uptimeRings, showChanges: showChanges, shipsAttrs: shipsAttrs, searchSelect: searchSelect, rangeSlider: rangeSlider, nest: nestSvg, nestState: nestState, nestCounts: nestCounts });
     window.Swal = Swal;
 }(window, document));
 

@@ -23,6 +23,7 @@ from core import (
     mark_release_verified,
     normalize_release_number,
     release_verifications,
+    request_awaited_release_check,
     release_status_message,
     DEPLOYMENT_TYPE_ALIASES,
     CHECK_INTERVAL_CHOICES,
@@ -1472,6 +1473,8 @@ def release_status(application_id):
 
     ?version=1.4.0   the release to ask about (default: the latest one)
     ?environment=production   only count deployments of this environment
+
+    While the newest release is not verified, asking also checks the deployments.
     """
     _increment, api_user, auth_error = version_increment_from_request_key(application_id)
     if auth_error:
@@ -1492,6 +1495,10 @@ def release_status(application_id):
     if version is None:
         return jsonify({'error': f'Version {request.args.get("version")} was never released for this application.'}), 404
     info = release_verifications(application_id, versions, environment=environment)[version.id]
+    proven = info['verified'] and (info['commit_verified'] or not version.commit_sha)
+    if version.id == versions[0].id and not proven and info['status'] not in ('withdrawn', 'unmonitored'):
+        request_awaited_release_check(application_id, version.number, environment)
+        info = release_verifications(application_id, versions, environment=environment)[version.id]
     deployments = [{
         'name': d.name,
         'environment': normalize_deployment_type(d.deployment_type),

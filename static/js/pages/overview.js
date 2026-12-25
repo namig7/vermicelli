@@ -788,7 +788,7 @@
             var people = [];
             if (item.oncall) people.push(el('span', { class: 'vm-attn-person', title: 'On call' }, ['On call ', el('b', { text: item.oncall, 'data-i18n-skip': true })]));
             if (item.app_owner) people.push(el('span', { class: 'vm-attn-person', title: 'Owner' }, ['Owner ', el('b', { text: item.app_owner, 'data-i18n-skip': true })]));
-            return [el('b', { text: item.environment || '' }), item.deployment && item.environment && item.deployment.toLowerCase() !== item.environment.toLowerCase() ? ' (' + item.deployment + ')' : '', ' failing · ' + (item.checked ? 'checked ' + item.checked : 'never checked')]
+            return VM.envWhere(item).concat([' failing · ' + (item.checked ? 'checked ' + item.checked : 'never checked')])
                 .concat(people.length ? [el('span', { class: 'vm-attn-people' }, people)] : []);
         }
         if (item.type === 'unverified') {
@@ -798,18 +798,18 @@
             return [el('span', { class: 'vm-version', text: item.version || '?' }), where];
         }
         if (item.type === 'behind') {
-            return [el('b', { text: item.deployment || item.environment || '' }), ' still runs ', el('span', { class: 'vm-version', text: item.from || '?' }),
-                ' · ', el('span', { class: 'vm-version', text: item.to || '?' }), ' released ' + (item.released || '') + ' ago'];
+            return VM.envWhere(item).concat([' still runs ', el('span', { class: 'vm-version', text: item.from || '?' }),
+                ' · ', el('span', { class: 'vm-version', text: item.to || '?' }), ' released ' + (item.released || '') + ' ago']);
         }
         if (item.type === 'commit') {
-            return [el('b', { text: item.deployment || '' }), ' runs ', el('span', { class: 'vm-version', text: item.version || '?' }),
-                ' from commit ', el('span', { class: 'vm-version', text: item.commit_short }), ' · released from ', el('span', { class: 'vm-version', text: item.released_commit_short })];
+            return VM.envWhere(item).concat([' runs ', el('span', { class: 'vm-version', text: item.version || '?' }),
+                ' from commit ', el('span', { class: 'vm-version', text: item.commit_short }), ' · released from ', el('span', { class: 'vm-version', text: item.released_commit_short })]);
         }
         if (item.type === 'unreleased') {
             var how = item.withdrawn ? ' · withdrawn release' : item.ahead ? ' · never released, newer than ' : ' · not in the release history';
             var kind = item.step && STEP_TAG[item.step.kind] ? el('span', { class: 'vm-attn-tag is-' + item.step.kind, text: STEP_TAG[item.step.kind](item.step), title: item.step.text }) : null;
-            return [el('b', { text: item.deployment || '' }), ' runs ', el('span', { class: 'vm-version', text: item.version || '?' }),
-                how, item.ahead && !item.withdrawn ? el('span', { class: 'vm-version', text: item.latest || '?' }) : null, kind];
+            return VM.envWhere(item).concat([' runs ', el('span', { class: 'vm-version', text: item.version || '?' }),
+                how, item.ahead && !item.withdrawn ? el('span', { class: 'vm-version', text: item.latest || '?' }) : null, kind]);
         }
         if (item.type === 'owner') {
             var reason = item.reason === 'disabled' ? item.owner + ' is disabled' : (item.reason === 'no_access' ? item.owner + ' lost access' : 'owner removed');
@@ -1168,7 +1168,7 @@
     }
 
     function envName(item) {
-        return [el('b', { text: item.environment }), item.deployment && item.deployment.toLowerCase() !== item.environment.toLowerCase() ? ' (' + item.deployment + ')' : ''];
+        return VM.envWhere(item);
     }
 
     function feedLine(item) {

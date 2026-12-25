@@ -154,6 +154,18 @@
         <li><strong>Caído</strong> — la última comprobación de salud falló.</li>
         <li><strong>Sin comprobar</strong> — aún sin resultado o sin versión informada.</li>
     </ul>
+    <h3>Probarlo sin servicios reales</h3>
+    <p><a href="https://github.com/namig7/mockaroni" target="_blank" rel="noopener noreferrer">Mockaroni</a> es una pequeña herramienta complementaria para máquinas de prueba: despliegues ficticios que controlas desde una página web. Cada uno responde a <code>/version</code> y <code>/health</code> como un servicio real. Solo necesita Python 3.10 o posterior y funciona por sí sola, con cualquier herramienta.</p>
+    <ol>
+        <li>Iníciala en el servidor de Vermicelli, como en el ejemplo de abajo, y abre <code>http://127.0.0.1:9100</code>. No tiene inicio de sesión: no la expongas a internet.</li>
+        <li>Añade aquí como despliegue la dirección de uno ficticio, por ejemplo <code>http://127.0.0.1:9101</code>. Si Vermicelli se ejecuta en un contenedor, usa una dirección accesible desde el contenedor.</li>
+        <li>Cambia en Mockaroni su versión o su modo (<code>down</code>, <code>slow</code>, <code>degraded</code>, <code>wrong-commit</code> y otros) y pulsa <strong>Comprobar despliegue</strong>. Verás cómo reaccionan los desfases, las caídas, las alertas y <strong>Needs attention</strong>.</li>
+        <li>Para registrar aquí sus versiones, configura en Mockaroni un release hook: la URL <code>{{ base_url }}/app/&lt;id&gt;/update_version</code>, la cabecera <code>X-API-Key</code> y la clave de API de un incremento. Entonces Vermicelli asigna los números de versión.</li>
+    </ol>
+    {% call code('Shell', 'Copiar') %}git clone https://github.com/namig7/mockaroni.git
+cd mockaroni
+python3 mockaroni.py serve{% endcall %}
+    <p>Su repositorio también incluye un ejemplo de CI/CD para un Vermicelli accesible solo desde la red local: <a href="https://github.com/namig7/mockaroni/blob/main/deploy/release.py" target="_blank" rel="noopener noreferrer"><code>deploy/release.py</code></a> espera a que pasen las comprobaciones en GitHub, pide la versión a Vermicelli, instala el commit y espera a que se verifique.</p>
 </section>
 
 <section id="doc-access">
@@ -285,6 +297,7 @@ jobs:
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --wait-verified 900 --environment production
 # o, en una etapa posterior, solo comprobar una versión ya creada
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --verify 1.4.0 --wait-verified 600{% endcall %}
+    <p>Mientras CI espera la versión más reciente, cada consulta también comprueba los despliegues (como máximo cada 10 segundos), así que la respuesta no espera a la siguiente comprobación programada. Si un despliegue no responde mientras se actualiza, esta comprobación no reduce su uptime ni envía una alerta. Los despliegues configurados solo con comprobación manual no se comprueban.</p>
     <h3>Confirmar el código de una versión</h3>
     <p>El número de versión no demuestra qué código se ejecuta. Si CI envía <code>commit</code> con la versión y el despliegue devuelve el mismo commit en <code>/version</code>, Vermicelli compara ambos. Incluya el commit en la compilación:</p>
     {% call code('Dockerfile') %}ARG GIT_SHA

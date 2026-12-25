@@ -1450,20 +1450,6 @@ html[data-theme="dark"] #deleteApplicationButton:hover {
     grid-template-columns: repeat(4, 2.25rem);
 }
 
-.app-details-page .deployment-type-badge {
-    display: inline-flex;
-    align-items: center;
-    max-width: 100%;
-    border-radius: 9999px;
-    border: 1px solid var(--line-strong);
-    background: var(--surface);
-    color: var(--ink-body);
-    padding: 0.2rem 0.6rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1rem;
-}
-/* Environments are names, not states: one neutral pill with the environment's dot (see .vm-env). */
 
 @media (max-width: 760px) {
 
@@ -1971,37 +1957,6 @@ html[data-theme="dark"] .app-details-page .deployment-status-dot.is-reachable {
     box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.18), 0 0 10px rgba(245, 158, 11, 0.38);
 }
 
-html[data-theme="dark"] .app-details-page .deployment-type-badge {
-    border-color: var(--line-strong);
-    background: var(--canvas);
-    color: var(--ink);
-}
-
-html[data-theme="dark"] .app-details-page .deployment-type-production {
-    border-color: var(--success);
-    background: var(--success-soft);
-    color: var(--success);
-}
-
-html[data-theme="dark"] .app-details-page .deployment-type-development {
-    border-color: var(--info);
-    color: var(--info);
-}
-
-html[data-theme="dark"] .app-details-page .deployment-type-staging,
-html[data-theme="dark"] .app-details-page .deployment-type-preview {
-    border-color: var(--brand-ink);
-    background: var(--brand-soft);
-    color: var(--brand-ink);
-}
-
-html[data-theme="dark"] .app-details-page .deployment-type-testing,
-html[data-theme="dark"] .app-details-page .deployment-type-qa {
-    border-color: var(--accent-violet);
-    background: var(--accent-violet-soft);
-    color: var(--accent-violet);
-}
-
 @media (max-width: 760px) {
     html[data-theme="dark"] .app-details-page .deployment-checks tr {
         background: var(--canvas);
@@ -2476,7 +2431,6 @@ html[data-theme="dark"] .app-details-swal-content {
 .vm-app-rel-version { font: 600 15px/20px var(--font-mono); color: var(--ink); }
 .vm-app-rel-seg { padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-full); font-size: 11px; line-height: 18px; color: var(--ink-muted); }
 .vm-app-rel-envs { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-.vm-app-rel-env { padding: 0 6px; border-radius: var(--radius-full); background: var(--success-soft, var(--surface-muted)); color: var(--success); font-size: 11px; font-weight: 600; line-height: 18px; }
 .vm-app-rel-notes { margin: 2px 0 0; font-size: 14px; color: var(--ink-body); overflow-wrap: anywhere; }
 .vm-app-rel-meta { margin: 2px 0 0; font-size: 12px; color: var(--ink-muted); }
 .vm-app-rel-commit { font-family: var(--font-mono); color: var(--brand-ink); }
@@ -2519,11 +2473,8 @@ html[data-theme="dark"] .app-details-swal-content {
 .vm-app-mttr-cap { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--ink-muted); }
 .vm-app-mttr { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .vm-app-mttr li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; border-left: 3px solid var(--line-strong); }
+.vm-app-mttr li[class*="env-"] { border-left-color: var(--env-c); }
 .vm-app-mttr .vm-app-mttr-all { background: var(--surface-muted); }
-.vm-app-mttr .vm-app-mttr-development { border-left-color: #8b5cf6; }
-.vm-app-mttr .vm-app-mttr-testing { border-left-color: #0ea5e9; }
-.vm-app-mttr .vm-app-mttr-staging { border-left-color: #f59e0b; }
-.vm-app-mttr .vm-app-mttr-production { border-left-color: #10b981; }
 .vm-app-mttr-env { font-size: 12px; color: var(--ink-muted); }
 .vm-app-mttr b { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .vm-app-mttr-sub { font-size: 12px; color: var(--ink-muted); }
@@ -2569,10 +2520,6 @@ html[data-theme="dark"] .app-details-swal-content {
 .vm-app-pipe-step:nth-child(2) .vm-app-pipe-index { background: var(--durum-boiled); color: var(--ink); }
 .vm-app-pipe-step:nth-child(3) .vm-app-pipe-index { background: var(--durum-golden); color: #2a1a05; }
 .vm-app-pipe-step:nth-child(4) .vm-app-pipe-index { background: var(--durum-crust); color: #fff; }
-.vm-app-mttr .vm-app-mttr-development { border-left-color: var(--durum-semolina); }
-.vm-app-mttr .vm-app-mttr-testing { border-left-color: var(--durum-boiled); }
-.vm-app-mttr .vm-app-mttr-staging { border-left-color: var(--durum-golden); }
-.vm-app-mttr .vm-app-mttr-production { border-left-color: var(--durum-crust); }
 [data-theme="dark"] .vm-app-pipe-step:nth-child(4) .vm-app-pipe-index { color: #272626; }
 
 /* ---------- Tabs in the same card language as the Overview tab ---------- */
@@ -2621,8 +2568,8 @@ html[data-theme="dark"] .app-details-swal-content {
 .vm-rollout-list li.is-newer i { background: var(--durum-crust); }
 .vm-rollout-list li.is-older i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--durum-golden); }
 .vm-rollout-list li.is-older, .vm-rollout-list li.is-unknown { color: var(--ink-muted); }
-.vm-rollout-env { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vm-rollout-name { color: var(--ink-muted); }
+.vm-rollout-env { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vm-rollout-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); }
 .vm-rollout-version { font: 500 12px/18px var(--font-mono); color: inherit; }
 .vm-rollout-wide .vm-rollout-list { grid-template-columns: repeat(auto-fill, minmax(12rem, 17rem)); column-gap: var(--space-6); }
 .vm-rollout-wide .vm-rollout-list li:nth-child(-n+3) { border-top: 0; }
@@ -2661,7 +2608,6 @@ html[data-theme="dark"] .app-details-swal-content {
 .vm-app-health-legend .is-down { --c: var(--ing-tomato); }
 .vm-app-health-legend .is-none { --c: var(--ing-olive); }
 .vm-app-health-deps { grid-column: 3; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.vm-app-health-dep { padding: 1px 8px; border: 1px solid var(--line); border-radius: 99px; font-size: 12px; color: var(--ink-body); background: var(--surface); white-space: nowrap; }
 .vm-app-health-uptime { margin: 0; padding-top: calc(var(--space-3) + 6px); font-size: 13px; color: var(--ink-muted); background: var(--vm-wave) repeat-x 0 0 / 24px 6px; }
 .vm-app-health-uptime b { color: var(--ink); }
 #appHealthCard .vm-card-head .vm-ss { min-width: 11rem; }

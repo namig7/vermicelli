@@ -109,7 +109,21 @@ Then open `http://localhost:8000`. The first visit opens initial setup, where yo
 
 Each deployment is checked on its interval (System settings, or per deployment): Vermicelli requests its base URL, `/version` and `/health`. `/version` may answer JSON with `version` (and `environment`, which fills in a deployment left on Auto-detect, and `commit`, which is compared with the commit of the release) or plain text such as `1.2.0`; `/health` answers JSON with `status` (`ok`, `healthy`, `up` or `pass` mean healthy). Without a `/health` endpoint the deployment is judged by its base URL. A failed check is repeated once a few seconds later before the deployment counts as down, and a project webhook hears when it goes down and when it recovers.
 
-To try this without real services, run fake deployments with any tool that serves `/version` and `/health`, such as Mockaroni. Add their URLs as deployments. To have releases recorded here, point the tool's release call at `POST /app/<id>/update_version` with the `X-API-Key` header of a version increment.
+#### Without real services: Mockaroni
+
+[Mockaroni](https://github.com/namig7/mockaroni) is a small companion tool for this: fake deployments that you control from a web page. It needs only Python 3.10 or newer and works on its own, with any tool.
+
+```bash
+git clone https://github.com/namig7/mockaroni.git
+cd mockaroni
+python3 mockaroni.py serve        # control page: http://127.0.0.1:9100, deployments: ports 9101 and up
+```
+
+1. Add a fake deployment, for example `http://127.0.0.1:9101`, as a deployment in Vermicelli.
+2. Change its version or mode (`down`, `slow`, `degraded`, `wrong-commit`…) and check it again to see how drift, outages and *Needs attention* react.
+3. To record its releases in Vermicelli, set a release hook in Mockaroni: `POST /app/<id>/update_version` with the `X-API-Key` header of a version increment. Vermicelli then gives out the version numbers.
+
+Mockaroni has no sign-in, so keep it off the internet. Its [`deploy/release.py`](https://github.com/namig7/mockaroni/blob/main/deploy/release.py) is also an example of CI/CD for a Vermicelli that only your local network can reach.
 
 ### Database migrations
 
@@ -364,6 +378,8 @@ curl -H "X-API-Key: $VERMICELLI_API_KEY" \
   "https://vermicelli.example.com/app/APP_ID/release_status?version=2.5.0&environment=production"
 # {"status": "verified", "verified": true, "verified_in": "Production · prod-eu", "deployments": [...], ...}
 ```
+
+While the newest release is not verified, each request also checks the deployments (at most every 10 seconds), so CI does not wait for the next scheduled check. A deployment that is down while it is being updated does not lower its uptime or send an alert this way. Deployments set to manual checks only are not checked.
 
 `status` is one of `verified`, `pending` (no deployment reports it yet), `failing` (reported, but the health check fails), `overdue` (not reported within the rollout window), `skipped` (a newer release was deployed instead), `untracked` (replaced before the deployments were first checked), `withdrawn` or `unmonitored` (the application has no deployments). `update.sh` can wait and fail the job:
 

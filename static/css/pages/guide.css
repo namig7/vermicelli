@@ -10,6 +10,8 @@
 .vm-guide-body h2 { margin: 0 0 var(--space-2); color: var(--ink); font: 700 24px/32px var(--font-sans); }
 .vm-guide-body h3 { margin: var(--space-8) 0 var(--space-2); color: var(--ink); font: 600 17px/24px var(--font-sans); scroll-margin-top: 88px; }
 .vm-guide-body p { margin: 0 0 var(--space-3); }
+.vm-guide-body :is(p, li, td) a { color: var(--brand-ink); text-decoration: underline; text-underline-offset: 2px; }
+.vm-guide-body :is(p, li, td) a:hover { color: var(--ink); }
 .vm-guide-body ul, .vm-guide-body ol { margin: 0 0 var(--space-4); padding-left: 1.25rem; }
 .vm-guide-body ul { list-style: disc; } .vm-guide-body ol { list-style: decimal; }
 .vm-guide-body li { margin: 4px 0; }

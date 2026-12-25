@@ -154,6 +154,18 @@
         <li><strong>Down</strong> — the last health check failed.</li>
         <li><strong>Not checked</strong> — no result or no reported version yet.</li>
     </ul>
+    <h3>Trying it without real services</h3>
+    <p><a href="https://github.com/namig7/mockaroni" target="_blank" rel="noopener noreferrer">Mockaroni</a> is a small companion tool for test machines: fake deployments that you control from a web page. Each one answers <code>/version</code> and <code>/health</code> like a real service. It needs only Python 3.10 or newer and works on its own, so you can use it with any tool.</p>
+    <ol>
+        <li>Start it on the Vermicelli server, as in the example below, and open <code>http://127.0.0.1:9100</code>. It has no sign-in, so keep it off the internet.</li>
+        <li>Add the address of a fake deployment, for example <code>http://127.0.0.1:9101</code>, as a deployment here. If Vermicelli runs in a container, use an address that the container can reach.</li>
+        <li>Change its version or its mode in Mockaroni (<code>down</code>, <code>slow</code>, <code>degraded</code>, <code>wrong-commit</code> and others) and click <strong>Check deployment</strong>. You will see how drift, outages, alerts and <strong>Needs attention</strong> react.</li>
+        <li>To have its releases recorded here, set a release hook in Mockaroni: the URL <code>{{ base_url }}/app/&lt;id&gt;/update_version</code>, the header <code>X-API-Key</code> and the API key of an increment. Vermicelli then gives out the version numbers.</li>
+    </ol>
+    {% call code('Shell') %}git clone https://github.com/namig7/mockaroni.git
+cd mockaroni
+python3 mockaroni.py serve{% endcall %}
+    <p>Its repository also has an example of CI/CD for a Vermicelli that only your local network can reach: <a href="https://github.com/namig7/mockaroni/blob/main/deploy/release.py" target="_blank" rel="noopener noreferrer"><code>deploy/release.py</code></a> waits for passed checks on GitHub, asks Vermicelli for the version, installs the commit and waits until it is verified.</p>
 </section>
 
 <section id="doc-access">
@@ -285,6 +297,7 @@ jobs:
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --wait-verified 900 --environment production
 # or, in a later pipeline stage, only check a version that was already created
 ./update.sh --appid 1 --apikey "$VERMICELLI_API_KEY" --url "{{ base_url }}" --verify 1.4.0 --wait-verified 600{% endcall %}
+    <p>While CI waits for the newest release, every request also checks the deployments (at most every 10 seconds), so the answer does not wait for the next scheduled check. A deployment that is down while it is being updated does not lower its uptime or send an alert this way. Deployments set to manual checks only are not checked.</p>
     <h3>Confirming the code behind a version</h3>
     <p>A version number alone does not prove which code runs. When CI sends <code>commit</code> with the release and the deployment returns the same commit on <code>/version</code>, Vermicelli compares both. Put the commit into the build:</p>
     {% call code('Dockerfile') %}ARG GIT_SHA
