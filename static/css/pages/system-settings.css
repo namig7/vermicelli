@@ -60,7 +60,7 @@ html[data-theme="dark"] #importBackupButton:hover {
 .vm-status-btn:disabled { opacity: .4; cursor: not-allowed; }
 .vm-statuses-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-4); }
 @media (max-width: 720px) { .vm-status-row { grid-template-columns: 40px minmax(0, 1fr); } }
-.vm-base-url-form fieldset { margin: 0; padding: 0; border: 0; }
+.vm-base-url-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .vm-provider-list { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .vm-provider { display: inline-flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; }
 .vm-provider:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); }
@@ -86,3 +86,19 @@ html:not(#vm-a):not(#vm-b):not(#vm-c):not(#vm-d) .vm-status-set.is-default .vm-s
 .vm-status-set-usage { margin-left: auto; }
 .vm-status-set .vm-status-row { background: var(--surface); }
 .vm-status-add { justify-self: start; }
+
+/* Email */
+.vm-mail-notices { display: grid; gap: var(--space-3); max-width: 720px; }
+.vm-mail-notices:not(:empty) { margin-top: var(--space-5); }
+.vm-mail-notices .vm-banner { align-items: center; justify-content: space-between; }
+.vm-mail-notices .vm-btn { flex: none; }
+.vm-mail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-top: var(--space-5); align-items: start; }
+.vm-mail-pair { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-4); }
+.vm-mail-field { display: grid; gap: var(--space-1); color: var(--ink); font-size: 14px; font-weight: 600; }
+.vm-mail-field .vm-input { font-weight: 400; }
+.vm-mail-hint { color: var(--ink-muted); font-size: 13px; font-weight: 400; }
+.vm-mail-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-5); }
+.vm-mail-test { display: flex; gap: var(--space-2); }
+.vm-mail-test .vm-input { width: 16rem; min-width: 0; }
+.vm-mail-test .vm-btn { flex: none; }
+@media (max-width: 640px) { .vm-mail-grid { grid-template-columns: minmax(0, 1fr); } .vm-mail-test { width: 100%; } .vm-mail-test .vm-input { flex: 1; } }

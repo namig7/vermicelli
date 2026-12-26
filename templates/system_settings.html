@@ -6,7 +6,7 @@
     <header class="vm-page-head vm-page-head-tabs">
         <div class="vm-page-head-text">
             <h1 class="vm-page-title">System settings</h1>
-            <p class="vm-page-sub">Settings for the whole instance: address, checks, git providers, statuses, backups and logs.</p>
+            <p class="vm-page-sub">Settings for the whole instance: address, checks, git providers, statuses, email, backups and logs.</p>
         </div>
     </header>
     <header class="page-toolbar flex justify-between items-center mb-4">
@@ -22,6 +22,10 @@
             <button type="button" role="tab" class="vm-tab system-tab-button" data-system-tab="statusesTab">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="sliders" class="vm-icon" aria-hidden="true"><mask id="vmi-sliders-m0" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16" stroke="none"><rect width="16" height="16" fill="#fff"/><circle cx="10.4" cy="3.25" r="2.85" fill="#000"/><circle cx="5.6" cy="8.25" r="2.85" fill="#000"/><circle cx="9.6" cy="12.75" r="2.85" fill="#000"/></mask><g mask="url(#vmi-sliders-m0)"><path d="M2.4 3.25 L13.6 3.25 M2.4 8.25 L13.6 8.25 M2.4 12.75 L13.6 12.75"/></g><circle cx="10.4" cy="3.25" r="1.6" fill="currentColor" stroke="none"/><circle cx="5.6" cy="8.25" r="1.6" fill="currentColor" stroke="none"/><circle cx="9.6" cy="12.75" r="1.6" fill="currentColor" stroke="none"/></svg>
                 Projects
+            </button>
+            <button type="button" role="tab" class="vm-tab system-tab-button" data-system-tab="mailTab">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="message-square-text" class="vm-icon" aria-hidden="true"><path d="M6.59 1.75 L9.40 1.75 C13.56 1.75 14.25 2.46 14.25 6.68 L14.25 7.39 C14.25 11.12 13.64 11.75 10.00 11.75 L6.22 11.75 A1.36 1.36 0 0 0 5.40 12.03 L3.75 13.34 A1.27 1.27 0 0 1 1.75 12.34 L1.75 6.68 C1.75 2.46 2.43 1.75 6.59 1.75 Z"/><path d="M5.09 5.25 L10.90 5.25 M5.09 8.25 L8.67 8.25"/></svg>
+                Email
             </button>
             <button type="button" role="tab" class="vm-tab system-tab-button" data-system-tab="backupTab">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="download" class="vm-icon" aria-hidden="true"><path d="M8.25 1.48 L8.25 8.93 M4.53 6.04 L6.93 8.4 C7.66 9.11 8.79 9.11 9.46 8.4 L11.67 6.04"/><path d="M1.75 9.69 L1.75 11.97 A2.28 2.28 0 0 0 4.07 14.25 L12.10 14.25 A2.28 2.28 0 0 0 14.25 11.97 L14.25 9.69"/></svg>
@@ -154,6 +158,84 @@
                 </div>
             </form>
         </div>
+    </section>
+
+    <section id="mailTab" class="system-tab-panel hidden bg-white border border-gray-200 rounded-lg shadow-md p-6">
+        <div>
+            <h2 class="vm-card-title">Email</h2>
+            <p class="mt-2 text-sm text-gray-500">The mail server Vermicelli sends its messages through.</p>
+        </div>
+        <div id="mailNotices" class="vm-mail-notices"></div>
+        <form id="mailForm" class="vm-base-url-form mt-6" novalidate>
+            <div class="vm-setting-switch">
+                <div>
+                    <label for="mailToggle" class="block text-sm font-semibold text-gray-800">Send email</label>
+                    <p class="mt-1 text-sm text-gray-500">While this is off, nobody can reset a forgotten password from the sign-in page and no outage messages are sent. An admin can still set a new password under Users.</p>
+                </div>
+                <label class="vm-switch">
+                    <input id="mailToggle" type="checkbox" aria-describedby="mailMessage">
+                    <span class="vm-switch-track" aria-hidden="true"></span>
+                    <span class="sr-only">Send email</span>
+                </label>
+            </div>
+            <fieldset id="mailFields" class="hidden">
+                <legend class="sr-only">Mail server</legend>
+                <div class="vm-mail-grid">
+                    <label class="vm-mail-field">Host
+                        <input class="vm-input" name="host" placeholder="smtp.example.com" autocapitalize="none" spellcheck="false">
+                    </label>
+                    <div class="vm-mail-pair">
+                        <label class="vm-mail-field">Encryption
+                            <select class="vm-input" name="security">
+                                <option value="starttls" data-port="587">STARTTLS</option>
+                                <option value="ssl" data-port="465">SSL/TLS</option>
+                                <option value="none" data-port="25">None</option>
+                            </select>
+                        </label>
+                        <label class="vm-mail-field">Port
+                            <input class="vm-input" name="port" inputmode="numeric">
+                        </label>
+                    </div>
+                    <label class="vm-mail-field">Username
+                        <input class="vm-input" name="username" autocomplete="off" autocapitalize="none" spellcheck="false">
+                        <span class="vm-mail-hint">Leave empty if the server needs no sign-in.</span>
+                    </label>
+                    <label class="vm-mail-field">Password
+                        <input class="vm-input" name="password" type="password" autocomplete="new-password">
+                        <span class="vm-mail-hint" id="mailPasswordHint">Stored encrypted.</span>
+                    </label>
+                    <label class="vm-mail-field">Sender address
+                        <input class="vm-input" name="from_address" type="email" placeholder="vermicelli@example.com">
+                    </label>
+                    <label class="vm-mail-field">Sender name
+                        <input class="vm-input" name="from_name" maxlength="120">
+                    </label>
+                </div>
+                <div class="vm-mail-actions">
+                    <button type="submit" id="saveMailButton" class="vm-btn vm-btn-primary">Save</button>
+                    <span class="vm-mail-test">
+                        <input id="mailTestTo" class="vm-input" type="email" aria-label="Send a test message to" placeholder="you@example.com">
+                        <button type="button" id="testMailButton" class="vm-btn vm-btn-secondary">Send test</button>
+                    </span>
+                </div>
+            </fieldset>
+            <p id="mailMessage" class="mt-2 text-sm" role="status"></p>
+            <p id="mailLastSent" class="mt-1 text-sm text-gray-500 hidden">Last message sent: <span data-i18n-skip></span></p>
+        </form>
+        <form id="mailOutagesForm" class="vm-base-url-form hidden" novalidate>
+            <div class="vm-setting-switch">
+                <div>
+                    <label for="mailOutagesToggle" class="block text-sm font-semibold text-gray-800">Outage messages</label>
+                    <p class="mt-1 text-sm text-gray-500">When a deployment goes down or comes back, write to the owner of the application, and to its on-call contact if that is an email address.</p>
+                </div>
+                <label class="vm-switch">
+                    <input id="mailOutagesToggle" type="checkbox" aria-describedby="mailOutagesMessage">
+                    <span class="vm-switch-track" aria-hidden="true"></span>
+                    <span class="sr-only">Outage messages</span>
+                </label>
+            </div>
+            <p id="mailOutagesMessage" class="mt-2 text-sm" role="status"></p>
+        </form>
     </section>
 
     <section id="backupTab" class="system-tab-panel hidden bg-white border border-gray-200 rounded-lg shadow-md p-6">

@@ -14,7 +14,7 @@
         <div class="vm-guide-card"><b>Environment</b>The kind of deployment: Development, Testing, Staging or Production (plus Other).</div>
     </div>
     <h3>Signing in</h3>
-    <p>Open Vermicelli and sign in with your username and password. If an administrator allowed it, <strong>Create an account</strong> under the form lets you sign up yourself; a new account sees nothing until someone shares a project or an application with it. The links under the form switch the language.</p>
+    <p>Open Vermicelli and sign in with your username and password. If an administrator allowed it, <strong>Create an account</strong> under the form lets you sign up yourself; a new account sees nothing until someone shares a project or an application with it. <strong>Forgot your password?</strong> appears when an administrator has set up <a href="#doc-email">email</a>. The links under the form switch the language.</p>
     {{ shot('login', 'The sign-in page.') }}
 </section>
 
@@ -27,6 +27,7 @@
         <li><strong>Start fresh or restore.</strong> Choose <strong>Start initial setup</strong> for an empty installation, or <strong>Restore from backup</strong> to move an existing Vermicelli here.</li>
         <li><strong>Choose a database.</strong> SQLite keeps everything in one file and needs nothing else; PostgreSQL suits shared or larger installations. For PostgreSQL enter the host, port, database, user and password and press <strong>Test connection</strong>.</li>
         <li><strong>Git providers</strong> — the CI systems your teams use, so release snippets show only those.</li>
+        <li><strong>Email</strong> — the mail server Vermicelli sends messages through. <strong>Send test</strong> checks it. Press <strong>Skip for now</strong> if you have none: password reset from the sign-in page and outage messages stay off until you add one in System settings.</li>
         <li><strong>Create the administrator</strong> — username, full name, e-mail and password — and press <strong>Finish</strong>. This account becomes the first platform admin.</li>
     </ol>
     {{ shot('setup-welcome', 'The first step of the setup wizard.') }}
@@ -220,10 +221,11 @@ python3 mockaroni.py serve{% endcall %}
 
 <section id="doc-system">
     <h2>System settings</h2>
-    <p>For platform admins, in four tabs.</p>
+    <p>For platform admins, in five tabs.</p>
     <ul>
         <li><strong>General</strong> — the Vermicelli URL, the deployment check schedule (or <strong>Check all now</strong>), the Git providers your teams use, sign-up from the sign-in page and the default language.</li>
         <li><strong>Projects</strong> — status sets: the statuses a project can have, their colours and order.</li>
+        <li><strong>Email</strong> — the mail server and the messages Vermicelli sends, see below.</li>
         <li><strong>Backups</strong> — export an encrypted backup with everything in it, or restore one.</li>
         <li><strong>Logs</strong> — recent server messages and the audit log of changes, with download.</li>
     </ul>
@@ -231,6 +233,14 @@ python3 mockaroni.py serve{% endcall %}
     {{ shot('system-backups', 'Encrypted backups.') }}
     {% call note('is-warning') %}Restoring replaces everything. Export a fresh backup before you restore an older one.{% endcall %}
     {{ shot('system-logs', 'Logs.') }}
+    <h3 id="doc-email">Email</h3>
+    <p>Enter the host, encryption and port of your SMTP server, the username and password if it asks for them, and the address messages come from. <strong>Send test</strong> uses what is in the form, so you can check it before you press <strong>Save</strong>. With email on:</p>
+    <ul>
+        <li><strong>Password reset.</strong> The sign-in page shows <strong>Forgot your password?</strong>. The link goes to the address of the account, works once and for one hour, and signs the account out everywhere. It needs the Vermicelli URL from the <strong>General</strong> tab.</li>
+        <li><strong>Outage messages.</strong> When a deployment goes down or comes back, the owner of the application gets a message, and so does the on-call contact if it is an email address. One switch turns these messages off.</li>
+    </ul>
+    <p>Many mail services want an app password instead of your usual one. The password is stored encrypted with <code>SECRET_KEY</code> and never shown again; if the key changes, enter it again. Backups do not restore the mail settings.</p>
+    {{ shot('system-email', 'System settings → Email.') }}
 </section>
 
 <section id="doc-account" data-group="Your account">
@@ -338,6 +348,7 @@ ENV GIT_SHA=$GIT_SHA
             <tr><td>A deployment stays grey</td><td>It has never been checked: click the refresh icon on its row, or look at the schedule in System settings.</td></tr>
             <tr><td>A deployment is red</td><td>Its <code>/health</code> answer is not 2xx or reports another status. Open the raw result from its row.</td></tr>
             <tr><td>A webhook never arrives</td><td>Use <strong>Send test</strong> in the project and read the error, then look at System settings → Logs.</td></tr>
+            <tr><td>No email arrives</td><td>Open System settings → Email: the last error is shown at the top. Then press <strong>Send test</strong> and check the spam folder.</td></tr>
             <tr><td>Repository data cannot be refreshed</td><td>Check the link. A private repository needs a token such as <code>GITLAB_TOKEN</code>; for your own server also set its address, for example <code>GITLAB_URL</code>. A token is sent only to its own server.</td></tr>
         </tbody>
     </table></div>

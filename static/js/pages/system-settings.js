@@ -29,6 +29,9 @@
         if (tabId === 'statusesTab') {
             loadStatuses();
         }
+        if (tabId === 'mailTab') {
+            loadMail();
+        }
     }
 
     function responseFilename(response) {
@@ -417,6 +420,137 @@
     });
     $('#defaultLanguageSelect').on('change', function() {
         saveSystem({ default_language: this.value }, '#defaultLanguageMessage', 'Saved');
+    });
+
+    /* Email */
+    const mailForm = document.getElementById('mailForm');
+    const mailField = function(name) { return mailForm.elements.namedItem(name); };
+    let mailState = null;
+    function mailRequest(url, method, body) {
+        return fetch(url, {
+            method: method,
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: body ? JSON.stringify(body) : undefined,
+            credentials: 'same-origin'
+        }).then(function(response) {
+            return response.json().catch(function() { return {}; }).then(function(payload) {
+                if (!response.ok) throw new Error(payload.error || 'Could not save.');
+                return payload;
+            });
+        });
+    }
+    function mailValues() {
+        const values = {};
+        ['host', 'port', 'security', 'username', 'password', 'from_address', 'from_name'].forEach(function(name) {
+            values[name] = name === 'password' ? mailField(name).value : mailField(name).value.trim();
+        });
+        return values;
+    }
+    function mailNotice(kind, text, action) {
+        const notice = $('<div class="vm-banner" role="note"><span></span></div>').addClass('vm-banner-' + kind);
+        notice.find('span').text(text);
+        if (action) notice.append(action);
+        $('#mailNotices').append(notice);
+    }
+    // fillForm is false after switching email off or changing another switch, so typed values stay.
+    function renderMail(state, fillForm) {
+        mailState = state;
+        $('#mailToggle').prop('checked', state.enabled);
+        $('#mailFields, #mailOutagesForm').toggleClass('hidden', !state.enabled);
+        $('#mailOutagesToggle').prop('checked', state.outages);
+        $('#mailLastSent').toggleClass('hidden', !(state.enabled && state.last_sent)).find('span').text(state.last_sent || '');
+        if (fillForm) {
+            ['host', 'port', 'security', 'username', 'from_address'].forEach(function(name) { mailField(name).value = state[name]; });
+            mailField('from_name').value = state.from_name || 'Vermicelli';
+            mailField('password').value = '';
+            if (!$('#mailTestTo').val()) $('#mailTestTo').val(state.test_to);
+        }
+        mailField('password').placeholder = state.has_password ? '••••••••' : '';
+        $('#mailPasswordHint').text(state.has_password ? 'Saved. Leave empty to keep it.' : 'Stored encrypted.');
+        $('#mailNotices').empty();
+        if (!state.enabled) return;
+        if (state.password_unreadable) mailNotice('danger', 'The saved password cannot be read because SECRET_KEY has changed. Enter it again.');
+        if (state.last_error) mailNotice('danger', state.last_error.at + ' · ' + state.last_error.text);
+        if (!state.base_url_set) {
+            const open = $('<button type="button" class="vm-btn vm-btn-secondary vm-btn-sm">Set the URL</button>').on('click', function() {
+                setSystemTab('generalTab');
+                $('#baseUrlInput').trigger('focus');
+            });
+            mailNotice('warning', 'Password reset is off until the Vermicelli URL is set: the link in the message needs it.', open);
+        }
+        if (state.users_without_email) {
+            const count = state.users_without_email;
+            mailNotice('info', count === 1 ? '1 active account has no email address and cannot reset its password.' : `${count} active accounts have no email address and cannot reset their passwords.`);
+        }
+    }
+    function loadMail() {
+        mailRequest('/api/system/mail', 'GET').then(function(state) { renderMail(state, true); })
+            .catch(function(error) { showMessage('#mailMessage', error.message, true); });
+    }
+    function saveMail() {
+        const button = $('#saveMailButton').prop('disabled', true);
+        return mailRequest('/api/system/mail', 'PUT', Object.assign(mailValues(), { enabled: true }))
+            .then(function(state) {
+                renderMail(state, true);
+                showMessage('#mailMessage', 'Saved. Send a test message to check it.', false);
+            })
+            .catch(function(error) { showMessage('#mailMessage', error.message, true); })
+            .finally(function() { button.prop('disabled', false); });
+    }
+    $('#mailForm').on('submit', function(event) {
+        event.preventDefault();
+        saveMail();
+    });
+    // Off is saved at once. On is saved with the server, which may already be known from before.
+    $('#mailToggle').on('change', function() {
+        showMessage('#mailMessage', '', false);
+        if (this.checked) {
+            $('#mailFields').removeClass('hidden');
+            if (mailState && mailState.host && mailState.from_address) saveMail();
+            else mailField('host').focus();
+            return;
+        }
+        if (!mailState || !mailState.enabled) {
+            $('#mailFields').addClass('hidden');
+            return;
+        }
+        mailRequest('/api/system/mail', 'PUT', { enabled: false })
+            .then(function(state) {
+                renderMail(state, false);
+                showMessage('#mailMessage', 'Saved. Vermicelli sends no email now.', false);
+            })
+            .catch(function(error) {
+                $('#mailToggle').prop('checked', true);
+                showMessage('#mailMessage', error.message, true);
+            });
+    });
+    $(mailField('security')).on('change', function() {
+        mailField('port').value = this.options[this.selectedIndex].dataset.port;
+    });
+    $('#testMailButton').on('click', function() {
+        const button = $(this).prop('disabled', true);
+        showMessage('#mailMessage', 'Sending the test message...', false, true);
+        mailRequest('/api/system/mail/test', 'POST', Object.assign(mailValues(), { to: $('#mailTestTo').val().trim() }))
+            .then(function(payload) { showMessage('#mailMessage', payload.message, false); })
+            .catch(function(error) { showMessage('#mailMessage', error.message, true); })
+            .finally(function() { button.prop('disabled', false); });
+    });
+    $('#mailTestTo').on('keydown', function(event) {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        $('#testMailButton').trigger('click');
+    });
+    $('#mailOutagesToggle').on('change', function() {
+        const on = this.checked;
+        mailRequest('/api/system/mail', 'PUT', { outages: on })
+            .then(function(state) {
+                renderMail(state, false);
+                showMessage('#mailOutagesMessage', 'Saved', false);
+            })
+            .catch(function(error) {
+                $('#mailOutagesToggle').prop('checked', !on);
+                showMessage('#mailOutagesMessage', error.message, true);
+            });
     });
 
     /* Project status sets */

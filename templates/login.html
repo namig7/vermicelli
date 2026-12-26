@@ -28,6 +28,13 @@
             </div>
             {% endif %}
             {% endwith %}
+            {% with login_notes = get_flashed_messages(category_filter=['success']) %}
+            {% if login_notes %}
+            <div class="vm-banner vm-banner-success mb-4" role="status">
+                <span>{{ login_notes | join(' ') }}</span>
+            </div>
+            {% endif %}
+            {% endwith %}
             <div class="mb-4">
                 <label class="block text-gray-700 text-sm font-bold mb-2" for="username">
                     Username
@@ -45,6 +52,11 @@
                     Sign in
                 </button>
             </div>
+            {% if reset_open %}
+            <p class="mt-4 text-sm text-gray-600">
+                <a href="{{ url_for('auth.forgot_password') }}" class="text-yellow-600 hover:text-yellow-700 hover:underline">Forgot your password?</a>
+            </p>
+            {% endif %}
             {% if registration_open %}
             <p class="mt-4 text-sm text-gray-600">
                 First setup?

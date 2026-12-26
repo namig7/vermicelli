@@ -8,6 +8,7 @@ from datetime import datetime
 from flask import Blueprint, Response, jsonify, render_template, request, session
 from sqlalchemy import func, or_
 
+import mailer
 from core import (
     SETTING_BASE_URL,
     get_system_setting,
@@ -56,6 +57,19 @@ from core import (
     has_platform_role,
     import_backup_payload,
     json_error,
+    mail_config,
+    mail_config_from_request,
+    mail_enabled,
+    mail_outages_enabled,
+    mail_test_message,
+    password_reset_available,
+    save_mail_config,
+    SETTING_MAIL_ENABLED,
+    SETTING_MAIL_LAST_ERROR,
+    SETTING_MAIL_LAST_SENT,
+    SETTING_MAIL_OUTAGES,
+    SETTING_MAIL_PASSWORD,
+    ui_language_for,
     log_change,
     login_required,
     serialize_backup_payload,
@@ -234,6 +248,27 @@ def test_initial_setup_database():
     return jsonify({'message': 'Database connection succeeded.'})
 
 
+def send_test_mail(config, to, language):
+    if not mailer.is_address(to):
+        return json_error('Enter an email address for the test message.', 400)
+    try:
+        mailer.send(config, [mail_test_message(config, to, language)])
+    except mailer.MailError as error:
+        return json_error(str(error), 400)
+    return jsonify({'message': f'The test message was sent to {to}. Check the inbox and the spam folder.'})
+
+
+@bp.route('/api/setup/test-mail', methods=['POST'])
+def test_initial_setup_mail():
+    if not setup_is_available(require_empty_data=True):
+        return json_error('Initial setup is available only before any data exists.', 403)
+    payload = request.get_json(silent=True) or {}
+    config, error = mail_config_from_request(payload)
+    if error:
+        return json_error(error, 400)
+    return send_test_mail(config, str(payload.get('to') or '').strip(), ui_language_for())
+
+
 @bp.route('/api/bootstrap/backup/verify', methods=['POST'])
 def verify_bootstrap_backup():
     if not setup_is_available(require_empty_data=True):
@@ -361,6 +396,64 @@ def system_settings_api():
         'languages': [{'code': code, 'label': label} for code, label in LANGUAGES.items()],
         'can_edit': has_platform_role(current, PLATFORM_ADMIN),
     })
+
+
+@bp.route('/api/system/mail', methods=['GET', 'PUT'])
+@login_required
+def system_mail_api():
+    """The mail server and what email is used for. Admins only; the password is never returned."""
+    current = get_current_user()
+    if not has_platform_role(current, PLATFORM_ADMIN):
+        return json_error('Only admins can change email settings.', 403)
+    if request.method == 'PUT':
+        payload = request.get_json(silent=True) or {}
+        if 'outages' in payload:
+            enabled = bool(payload.get('outages'))
+            set_system_setting(SETTING_MAIL_OUTAGES, 'on' if enabled else 'off')
+            log_change('updated', 'system_settings', None, 'Email', 'Outage messages turned on.' if enabled else 'Outage messages turned off.', current)
+        if payload.get('enabled') is False:
+            set_system_setting(SETTING_MAIL_ENABLED, 'off')
+            log_change('updated', 'system_settings', None, 'Email', 'Email turned off.', current)
+        elif payload.get('enabled'):
+            config, error = mail_config_from_request(payload, saved=mail_config())
+            if error:
+                db.session.rollback()
+                return json_error(error, 400)
+            save_mail_config(config)
+            log_change('updated', 'system_settings', None, 'Email', f"Mail server set to {config['host']}:{config['port']}, messages from {config['from_address']}.", current)
+        db.session.commit()
+
+    config = mail_config()
+    last_sent = get_system_setting(SETTING_MAIL_LAST_SENT)
+    last_error = json.loads(get_system_setting(SETTING_MAIL_LAST_ERROR) or 'null')
+    stored_password = bool(get_system_setting(SETTING_MAIL_PASSWORD))
+    return jsonify({
+        'enabled': mail_enabled(),
+        **{key: value for key, value in config.items() if key != 'password'},
+        'has_password': bool(config['password']),
+        'password_unreadable': stored_password and not config['password'],
+        'outages': mail_outages_enabled(),
+        'password_reset': password_reset_available(),
+        'base_url_set': bool(get_system_setting(SETTING_BASE_URL)),
+        'users_without_email': User.query.filter(User.is_active.is_(True), func.coalesce(User.email, '') == '').count(),
+        'last_sent': format_datetime_for_user(datetime.fromisoformat(last_sent), current) if last_sent else None,
+        'last_error': {'at': format_datetime_for_user(datetime.fromisoformat(last_error['at']), current), 'text': last_error['text']} if last_error else None,
+        'test_to': current.email or '',
+    })
+
+
+@bp.route('/api/system/mail/test', methods=['POST'])
+@login_required
+def test_system_mail():
+    """Send a test message with the settings in the form, saved or not."""
+    current = get_current_user()
+    if not has_platform_role(current, PLATFORM_ADMIN):
+        return json_error('Only admins can change email settings.', 403)
+    payload = request.get_json(silent=True) or {}
+    config, error = mail_config_from_request(payload, saved=mail_config())
+    if error:
+        return json_error(error, 400)
+    return send_test_mail(config, str(payload.get('to') or '').strip(), ui_language_for(current))
 
 
 @bp.route('/api/system/checks/run', methods=['POST'])

@@ -21,7 +21,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 from flask import Flask, request, jsonify, render_template, redirect, url_for, session, flash, g, has_app_context
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import create_engine, or_, text
+from itsdangerous import BadData, URLSafeTimedSerializer
+from sqlalchemy import create_engine, func, or_, text
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import selectinload
@@ -29,6 +30,7 @@ from flask_session import Session
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import mailer
 from repositories import RepositoryError, fetch_branches, link_provider
 
 load_dotenv()
@@ -103,7 +105,7 @@ def static_file_version(endpoint, values):
 
 
 # The release shown in the footer, on About and in "What's new" (keep CHANGELOG.md in step).
-APP_VERSION = '3.1.0'
+APP_VERSION = '3.2.0'
 # The public website: landing page, install guide and documentation (scripts/build_site.py).
 WEBSITE_URL = 'https://namig7.github.io/vermicelli/'
 DOCKER_HUB_URL = 'https://hub.docker.com/r/namigg/vermicelli'
@@ -2408,6 +2410,256 @@ def public_url(path=''):
     return f"{public_base_url()}/{path.lstrip('/')}" if path else public_base_url()
 
 
+# --- Email --------------------------------------------------------------------------------------
+# Off until an admin enters a mail server, in initial setup or in System settings → Email.
+SETTING_MAIL_ENABLED = 'mail_enabled'
+SETTING_MAIL_PASSWORD = 'mail_password'      # encrypted with SECRET_KEY, never sent to the browser
+SETTING_MAIL_OUTAGES = 'mail_outages'
+SETTING_MAIL_LAST_SENT = 'mail_last_sent'
+SETTING_MAIL_LAST_ERROR = 'mail_last_error'
+MAIL_FIELDS = ('host', 'port', 'security', 'username', 'from_address', 'from_name')  # stored as mail_<field>
+DEFAULT_MAIL_FROM_NAME = 'Vermicelli'
+PASSWORD_RESET_SECONDS = 3600
+PASSWORD_RESETS_PER_HOUR = 5                 # messages one account can be sent
+
+
+def _secret_key_for(purpose):
+    secret = str(app.secret_key or '').encode('utf-8')
+    return hmac.new(secret, f'vermicelli-{purpose}-v1'.encode('utf-8'), hashlib.sha256).digest()
+
+
+def protect_secret(value, purpose):
+    """Encrypt a setting with SECRET_KEY: 'nonce.ciphertext.tag'."""
+    key, nonce = _secret_key_for(purpose), os.urandom(16)
+    ciphertext = hmac_stream_xor(value.encode('utf-8'), key, nonce)
+    tag = hmac.new(key, nonce + ciphertext, hashlib.sha256).digest()
+    return '.'.join(api_key_b64encode(part) for part in (nonce, ciphertext, tag))
+
+
+def unprotect_secret(stored, purpose):
+    """The value, or None when it was encrypted with another SECRET_KEY."""
+    key = _secret_key_for(purpose)
+    try:
+        nonce, ciphertext, tag = (api_key_b64decode(part) for part in str(stored or '').split('.'))
+        if not hmac.compare_digest(hmac.new(key, nonce + ciphertext, hashlib.sha256).digest(), tag):
+            return None
+        return hmac_stream_xor(ciphertext, key, nonce).decode('utf-8')
+    except (TypeError, ValueError):
+        return None
+
+
+def mail_enabled():
+    return get_system_setting(SETTING_MAIL_ENABLED) == 'on'
+
+
+def mail_outages_enabled():
+    return get_system_setting(SETTING_MAIL_OUTAGES, 'on') != 'off'
+
+
+def mail_config():
+    """The saved mail server, with the password decrypted (None when it cannot be read)."""
+    config = {field: get_system_setting(f'mail_{field}', '') for field in MAIL_FIELDS}
+    config['security'] = config['security'] or mailer.SECURITY_STARTTLS
+    config['port'] = int(config['port'] or mailer.SECURITY_PORTS[config['security']])
+    stored = get_system_setting(SETTING_MAIL_PASSWORD)
+    config['password'] = unprotect_secret(stored, 'mail-password') if stored else ''
+    return config
+
+
+def mail_config_from_request(payload, saved=None):
+    """(config, error) from a form. An empty password keeps the saved one, but only for the same server
+    and username: the saved password must not travel to a server someone has just typed in."""
+    def text(name):
+        return str(payload.get(name) or '').strip()
+
+    config = {
+        'host': text('host').lower(), 'security': text('security') or mailer.SECURITY_STARTTLS, 'username': text('username'),
+        'password': str(payload.get('password') or ''), 'from_address': text('from_address'),
+        'from_name': ' '.join(text('from_name').split())[:120] or DEFAULT_MAIL_FROM_NAME,
+    }
+    if not mailer.is_host(config['host']):
+        return None, 'Enter the mail server host, for example smtp.example.com.'
+    if config['security'] not in mailer.SECURITY_PORTS:
+        return None, 'Pick one of the encryption options.'
+    port = text('port') or str(mailer.SECURITY_PORTS[config['security']])
+    if not re.fullmatch(r'[0-9]{1,5}', port) or not 1 <= int(port) <= 65535:
+        return None, 'The mail server port must be a number from 1 to 65535.'
+    config['port'] = int(port)
+    if not mailer.is_address(config['from_address']):
+        return None, 'Enter the address messages are sent from, for example vermicelli@example.com.'
+    if not config['username']:
+        config['password'] = ''
+    elif not config['password']:
+        same = saved and all(saved[field] == config[field] for field in ('host', 'port', 'username', 'security'))
+        if not (same and saved['password']):
+            return None, 'Enter the mail server password.'
+        config['password'] = saved['password']
+    return config, None
+
+
+def save_mail_config(config):
+    for field in MAIL_FIELDS:
+        set_system_setting(f'mail_{field}', str(config[field]))
+    set_system_setting(SETTING_MAIL_PASSWORD, protect_secret(config['password'], 'mail-password') if config['password'] else '')
+    set_system_setting(SETTING_MAIL_ENABLED, 'on')
+    set_system_setting(SETTING_MAIL_LAST_ERROR, '')
+
+
+def mail_text(language, text, **values):
+    """A sentence of a message in the reader's language (static/i18n), with {name} values filled in."""
+    translated = ui_translations(language).get(text, text)
+    return re.sub(r'\{(\w+)\}', lambda match: str(values.get(match.group(1), match.group(0))), translated)
+
+
+def _deliver_mail(config, messages):
+    try:
+        mailer.send(config, messages)
+        error = ''
+    except mailer.MailError as failure:
+        error = str(failure)
+        logging.getLogger(__name__).warning('Email was not sent: %s', error)
+    except Exception:
+        error = 'The message could not be sent. See the server log.'
+        logging.getLogger(__name__).exception('Email was not sent')
+    try:
+        now = utc_now().isoformat()
+        set_system_setting(SETTING_MAIL_LAST_ERROR, json.dumps({'at': now, 'text': error}) if error else '')
+        if not error:
+            set_system_setting(SETTING_MAIL_LAST_SENT, now)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+
+
+def send_mail(build):
+    """Send in the background when email is on. build(config) returns the messages."""
+    if not mail_enabled():
+        return False
+    config = mail_config()
+    messages = build(config)
+    if not messages:
+        return False
+    if app.config.get('TESTING'):
+        _deliver_mail(config, messages)
+        return True
+
+    def run():
+        with app.app_context():
+            _deliver_mail(config, messages)
+
+    threading.Thread(target=run, name='vermicelli-mail', daemon=True).start()
+    return True
+
+
+def mail_test_message(config, to, language):
+    return mailer.build_message(
+        config, to, mail_text(language, 'Test message from Vermicelli'),
+        [mail_text(language, 'The mail server works: Vermicelli can send messages.')])
+
+
+def password_reset_available():
+    """Reset links need email and the saved Vermicelli URL. The address of the request is not used: whoever
+    sends the request can choose it, and could make the link lead to another site."""
+    return mail_enabled() and bool(get_system_setting(SETTING_BASE_URL))
+
+
+def _password_reset_signer():
+    return URLSafeTimedSerializer(app.secret_key, salt='vermicelli-password-reset')
+
+
+def _password_reset_state(user):
+    """Changes with the password or the address, so a link works once and only for the address it went to."""
+    value = f'{user.id}|{user.password_hash}|{user.email or ""}'
+    return hmac.new(_secret_key_for('password-reset'), value.encode('utf-8'), hashlib.sha256).hexdigest()[:32]
+
+
+def password_reset_token(user):
+    return _password_reset_signer().dumps([user.id, _password_reset_state(user)])
+
+
+def password_reset_user(token):
+    """The account a reset link belongs to, or None when it expired, was used or is not ours."""
+    try:
+        user_id, state = _password_reset_signer().loads(token, max_age=PASSWORD_RESET_SECONDS)
+        user = db.session.get(User, int(user_id))
+    except (BadData, TypeError, ValueError):
+        return None
+    if not user or not user.is_active or not hmac.compare_digest(str(state), _password_reset_state(user)):
+        return None
+    return user
+
+
+def request_password_reset(login):
+    """Send reset links to the active accounts with this username or address. The caller must not tell
+    the visitor whether there were any."""
+    login = (login or '').strip().lower()
+    if not login or not password_reset_available():
+        return
+    users = User.query.filter(or_(func.lower(User.username) == login, func.lower(User.email) == login),
+                              User.is_active.is_(True)).order_by(User.id).limit(5).all()
+    hour_ago = utc_now() - timedelta(hours=1)
+    recipients = []
+    for user in users:
+        recent = ChangeLog.query.filter(ChangeLog.entity_type == 'user', ChangeLog.entity_id == user.id,
+                                        ChangeLog.action == 'reset requested', ChangeLog.created_at > hour_ago).count()
+        if mailer.is_address(user.email) and recent < PASSWORD_RESETS_PER_HOUR:
+            log_change('reset requested', 'user', user.id, user.username, 'Password reset link sent by email.')
+            recipients.append(user)
+    db.session.commit()
+
+    def build(config):
+        messages = []
+        for user in recipients:
+            language = user.language or default_language() or DEFAULT_LANGUAGE
+            messages.append(mailer.build_message(
+                config, user.email, mail_text(language, 'Set a new password for Vermicelli'),
+                [mail_text(language, 'Someone asked to reset the password of the account {account}.', account=user.username),
+                 mail_text(language, 'The link works once and for one hour. If it was not you, ignore this message: the password stays the same.')],
+                link=(mail_text(language, 'Set a new password'), public_url(f'reset-password/{password_reset_token(user)}'))))
+        return messages
+
+    if recipients:
+        send_mail(build)
+
+
+def mail_deployment_health(deployment, recovered):
+    """Tell the application's owner, and the on-call contact when it is an address, that a deployment went
+    down or came back."""
+    if not mail_enabled() or not mail_outages_enabled():
+        return False
+    app_obj = deployment.application
+    fallback = default_language() or DEFAULT_LANGUAGE
+    recipients = {}
+    owner = db.session.get(User, app_obj.owner_user_id) if app_obj.owner_user_id else None
+    if owner and owner.is_active and mailer.is_address(owner.email):
+        recipients[owner.email.lower()] = (owner.email, owner.language or fallback)
+    contact = (app_obj.oncall_contact or '').strip()
+    if mailer.is_address(contact):
+        recipients.setdefault(contact.lower(), (contact, fallback))
+
+    def build(config):
+        messages = []
+        for address, language in recipients.values():
+            values = {'app': app_obj.name, 'deployment': deployment.name,
+                      'environment': mail_text(language, deployment_type_label(deployment.deployment_type))}
+            if recovered:
+                subject = mail_text(language, '{app}: {deployment} is healthy again', **values)
+                lines = [mail_text(language, 'The deployment {deployment} ({environment}) of {app} passes its health check again.', **values)]
+            else:
+                subject = mail_text(language, '{app}: {deployment} is down', **values)
+                lines = [mail_text(language, 'The deployment {deployment} ({environment}) of {app} failed its health check.', **values)]
+                if deployment.last_error:
+                    lines.append(deployment.last_error)
+            lines.append(deployment.base_url)
+            url = public_url(f'application/{app_obj.id}') if get_system_setting(SETTING_BASE_URL) else ''
+            messages.append(mailer.build_message(
+                config, address, subject, lines, link=(mail_text(language, 'Open in Vermicelli'), url) if url else None,
+                footer=mail_text(language, 'You get this message as the owner or the on-call contact of {app}.', **values)))
+        return messages
+
+    return send_mail(build)
+
+
 LANGUAGES = {'en': 'English', 'es': 'Español', 'ru': 'Русский'}
 DEFAULT_LANGUAGE = 'en'
 LANGUAGE_COOKIE = 'vm_lang'
@@ -3856,6 +4108,7 @@ def serialize_backup_payload():
             'system_settings': [
                 {'key': setting.key, 'value': setting.value or ''}
                 for setting in SystemSetting.query.order_by(SystemSetting.key).all()
+                if setting.key != SETTING_MAIL_PASSWORD  # readable only with this installation's SECRET_KEY
             ],
         }
     }
@@ -5884,6 +6137,7 @@ def notify_release(app_obj, previous, new_version, notes, actor_username, source
 
 def notify_health_failure(deployment):
     app_obj = deployment.application
+    mail_deployment_health(deployment, recovered=False)
     message = f'{app_obj.name}: deployment "{deployment.name}" ({deployment_type_label(deployment.deployment_type)}) is unhealthy'
     return dispatch_webhooks(app_obj, 'health', message, {
         'deployment': deployment.name,
@@ -5895,6 +6149,7 @@ def notify_health_failure(deployment):
 
 def notify_health_recovery(deployment):
     app_obj = deployment.application
+    mail_deployment_health(deployment, recovered=True)
     message = f'{app_obj.name}: deployment "{deployment.name}" ({deployment_type_label(deployment.deployment_type)}) is healthy again'
     return dispatch_webhooks(app_obj, 'health', message, {
         'deployment': deployment.name,

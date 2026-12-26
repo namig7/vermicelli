@@ -1,6 +1,6 @@
 """Auth routes."""
 import logging
-from flask import Blueprint, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, flash, jsonify, make_response, redirect, render_template, request, session, url_for
 from sqlalchemy import func
 
 from core import (
@@ -29,6 +29,15 @@ from core import (
     db,
     get_current_user,
     json_error,
+    mail_config_from_request,
+    normalize_base_url,
+    password_reset_available,
+    password_reset_user,
+    request_password_reset,
+    save_mail_config,
+    SETTING_BASE_URL,
+    truthy_request_value,
+    UserSession,
     setup_database_config_from_request,
     start_user_session,
     test_setup_database_connection,
@@ -36,6 +45,11 @@ from core import (
 )
 
 bp = Blueprint('auth', __name__)
+
+
+def mail_fields(form):
+    """The mail_* fields of the setup form, without the prefix."""
+    return {key[len('mail_'):]: value for key, value in form.items() if key.startswith('mail_')}
 
 
 @bp.route('/register', methods=['GET', 'POST'])
@@ -69,6 +83,14 @@ def register():
         return setup_form_error('Password confirmation does not match.')
     if database_error:
         return setup_form_error(database_error)
+    mail = base_url = None
+    if truthy_request_value(request.form.get('mail_enabled')):
+        mail, mail_error = mail_config_from_request(mail_fields(request.form))
+        if mail_error:
+            return setup_form_error(mail_error)
+        base_url = normalize_base_url(request.form.get('base_url'))
+        if not base_url:
+            return setup_form_error('Enter a full http:// or https:// address, for example https://vermicelli.example.com.')
     if database_config.get('DB_ENGINE') == 'postgres':
         ok, error = test_setup_database_connection(database_config)
         if not ok:
@@ -99,6 +121,9 @@ def register():
         set_system_setting(SETTING_DEFAULT_LANGUAGE, language)
     if request.form.get('git_providers_sent'):
         set_system_setting(SETTING_GIT_PROVIDERS, git_providers_setting_value(normalize_git_providers(request.form.getlist('git_providers')) or []))
+    if mail:
+        save_mail_config(mail)  # after complete_initial_setup_config: the password is encrypted with the final SECRET_KEY
+        set_system_setting(SETTING_BASE_URL, base_url)
     db.session.add(first_user)
     db.session.commit()
 
@@ -142,7 +167,46 @@ def login():
             flash('Invalid username or password', 'error')
             return redirect(url_for('auth.login'))
     first_run = admin_count() == 0
-    return render_template('login.html', registration_open=first_run, signup_open=not first_run and self_signup_enabled())
+    return render_template('login.html', registration_open=first_run, signup_open=not first_run and self_signup_enabled(),
+                           reset_open=not first_run and password_reset_available())
+
+
+@bp.route('/forgot-password', methods=['GET', 'POST'])
+def forgot_password():
+    """Ask for a reset link. The answer is the same whether or not the account exists."""
+    available = password_reset_available()
+    if request.method == 'POST' and available:
+        request_password_reset(request.form.get('login'))
+        return render_template('password_reset.html', step='sent')
+    return render_template('password_reset.html', step='ask' if available else 'off'), 200 if available else 403
+
+
+@bp.route('/reset-password/<token>', methods=['GET', 'POST'])
+def reset_password(token):
+    """Set a new password from the link in the message. It works once: the token depends on the old password."""
+    def page(step, status=200, error=None):
+        response = make_response(render_template('password_reset.html', step=step, error=error), status)
+        response.headers['Referrer-Policy'] = 'no-referrer'  # the address holds the token
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    user = password_reset_user(token)
+    if not user:
+        return page('expired', 400)
+    if request.method == 'GET':
+        return page('set')
+    password = request.form.get('password', '')
+    if len(password) < SIGNUP_MIN_PASSWORD:
+        return page('set', 400, f'Use at least {SIGNUP_MIN_PASSWORD} characters for the password.')
+    if password != request.form.get('password_confirmation', ''):
+        return page('set', 400, 'Password confirmation does not match.')
+    user.set_password(password)
+    UserSession.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+    log_change('updated', 'user', user.id, user.username, 'Set a new password with a link from email.', user)
+    db.session.commit()
+    session.clear()
+    flash('Your new password is set. Sign in with it.', 'success')
+    return redirect(url_for('auth.login'))
 
 
 @bp.route('/signup', methods=['GET', 'POST'])

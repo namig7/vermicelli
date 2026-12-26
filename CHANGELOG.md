@@ -3,6 +3,13 @@
 All notable changes to Vermicelli. Versions follow [Semantic Versioning](https://semver.org/).
 The version shown in the app comes from `APP_VERSION` in `core.py`; keep the two in step.
 
+## 3.2.0
+
+- **Email.** Connect an SMTP server in the new step of initial setup, which can be skipped, or in *System settings → Email*. A test message checks the settings before they are saved.
+- **Password reset** from the sign-in page: a link that works once and for one hour. It needs email and the Vermicelli URL.
+- **Outage messages** to the owner of an application, and to its on-call contact if that is an email address, when a deployment goes down or comes back. On when email is on; one switch turns them off.
+- The mail password is stored encrypted with `SECRET_KEY`, is never shown again and is not part of backups.
+
 ## 3.1.0
 
 - **Commit verification.** When CI sends the commit and the deployment returns it on `/version`, a release is verified only if both the version and the commit match. The same version built from another commit is shown as *Deployed from another commit* and listed in *Needs attention*. Deployments that report no commit are compared by version, as before.

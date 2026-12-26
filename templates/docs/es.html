@@ -14,7 +14,7 @@
         <div class="vm-guide-card"><b>Entorno</b>El tipo de despliegue: Development, Testing, Staging o Production (y Other).</div>
     </div>
     <h3>Iniciar sesión</h3>
-    <p>Abre Vermicelli e inicia sesión con tu usuario y contraseña. Si un administrador lo permite, <strong>Crear una cuenta</strong> bajo el formulario te deja registrarte; una cuenta nueva no ve nada hasta que alguien comparte con ella un proyecto o una aplicación. Los enlaces bajo el formulario cambian el idioma.</p>
+    <p>Abre Vermicelli e inicia sesión con tu usuario y contraseña. Si un administrador lo permite, <strong>Crear una cuenta</strong> bajo el formulario te deja registrarte; una cuenta nueva no ve nada hasta que alguien comparte con ella un proyecto o una aplicación. Los enlaces bajo el formulario cambian el idioma. <strong>¿Olvidaste tu contraseña?</strong> aparece cuando un administrador ha configurado el <a href="#doc-email">correo</a>.</p>
     {{ shot('login', 'La página de inicio de sesión.') }}
 </section>
 
@@ -27,6 +27,7 @@
         <li><strong>Empezar de cero o restaurar.</strong> Elige <strong>Iniciar configuración inicial</strong> para una instalación vacía, o <strong>Restaurar desde copia</strong> para traer aquí un Vermicelli existente.</li>
         <li><strong>Elegir la base de datos.</strong> SQLite guarda todo en un archivo y no necesita nada más; PostgreSQL conviene a instalaciones compartidas o grandes. Para PostgreSQL indica host, puerto, base de datos, usuario y contraseña y pulsa <strong>Probar conexión</strong>.</li>
         <li><strong>Proveedores git</strong> — los sistemas de CI de tus equipos, para que los fragmentos de publicación muestren solo esos.</li>
+        <li><strong>Correo</strong> — el servidor de correo por el que Vermicelli envía mensajes. <strong>Enviar prueba</strong> lo comprueba. Si no tienes, pulsa <strong>Omitir por ahora</strong>: restablecer la contraseña desde la página de inicio de sesión y los avisos de caídas quedan desactivados hasta que lo añadas en Ajustes del sistema.</li>
         <li><strong>Crea el administrador</strong> — usuario, nombre completo, correo y contraseña — y pulsa <strong>Finalizar</strong>. Esta cuenta es el primer administrador de la plataforma.</li>
     </ol>
     {{ shot('setup-welcome', 'El primer paso del asistente.') }}
@@ -220,10 +221,11 @@ python3 mockaroni.py serve{% endcall %}
 
 <section id="doc-system">
     <h2>Ajustes del sistema</h2>
-    <p>Para administradores, en cuatro pestañas.</p>
+    <p>Para administradores, en cinco pestañas.</p>
     <ul>
         <li><strong>General</strong> — la URL de Vermicelli, la programación de comprobaciones (o <strong>Comprobar todo ahora</strong>), los proveedores Git de tus equipos, el registro desde la página de inicio de sesión y el idioma predeterminado.</li>
         <li><strong>Proyectos</strong> — conjuntos de estados: los estados que puede tener un proyecto, sus colores y orden.</li>
+        <li><strong>Correo</strong> — el servidor de correo y los mensajes que envía Vermicelli, ver más abajo.</li>
         <li><strong>Copias</strong> — exportar una copia cifrada con todo, o restaurar una.</li>
         <li><strong>Registros</strong> — mensajes recientes del servidor y el registro de auditoría de cambios, con descarga.</li>
     </ul>
@@ -231,6 +233,14 @@ python3 mockaroni.py serve{% endcall %}
     {{ shot('system-backups', 'Copias cifradas.') }}
     {% call note('is-warning') %}Restaurar lo reemplaza todo. Exporta una copia reciente antes de restaurar una antigua.{% endcall %}
     {{ shot('system-logs', 'Registros.') }}
+    <h3 id="doc-email">Correo</h3>
+    <p>Indica el host, el cifrado y el puerto de tu servidor SMTP, el usuario y la contraseña si los pide, y la dirección del remitente. <strong>Enviar prueba</strong> usa lo que hay en el formulario, así que puedes comprobarlo antes de pulsar <strong>Guardar</strong>. Con el correo activado:</p>
+    <ul>
+        <li><strong>Restablecer la contraseña.</strong> La página de inicio de sesión muestra <strong>¿Olvidaste tu contraseña?</strong>. El enlace llega a la dirección de la cuenta, funciona una sola vez y durante una hora, y cierra todas sus sesiones. Necesita la URL de Vermicelli de la pestaña <strong>General</strong>.</li>
+        <li><strong>Avisos de caídas.</strong> Cuando un despliegue cae o se recupera, recibe un mensaje el responsable de la aplicación, y también el contacto de guardia si es una dirección de correo. Un interruptor desactiva estos mensajes.</li>
+    </ul>
+    <p>Muchos servicios de correo piden una contraseña de aplicación en lugar de la habitual. La contraseña se guarda cifrada con <code>SECRET_KEY</code> y no se vuelve a mostrar; si la clave cambia, escríbela de nuevo. Las copias no restauran los ajustes de correo.</p>
+    {{ shot('system-email', 'Ajustes del sistema → Correo.') }}
 </section>
 
 <section id="doc-account" data-group="Tu cuenta">
@@ -338,6 +348,7 @@ ENV GIT_SHA=$GIT_SHA
             <tr><td>Un despliegue sigue gris</td><td>Nunca se comprobó: pulsa el icono de recarga de su fila o revisa la programación en Ajustes del sistema.</td></tr>
             <tr><td>Un despliegue está en rojo</td><td>Su respuesta de <code>/health</code> no es 2xx o informa otro estado. Abre el resultado en bruto desde su fila.</td></tr>
             <tr><td>Un webhook no llega</td><td>Usa <strong>Enviar prueba</strong> en el proyecto, lee el error y mira Ajustes del sistema → Registros.</td></tr>
+            <tr><td>No llega ningún correo</td><td>Abre Ajustes del sistema → Correo: el último error aparece arriba. Después pulsa <strong>Enviar prueba</strong> y revisa el spam.</td></tr>
             <tr><td>Los datos del repositorio no se actualizan</td><td>Revisa el enlace. Un repositorio privado necesita un token como <code>GITLAB_TOKEN</code>; para un servidor propio indica también su dirección, por ejemplo <code>GITLAB_URL</code>. Un token solo se envía a su propio servidor.</td></tr>
         </tbody>
     </table></div>

@@ -5,6 +5,7 @@
         databaseChoiceStep: document.getElementById('databaseChoiceStep'),
         databaseConfigStep: document.getElementById('databaseConfigStep'),
         gitProvidersStep: document.getElementById('gitProvidersStep'),
+        mailStep: document.getElementById('mailStep'),
         adminSetupStep: document.getElementById('adminSetupStep'),
         restoreBackupStep: document.getElementById('restoreBackupStep'),
         restoreTargetStep: document.getElementById('restoreTargetStep'),
@@ -39,7 +40,11 @@
     let postgresVerified = false;
     let backupVerified = false;
 
+    const mailFields = document.getElementById('mailFields');
+
     function showPanel(name) {
+        // The mail fields belong to the setup form. While skipped they are disabled: not sent, not validated.
+        if (name === 'mailStep') mailFields.disabled = false;
         Object.keys(panels).forEach(function(key) {
             if (panels[key]) panels[key].classList.toggle('hidden', key !== name);
         });
@@ -147,8 +152,82 @@
     });
 
     adminBackButton.addEventListener('click', function() {
-        showPanel('gitProvidersStep');
+        showPanel('mailStep');
     });
+
+    /* Email: optional */
+    const mailSecurity = document.getElementById('mailSecurity');
+    const mailPort = document.getElementById('mailPort');
+    const mailUsername = document.getElementById('mailUsername');
+    const mailPassword = document.getElementById('mailPassword');
+    const mailBaseUrl = document.getElementById('mailBaseUrl');
+    const mailTestTo = document.getElementById('mailTestTo');
+    const mailTestMessage = document.getElementById('mailTestMessage');
+    const testMailButton = document.getElementById('testMail');
+    const mailInputs = mailFields.querySelectorAll('input[form], select[form]');
+    mailBaseUrl.value = window.location.origin;
+
+    // Shows the browser's own message at the first field that is wrong.
+    function mailFieldsAreValid() {
+        mailPassword.required = !!mailUsername.value.trim();
+        return Array.prototype.every.call(mailInputs, function(input) { return input.reportValidity(); });
+    }
+    function leaveMailStep(use) {
+        mailFields.disabled = !use;
+        document.getElementById('adminEmailHint').classList.toggle('hidden', !use);
+        showPanel('adminSetupStep');
+    }
+    mailSecurity.addEventListener('change', function() {
+        mailPort.value = mailSecurity.options[mailSecurity.selectedIndex].dataset.port;
+    });
+    mailFields.addEventListener('input', function(event) {
+        if (event.target !== mailTestTo) showMessage(mailTestMessage, '', false);
+    });
+    // These fields belong to the form of the last step: Enter must not submit it.
+    mailFields.addEventListener('keydown', function(event) {
+        if (event.key !== 'Enter' || event.target.tagName !== 'INPUT') return;
+        event.preventDefault();
+        (event.target === mailTestTo ? testMailButton : document.getElementById('mailNext')).click();
+    });
+    document.getElementById('mailNext').addEventListener('click', function() {
+        if (mailFieldsAreValid()) leaveMailStep(true);
+    });
+    document.getElementById('mailSkip').addEventListener('click', function() {
+        leaveMailStep(false);
+    });
+    testMailButton.addEventListener('click', function() {
+        mailTestTo.required = true;
+        const ready = mailFieldsAreValid() && mailTestTo.reportValidity();
+        mailTestTo.required = false;
+        if (!ready) return;
+        const body = { to: mailTestTo.value.trim() };
+        mailInputs.forEach(function(input) {
+            if (input.name.indexOf('mail_') === 0) body[input.name.slice(5)] = input.value;
+        });
+        testMailButton.disabled = true;
+        showMessage(mailTestMessage, 'Sending the test message...', false, true);
+        fetch('/api/setup/test-mail', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            credentials: 'same-origin'
+        })
+            .then(function(response) {
+                return response.json().catch(function() {
+                    return {};
+                }).then(function(payload) {
+                    if (!response.ok) throw new Error(payload.error || 'The test message could not be sent.');
+                    showMessage(mailTestMessage, payload.message, false);
+                });
+            })
+            .catch(function(error) {
+                showMessage(mailTestMessage, error.message || 'The test message could not be sent.', true);
+            })
+            .finally(function() {
+                testMailButton.disabled = false;
+            });
+    });
+
     document.getElementById('providersBackButton').addEventListener('click', function() {
         if (selectedDatabase === 'postgres') showDatabaseConfiguration();
         else showPanel('databaseChoiceStep');

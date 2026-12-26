@@ -11,6 +11,14 @@
 
     const SECTIONS = [
         {
+            icon: 'message-square-text', title: 'Email',
+            items: [
+                'A mail server in initial setup or System settings → Email, with a test message.',
+                'Password reset from the sign-in page, with a link that works once and for one hour.',
+                'Outage messages to the application owner and the on-call contact.'
+            ]
+        },
+        {
             icon: 'shield-check', title: 'Commit verification',
             items: [
                 'A release is verified when a healthy deployment reports both its version and its commit.',
