@@ -88,6 +88,7 @@
   --danger-soft: #fbebe6;
   --warning: #91650c;
   --warning-soft: #fbf1d9;
+  --pending: #d9730d;
   --info: #3d5f91;
   --info-soft: #eaf0f8;
   --accent-violet: #8a3f58;
@@ -199,6 +200,7 @@ html { scrollbar-color: var(--line-strong) transparent; }
   --danger-soft: #351e18;
   --warning: #e8c25a;
   --warning-soft: #2f2712;
+  --pending: #f5a23d;
   --info: #9fb8e0;
   --info-soft: #1b2230;
   --accent-violet: #d98aa5;

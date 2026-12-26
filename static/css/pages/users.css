@@ -684,7 +684,17 @@ html[data-theme="dark"] .users-page-swal .btn-secondary:hover {
 
 /* Users table: selection, work line under the name, disabled tag. */
 .users-work { display: block; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
-.users-disabled-tag { margin-left: 6px; font-size: 11px; }
+.users-disabled-tag { flex: none; font-size: 11px; }
+/* The status goes under the name when the column is narrow */
+.users-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.users-name-text { min-width: 0; max-width: 100%; overflow: hidden; padding-left: 4px; margin-left: -4px; text-overflow: ellipsis; }
+@media (max-width: 1100px) {
+    .users-page .responsive-table :is(th, td) { padding-left: 12px !important; padding-right: 12px !important; }
+    .users-page .responsive-table th:nth-child(1) { width: 48px !important; }
+    .users-page .responsive-table th:nth-child(4) { width: 96px !important; }
+    .users-page .responsive-table th:nth-child(5) { width: 150px !important; }
+    .users-page .responsive-table th:nth-child(6) { width: 96px !important; }
+}
 #usersTableBody tr.is-selected td { background: var(--brand-soft, #fbf1dc); }
 #usersTableBody .user-status-dot { margin-right: 8px; vertical-align: middle; }
 
@@ -706,4 +716,12 @@ html[data-theme="dark"] .users-page-swal .btn-secondary:hover {
     #userForm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-4); }
     #userForm > * { grid-column: 1 / -1; margin-top: 0 !important; }
     #userForm > :is(:has(#fullName), :has(#email), :has(#jobTitle), :has(#organization), :has(#department), :has(#userLocation), :has(#password), :has(#passwordConfirmation)) { grid-column: auto; }
+}
+
+/* Invitations */
+.users-invite { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
+.users-invite .vm-switch { flex: none; }
+@media (min-width: 640px) {
+    #userPasswordFields:not(.hidden) { display: contents; }
+    #userPasswordFields > div { margin-top: 0 !important; }
 }

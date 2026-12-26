@@ -135,6 +135,26 @@ function runScripts(scripts, token) {
     })), Promise.resolve());
 }
 
+// The session ended, for example after signing out in another tab: leave for the sign-in page instead of
+// showing errors. Background polls are left alone, so a half-written form is not lost to one of them.
+function leaveWhenSignedOut(signedOut) {
+    if (!signedOut || document.body.classList.contains('is-signed-out')) return;
+    document.body.classList.add('is-signed-out');
+    window.location.assign('/login?ended=1');
+}
+$(document).ajaxError(function(event, xhr) {
+    leaveWhenSignedOut(xhr.getResponseHeader('X-Signed-Out'));
+});
+const BACKGROUND_POLLS = ['/api/deployments/live', '/api/me/feed'];
+const plainFetch = window.fetch.bind(window);
+window.fetch = function(resource, options) {
+    const url = String(resource && resource.url ? resource.url : resource);
+    return plainFetch(resource, options).then(function(response) {
+        if (!BACKGROUND_POLLS.some((path) => url.startsWith(path))) leaveWhenSignedOut(response.headers.get('X-Signed-Out'));
+        return response;
+    });
+};
+
 window.loadPage = function(page, appId = '', pushState = true) {
     const token = ++pageLoadToken;
     const area = document.getElementById('content-area');

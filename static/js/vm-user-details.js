@@ -187,8 +187,15 @@
             .css('transform', isEnabled ? 'translateX(1.5rem)' : 'translateX(0.25rem)');
         $('#detailUserStatusToggleIconOn').toggleClass('hidden', !isEnabled);
         $('#detailUserStatusToggleIconOff').toggleClass('hidden', isEnabled);
-        $('#detailUserStatusText').text(isEnabled ? 'User can sign in.' : 'User sign-in is disabled.');
+        $('#detailUserStatusText').text(statusText(currentDetailsUser, isEnabled));
         updateDetailSaveButton();
+    }
+
+    function statusText(user, enabled) {
+        if (!enabled) return 'User sign-in is disabled.';
+        if (user.state === 'invited') return 'Can sign in after accepting the invitation.';
+        if (user.state === 'unconfirmed') return 'Can sign in after confirming the email address and choosing a password.';
+        return 'User can sign in.';
     }
 
     function applyDetailProjectCreationStyles() {
@@ -263,6 +270,18 @@
                     <p data-i18n-skip>@${escapeHtml(user.username)}${detailWork ? ' · ' + escapeHtml(detailWork) : ''}</p>
                 </div>
             </div>
+            ${(user.email_shared_with || []).length ? `
+            <div class="vm-banner vm-banner-warning" role="note">
+                <p>Other accounts use the same email address: <span data-i18n-skip>${escapeHtml(user.email_shared_with.join(', '))}</span></p>
+            </div>` : ''}
+            ${user.state === 'invited' || user.state === 'unconfirmed' ? `
+            <div class="vm-banner vm-banner-info user-detail-invited" role="note">
+                <div>
+                    <p>${user.state === 'invited' ? 'Waiting for the user to accept the invitation.' : 'Waiting for the user to confirm the email address.'}</p>
+                    <p class="date-time-text">Sent: <span data-i18n-skip>${escapeHtml(user.waiting_since_display || '')}</span></p>
+                </div>
+                ${user.can_send_link ? '<button type="button" id="resendInvitation" class="vm-btn vm-btn-secondary vm-btn-sm">Send again</button>' : ''}
+            </div>` : ''}
             <div class="space-y-3">
                 <div class="user-detail-field flex items-center gap-3 px-3">
                     <span class="user-detail-field-label text-xs font-semibold uppercase tracking-wide text-gray-500">Username</span>
@@ -344,7 +363,7 @@
                     <div class="flex items-center justify-between gap-4">
                         <div>
                             <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Enabled</p>
-                            <p id="detailUserStatusText" class="mt-1 text-sm text-gray-600">${user.is_active ? 'User can sign in.' : 'User sign-in is disabled.'}</p>
+                            <p id="detailUserStatusText" class="mt-1 text-sm text-gray-600">${statusText(user, user.is_active)}</p>
                         </div>
                         <button type="button" id="detailUserStatusToggle" class="relative inline-flex h-7 w-12 flex-shrink-0 items-center rounded-full border transition focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-offset-2 ${user.is_active ? 'bg-yellow-100 border-yellow-300' : 'bg-gray-100 border-gray-300'} ${detailStatusLocked ? 'cursor-not-allowed opacity-60' : ''}" aria-label="${detailStatusLocked ? 'Admins cannot disable their own account' : (user.is_active ? 'Disable user' : 'Enable user')}" aria-pressed="${user.is_active ? 'true' : 'false'}" ${detailStatusLocked ? 'disabled' : ''}>
                             <span id="detailUserStatusToggleTrack" class="absolute inset-0 rounded-full transition ${user.is_active ? 'bg-yellow-400' : 'bg-gray-300'}"></span>
@@ -602,6 +621,23 @@
     });
 
     $('#userDetailsContent').on('click', '.open-user-password-modal', openUserPasswordModal);
+
+    $('#userDetailsContent').on('click', '#resendInvitation', function() {
+        if (!currentDetailsUser) return;
+        const button = $(this).prop('disabled', true);
+        const invited = currentDetailsUser.state === 'invited';
+        $.ajax({ url: `/api/users/${currentDetailsUser.id}/${invited ? 'invitation' : 'confirmation'}`, method: 'POST' })
+            .done(function(user) {
+                notifyChanged();
+                renderUserDetails(user);
+                if (invited) showSuccess('Invitation sent', `The invitation was sent to ${user.email}.`);
+                else showSuccess('Message sent', `The confirmation link was sent to ${user.email}.`);
+            })
+            .fail(function(error) {
+                button.prop('disabled', false);
+                showError(error);
+            });
+    });
 
     $('#userPasswordForm').on('submit', function(event) {
         event.preventDefault();

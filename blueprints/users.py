@@ -1,9 +1,11 @@
 """Users routes."""
+import secrets
 from datetime import datetime
 
 from flask import Blueprint, jsonify, render_template, request, session
 from sqlalchemy import func
 
+import mailer
 from core import (
     apply_profile_fields,
     AVATAR_COLORS,
@@ -54,6 +56,7 @@ from core import (
     get_timezone_options,
     has_any_project_admin_membership,
     has_platform_role,
+    invite_user,
     is_last_admin,
     is_valid_datetime_format,
     is_valid_timezone,
@@ -61,6 +64,10 @@ from core import (
     log_change,
     login_required,
     normalize_datetime_format,
+    password_reset_available,
+    accounts_with_email,
+    send_email_confirmation,
+    utc_now,
     project_applications,
     project_membership_application_access,
     project_role_label,
@@ -123,6 +130,9 @@ def update_me():
         return json_error('Invalid time zone.', 400)
     if not is_valid_datetime_format(datetime_format):
         return json_error('Invalid date and time format.', 400)
+
+    if email.lower() != (user.email or '').lower() and accounts_with_email(email, exclude_id=user.id):
+        return json_error('Another account already uses this email address.', 400)
 
     language = data.get('language', user.language or '')
     start_page = data.get('start_page', user_start_page(user))
@@ -315,7 +325,8 @@ def users_content():
         platform_roles=PLATFORM_ROLES,
         platform_role_labels=PLATFORM_ROLE_LABELS,
         project_roles=PROJECT_ROLES,
-        project_access_levels=PROJECT_ACCESS_LEVELS
+        project_access_levels=PROJECT_ACCESS_LEVELS,
+        invitations_available=password_reset_available(),
     )
 
 
@@ -344,6 +355,9 @@ def create_user():
     password_confirmation = data.get('password_confirmation', '')
     platform_role = data.get('platform_role', PLATFORM_USER).strip() or PLATFORM_USER
     can_create_projects = bool(data.get('can_create_projects', False))
+    invite = bool(data.get('invite'))
+    if invite:  # nobody knows this one: the user chooses a password with the link
+        password = password_confirmation = secrets.token_urlsafe(32)
 
     if not can_create_user(current, platform_role):
         return json_error('You do not have permission to create this user role.', 403)
@@ -355,6 +369,13 @@ def create_user():
         return json_error('Password confirmation does not match.', 400)
     if User.query.filter(func.lower(User.username) == username.lower()).first():
         return json_error('Username already exists.', 400)
+    same_address = accounts_with_email(email)
+    if same_address:
+        return json_error(f'{same_address[0].username} already uses this email address.', 400)
+    if invite and not password_reset_available():
+        return json_error('Invitations need email and the Vermicelli URL. An admin sets them in System settings.', 400)
+    if invite and not mailer.is_address(email):
+        return json_error('Enter the email address the invitation goes to.', 400)
 
     new_user = User(
         username=username,
@@ -370,9 +391,59 @@ def create_user():
     new_user.set_password(password)
     db.session.add(new_user)
     db.session.flush()
-    log_change('created', 'user', new_user.id, new_user.username, 'Created user account.', current)
+    if invite:
+        new_user.invited_at = utc_now()
+    log_change('created', 'user', new_user.id, new_user.username,
+               'Created user account and sent an invitation.' if invite else 'Created user account.', current)
     db.session.commit()
-    return jsonify(serialize_user(new_user, current)), 201
+    error = invite_user(new_user, current) if invite else ''
+    return jsonify(dict(serialize_user(new_user, current), invitation_error=error)), 201
+
+
+@bp.route('/api/users/<int:user_id>/invitation', methods=['POST'])
+@login_required
+def resend_invitation(user_id):
+    """Send the invitation again, for example after it expired or the address was corrected."""
+    current = get_current_user()
+    target = db.get_or_404(User, user_id)
+    if not can_manage_user(current, target, target.platform_role):
+        return json_error('You do not have permission to update this user.', 403)
+    if not target.invited_at or not target.is_active:
+        return json_error('This user is not waiting for an invitation.', 400)
+    if not password_reset_available():
+        return json_error('Invitations need email and the Vermicelli URL. An admin sets them in System settings.', 400)
+    if not mailer.is_address(target.email):
+        return json_error('Enter the email address the invitation goes to.', 400)
+    error = invite_user(target, current)
+    if error:
+        return json_error(error, 502)
+    target.invited_at = utc_now()
+    log_change('updated', 'user', target.id, target.username, 'Sent the invitation again.', current)
+    db.session.commit()
+    return jsonify(serialize_user_details(target, current))
+
+
+@bp.route('/api/users/<int:user_id>/confirmation', methods=['POST'])
+@login_required
+def resend_confirmation(user_id):
+    """Send the link again to a person who signed up but has not chosen a password yet."""
+    current = get_current_user()
+    target = db.get_or_404(User, user_id)
+    if not can_manage_user(current, target, target.platform_role):
+        return json_error('You do not have permission to update this user.', 403)
+    if not target.email_pending_at or not target.is_active:
+        return json_error('This user is not waiting to confirm an address.', 400)
+    if not password_reset_available():
+        return json_error('Messages with links need email and the Vermicelli URL. An admin sets them in System settings.', 400)
+    if not mailer.is_address(target.email):
+        return json_error('Enter a valid email address.', 400)
+    error = send_email_confirmation(target)
+    if error:
+        return json_error(error, 502)
+    target.email_pending_at = utc_now()
+    log_change('updated', 'user', target.id, target.username, 'Sent the email confirmation again.', current)
+    db.session.commit()
+    return jsonify(serialize_user_details(target, current))
 
 
 @bp.route('/api/users/<int:user_id>', methods=['PUT'])
@@ -410,10 +481,14 @@ def update_user(user_id):
     duplicate = User.query.filter(func.lower(User.username) == username.lower(), User.id != user_id).first()
     if duplicate:
         return json_error('Username already exists.', 400)
+    same_address = accounts_with_email(email, exclude_id=user_id) if email.lower() != (target.email or '').lower() else []
+    if same_address:
+        return json_error(f'{same_address[0].username} already uses this email address.', 400)
     if password or password_confirmation:
         if password != password_confirmation:
             return json_error('Password confirmation does not match.', 400)
         target.set_password(password)
+        target.email_pending_at = None  # the admin vouches for the account
 
     profile_error = apply_profile_fields(target, data)
     if profile_error:

@@ -14,7 +14,7 @@
         <div class="vm-guide-card"><b>Entorno</b>El tipo de despliegue: Development, Testing, Staging o Production (y Other).</div>
     </div>
     <h3>Iniciar sesión</h3>
-    <p>Abre Vermicelli e inicia sesión con tu usuario y contraseña. Si un administrador lo permite, <strong>Crear una cuenta</strong> bajo el formulario te deja registrarte; una cuenta nueva no ve nada hasta que alguien comparte con ella un proyecto o una aplicación. Los enlaces bajo el formulario cambian el idioma. <strong>¿Olvidaste tu contraseña?</strong> aparece cuando un administrador ha configurado el <a href="#doc-email">correo</a>.</p>
+    <p>Abre Vermicelli e inicia sesión con tu usuario o correo y tu contraseña. Si un administrador lo permite, <strong>Crear una cuenta</strong> bajo el formulario te deja registrarte; una cuenta nueva no ve nada hasta que alguien comparte con ella un proyecto o una aplicación. Si el correo está configurado, eliges la contraseña tras abrir un enlace enviado a tu dirección. Funciona durante 24 horas; si se te pasa, <strong>¿Olvidaste tu contraseña?</strong> envía otro. Los enlaces bajo el formulario cambian el idioma. <strong>¿Olvidaste tu contraseña?</strong> aparece cuando un administrador ha configurado el <a href="#doc-email">correo</a>.</p>
     {{ shot('login', 'La página de inicio de sesión.') }}
 </section>
 
@@ -27,7 +27,7 @@
         <li><strong>Empezar de cero o restaurar.</strong> Elige <strong>Iniciar configuración inicial</strong> para una instalación vacía, o <strong>Restaurar desde copia</strong> para traer aquí un Vermicelli existente.</li>
         <li><strong>Elegir la base de datos.</strong> SQLite guarda todo en un archivo y no necesita nada más; PostgreSQL conviene a instalaciones compartidas o grandes. Para PostgreSQL indica host, puerto, base de datos, usuario y contraseña y pulsa <strong>Probar conexión</strong>.</li>
         <li><strong>Proveedores git</strong> — los sistemas de CI de tus equipos, para que los fragmentos de publicación muestren solo esos.</li>
-        <li><strong>Correo</strong> — el servidor de correo por el que Vermicelli envía mensajes. <strong>Enviar prueba</strong> lo comprueba. Si no tienes, pulsa <strong>Omitir por ahora</strong>: restablecer la contraseña desde la página de inicio de sesión y los avisos de caídas quedan desactivados hasta que lo añadas en Ajustes del sistema.</li>
+        <li><strong>Correo</strong> — el servidor de correo por el que Vermicelli envía mensajes. <strong>Enviar prueba</strong> lo comprueba. Si no tienes, pulsa <strong>Omitir por ahora</strong>: restablecer la contraseña desde la página de inicio de sesión, las invitaciones y los avisos de caídas quedan desactivados hasta que lo añadas en Ajustes del sistema.</li>
         <li><strong>Crea el administrador</strong> — usuario, nombre completo, correo y contraseña — y pulsa <strong>Finalizar</strong>. Esta cuenta es el primer administrador de la plataforma.</li>
     </ol>
     {{ shot('setup-welcome', 'El primer paso del asistente.') }}
@@ -214,6 +214,9 @@ python3 mockaroni.py serve{% endcall %}
     <h2>Usuarios</h2>
     <p>Los administradores crean cuentas, eligen roles y desactivan cuentas sin borrarlas. Marca varias filas para cambiar rol o estado a la vez.</p>
     {{ shot('users', 'La lista de usuarios.') }}
+    <p>Con el <a href="#doc-email">correo</a> configurado, <strong>Enviar una invitación por correo</strong> está activado en el formulario de usuario nuevo: indica la dirección y deja que la persona elija la contraseña. El enlace funciona una sola vez y durante 7 días: allí la persona revisa su nombre y cargo y elige la contraseña. Hasta entonces la cuenta no está activa: tiene un anillo naranja en lugar de un punto verde y la lista muestra <strong>Invitado</strong>, y <strong>Enviar de nuevo</strong> en los detalles del usuario envía un enlace nuevo, por ejemplo tras corregir la dirección. Quienes se registran por su cuenta aparecen como <strong>Correo sin confirmar</strong> hasta que abren el enlace y eligen una contraseña; si el mensaje no llega, define tú una contraseña.</p>
+    <p>Una dirección de correo pertenece a una sola cuenta. Si una persona invitada se registra en lugar de usar el enlace, recibe otra vez la invitación. Las cuentas antiguas que comparten dirección solo entran con el usuario, y sus detalles nombran a las demás.</p>
+    {{ shot('user-invite', 'Invitar a un usuario.') }}
     <p>Pulsa un usuario para abrir sus detalles: perfil, rol, estado, los proyectos y aplicaciones a los que llega, restablecimiento de contraseña y eliminación. La misma ventana se abre desde cualquier nombre de usuario de la plataforma.</p>
     {{ shot('user-details', 'Detalles del usuario.') }}
     {% call note() %}Un administrador no puede desactivar ni degradar su propia cuenta, así que siempre queda alguien que puede entrar y gestionar la plataforma.{% endcall %}
@@ -237,6 +240,8 @@ python3 mockaroni.py serve{% endcall %}
     <p>Indica el host, el cifrado y el puerto de tu servidor SMTP, el usuario y la contraseña si los pide, y la dirección del remitente. <strong>Enviar prueba</strong> usa lo que hay en el formulario, así que puedes comprobarlo antes de pulsar <strong>Guardar</strong>. Con el correo activado:</p>
     <ul>
         <li><strong>Restablecer la contraseña.</strong> La página de inicio de sesión muestra <strong>¿Olvidaste tu contraseña?</strong>. El enlace llega a la dirección de la cuenta, funciona una sola vez y durante una hora, y cierra todas sus sesiones. Necesita la URL de Vermicelli de la pestaña <strong>General</strong>.</li>
+        <li><strong>Invitaciones.</strong> Al crear un usuario, <strong>Enviar una invitación por correo</strong> le permite elegir su propia contraseña, ver <a href="#doc-users">Usuarios</a>. También necesita la URL de Vermicelli.</li>
+        <li><strong>Confirmación del correo.</strong> Quienes se registran confirman su dirección con un enlace y luego eligen la contraseña. También necesita la URL de Vermicelli.</li>
         <li><strong>Avisos de caídas.</strong> Cuando un despliegue cae o se recupera, recibe un mensaje el responsable de la aplicación, y también el contacto de guardia si es una dirección de correo. Un interruptor desactiva estos mensajes.</li>
     </ul>
     <p>Muchos servicios de correo piden una contraseña de aplicación en lugar de la habitual. La contraseña se guarda cifrada con <code>SECRET_KEY</code> y no se vuelve a mostrar; si la clave cambia, escríbela de nuevo. Las copias no restauran los ajustes de correo.</p>

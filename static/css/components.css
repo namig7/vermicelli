@@ -129,6 +129,9 @@ select.vm-input { appearance: none; padding-right: 36px; background-image: linea
 .vm-banner-danger { background: var(--danger-soft); color: var(--danger); }
 .vm-banner-info { background: var(--info-soft); color: var(--ink-body); }
 .vm-banner-success { background: var(--success-soft); color: var(--success); }
+.vm-banner.user-detail-invited { align-items: center; justify-content: space-between; }
+.user-detail-invited p { margin: 0; }
+.user-detail-invited .vm-btn { flex: none; }
 .vm-banner-warning { background: var(--warning-soft); color: var(--ink-body); }
 
 /* Empty state */

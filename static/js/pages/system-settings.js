@@ -476,7 +476,11 @@
                 setSystemTab('generalTab');
                 $('#baseUrlInput').trigger('focus');
             });
-            mailNotice('warning', 'Password reset is off until the Vermicelli URL is set: the link in the message needs it.', open);
+            mailNotice('warning', 'Password reset and invitations are off until the Vermicelli URL is set: the links in the messages need it.', open);
+        }
+        if (state.shared_addresses) {
+            const count = state.shared_addresses;
+            mailNotice('warning', count === 1 ? '1 email address is used by several accounts. They can sign in only by username.' : `${count} email addresses are used by several accounts. They can sign in only by username.`);
         }
         if (state.users_without_email) {
             const count = state.users_without_email;

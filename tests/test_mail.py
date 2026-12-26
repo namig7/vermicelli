@@ -313,3 +313,308 @@ def test_sending_encrypts_before_signing_in(monkeypatch):
     monkeypatch.setattr(FakeServer, 'login_error', smtplib.SMTPAuthenticationError(535, b'5.7.8 bad'))
     with pytest.raises(mailer.MailError, match='refused the username or password. Server reply: 535 5.7.8 bad'):
         mailer.send(config, [message])
+
+
+def test_invitation(client, outbox):
+    admin_with_mail(client)
+    body = {'username': 'newbie', 'full_name': 'New Bie', 'email': 'new@example.com', 'platform_role': 'user', 'invite': True}
+    assert 'id="sendInvitation"' in client.get('/content/users').data.decode()
+    assert client.post('/api/users', json=dict(body, email='')).status_code == 400
+    assert User.query.filter_by(username='newbie').first() is None
+    created = client.post('/api/users', json=body)
+    assert created.status_code == 201 and created.get_json()['state'] == 'invited' and created.get_json()['invitation_error'] == ''
+    text = text_of(outbox[0][1])
+    assert outbox[0][1]['To'] == 'new@example.com' and 'newbie' in text and 'Admin' in text
+    path = re.search(r'https://vermicelli\.example\.com(/invitation/\S+)', text).group(1)
+    user = User.query.filter_by(username='newbie').one()
+
+    # The two kinds of links are not interchangeable: a reset link must not live for 7 days.
+    token = path.rsplit('/', 1)[1]
+    assert client.get(f'/reset-password/{token}').status_code == 400
+    assert client.get(f'/invitation/{password_reset_token(user)}').status_code == 400
+
+    details = client.get(f'/api/users/{user.id}').get_json()
+    assert details['can_send_link'] is True
+    assert client.post(f'/api/users/{user.id}/invitation').status_code == 200 and len(outbox) == 2
+
+    client.get('/logout')
+    assert client.post('/login', data={'username': 'newbie', 'password': ''}).headers['Location'].endswith('/login')
+    assert 'newbie' in client.get(path).data.decode()
+    assert client.post(path, data={'password': 'short', 'full_name': 'Kept Name'}).data.decode().count('Kept Name') == 1
+    assert client.post(path, data={'password': 'my password', 'password_confirmation': 'my password',
+                                   'full_name': 'Newer Name', 'job_title': 'Engineer'}).status_code == 302
+    db.session.expire_all()
+    assert (user.full_name, user.job_title, core.user_state(user)) == ('Newer Name', 'Engineer', 'active')
+    assert user.check_password('my password') and user.invited_at is None
+    assert client.get(path).status_code == 400
+    login_as(client, User.query.filter_by(username='admin').one())
+    assert client.post(f'/api/users/{user.id}/invitation').status_code == 400
+
+
+def test_invitation_that_was_not_sent(client, monkeypatch):
+    admin_with_mail(client)
+
+    def refuse(config, messages):
+        raise mailer.MailError('The mail server refused the recipient.')
+
+    monkeypatch.setattr(mailer, 'send', refuse)
+    body = {'username': 'newbie', 'email': 'new@example.com', 'invite': True}
+    created = client.post('/api/users', json=body)
+    assert created.status_code == 201 and 'refused the recipient' in created.get_json()['invitation_error']
+    user_id = created.get_json()['id']
+    assert client.post(f'/api/users/{user_id}/invitation').status_code == 502
+    # An admin can set the password instead; then nobody waits for the invitation.
+    assert client.put(f'/api/users/{user_id}', json={'password': 'by the admin', 'password_confirmation': 'by the admin'}).get_json()['state'] == 'active'
+
+
+def test_invitations_need_email_and_an_admin(client, outbox):
+    admin = create_user('admin', PLATFORM_ADMIN)
+    member = create_user('member')
+    login_as(client, admin)
+    assert 'id="sendInvitation"' not in client.get('/content/users').data.decode()
+    body = {'username': 'newbie', 'email': 'new@example.com', 'invite': True}
+    assert client.post('/api/users', json=body).status_code == 400
+    login_as(client, member)
+    assert client.post('/api/users', json=body).status_code == 403
+    assert client.post(f'/api/users/{admin.id}/invitation').status_code == 403
+    assert not outbox and User.query.count() == 2
+
+
+def test_invitation_link_expires_after_seven_days(client, monkeypatch):
+    admin_with_mail(client)
+    user = create_user('newbie')
+    user.invited_at = core.utc_now()
+    db.session.commit()
+    token = core.invitation_token(user)
+    assert client.get(f'/invitation/{token}').status_code == 200
+    monkeypatch.setattr(core, 'INVITATION_DAYS', -1)
+    assert client.get(f'/invitation/{token}').status_code == 400
+
+
+SIGNUP = {'username': 'visitor', 'full_name': 'Vi Sitor', 'email': 'visitor@example.com'}
+PASSWORD = {'password': 'longenough', 'password_confirmation': 'longenough'}
+
+
+def open_signup(client):
+    admin = admin_with_mail(client)
+    client.get('/logout')
+    return admin
+
+
+def confirm_path(message):
+    return re.search(r'https://vermicelli\.example\.com(/confirm-email/\S+)', text_of(message)).group(1)
+
+
+def visitor():
+    db.session.expire_all()
+    return User.query.filter_by(username='visitor').first()
+
+
+def test_signup_chooses_the_password_after_the_link(client, outbox):
+    open_signup(client)
+    assert 'name="password"' not in client.get('/signup').data.decode()
+    assert client.post('/signup', data=dict(SIGNUP, email='')).status_code == 400
+    assert client.post('/signup', data=dict(SIGNUP, email='nope')).status_code == 400
+    assert visitor() is None
+    # A password sent anyway is ignored.
+    assert client.post('/signup', data=dict(SIGNUP, **PASSWORD)).headers['Location'].endswith('/confirm-email')
+    assert core.user_state(visitor()) == 'unconfirmed' and not visitor().check_password('longenough')
+
+    # A wrong address can be corrected; the old link stops working.
+    assert 'visitor@example.com' in client.get('/confirm-email').data.decode()
+    assert client.post('/confirm-email', data={'email': 'right@example.com'}).status_code == 200
+    assert outbox[-1][1]['To'] == 'right@example.com'
+    assert client.get(confirm_path(outbox[0][1])).status_code == 400
+
+    path = confirm_path(outbox[-1][1])
+    assert client.get(path).status_code == 200
+    assert core.user_state(visitor()) == 'unconfirmed'  # opening the link is not enough
+    assert client.post(path, data={'password': 'short', 'password_confirmation': 'short'}).status_code == 400
+    assert client.post(path, data=PASSWORD).headers['Location'].endswith('/login')
+    assert core.user_state(visitor()) == 'active' and visitor().full_name == 'Vi Sitor'
+    assert client.get(path).status_code == 400
+    assert client.get('/api/users').status_code == 401  # not signed in yet
+    assert client.get('/confirm-email').headers['Location'].endswith('/login')
+    assert client.post('/login', data=dict(PASSWORD, username='visitor')).headers['Location'].endswith('/')
+
+
+def test_signup_without_email_still_asks_for_a_password(client):
+    create_user('admin', PLATFORM_ADMIN)
+    assert 'name="password"' in client.get('/signup').data.decode()
+    assert client.post('/signup', data=SIGNUP).status_code == 400
+    assert client.post('/signup', data=dict(SIGNUP, **PASSWORD)).status_code == 302
+    assert core.user_state(visitor()) == 'active'
+
+
+def test_an_unfinished_signup_frees_the_name_when_its_link_expires(client, outbox):
+    open_signup(client)
+    client.post('/signup', data=SIGNUP)
+    first = visitor().id
+    client.get('/logout')
+    again = dict(SIGNUP, email='other@example.com')
+    assert client.post('/signup', data=again).status_code == 400
+    visitor().email_pending_at = core.utc_now() - core.timedelta(hours=25)
+    db.session.commit()
+    assert client.post('/signup', data=again).status_code == 302
+    assert visitor().email == 'other@example.com'
+    assert client.get(confirm_path(outbox[0][1])).status_code == 400
+    assert User.query.count() == 2 and first
+
+
+def test_a_missed_link_is_replaced_by_password_reset(client, outbox):
+    open_signup(client)
+    client.post('/signup', data=SIGNUP)
+    client.get('/logout')
+    assert client.get('/confirm-email').headers['Location'].endswith('/login')
+    client.post('/forgot-password', data={'login': 'visitor'})
+    path = re.search(r'https://vermicelli\.example\.com(/reset-password/\S+)', text_of(outbox[-1][1])).group(1)
+    assert client.post(path, data=PASSWORD).status_code == 302
+    assert core.user_state(visitor()) == 'active'
+
+
+def test_confirmation_messages_are_limited(client, outbox):
+    open_signup(client)
+    client.post('/signup', data=SIGNUP)
+    codes = [client.post('/confirm-email', data={'email': f'a{n}@example.com'}).status_code for n in range(6)]
+    assert codes == [200] * 4 + [400] * 2 and len(outbox) == 5
+    client.get('/logout')
+    for n in range(6):
+        client.post('/signup', data=dict(SIGNUP, username=f'other{n}', email='Target@example.com'))
+        client.get('/logout')
+    assert sum(message['To'] == 'Target@example.com' for _config, message in outbox) == 5
+
+
+def test_confirmation_that_was_not_sent(client, monkeypatch):
+    open_signup(client)
+
+    def refuse(config, messages):
+        raise mailer.MailError('Secret detail about smtp.example.com')
+
+    monkeypatch.setattr(mailer, 'send', refuse)
+    page = client.post('/signup', data=SIGNUP)
+    assert page.status_code == 400 and 'Secret detail' not in page.data.decode()
+    assert client.get('/confirm-email').status_code == 200  # the address can be corrected
+
+
+def test_admin_and_unconfirmed_users(client, outbox):
+    admin = open_signup(client)
+    client.post('/signup', data=SIGNUP)
+    user_id = visitor().id
+    client.get('/logout')
+    login_as(client, create_user('member'))
+    assert client.post(f'/api/users/{user_id}/confirmation').status_code == 403
+    login_as(client, admin)
+    details = client.get(f'/api/users/{user_id}').get_json()
+    assert details['state'] == 'unconfirmed' and details['can_send_link'] is True
+    assert client.post(f'/api/users/{user_id}/confirmation').status_code == 200 and len(outbox) == 2
+    # When the message does not arrive, an admin sets the password.
+    assert client.put(f'/api/users/{user_id}', json=PASSWORD).get_json()['state'] == 'active'
+    assert client.post(f'/api/users/{user_id}/confirmation').status_code == 400
+
+
+def test_an_invited_admin_does_not_replace_the_last_one(client, outbox):
+    admin = admin_with_mail(client)
+    body = {'username': 'second', 'email': 'second@example.com', 'platform_role': 'admin', 'invite': True}
+    second = db.session.get(User, client.post('/api/users', json=body).get_json()['id'])
+    assert core.is_last_admin(admin) and not core.is_last_admin(second)
+    second.set_password('a password')
+    db.session.commit()
+    assert not core.is_last_admin(admin)
+
+
+def test_waiting_users_survive_a_backup(client, outbox):
+    open_signup(client)
+    client.post('/signup', data=SIGNUP)
+    row = next(row for row in serialize_backup_payload()['data']['users'] if row['username'] == 'visitor')
+    assert row['email_pending_at']
+
+
+def test_signup_with_an_invited_address_sends_the_invitation_again(client, outbox):
+    admin_with_mail(client)
+    client.post('/api/users', json={'username': 'tester', 'email': 'tester@example.com', 'invite': True})
+    client.get('/logout')
+    # Another name, same address: no second account, the same page as for a new one.
+    assert client.post('/signup', data=dict(SIGNUP, email='Tester@Example.com')).headers['Location'].endswith('/confirm-email')
+    assert 'Tester@Example.com' in client.get('/confirm-email').data.decode()
+    assert User.query.count() == 2 and len(outbox) == 2
+    assert outbox[-1][1]['To'] == 'tester@example.com' and '/invitation/' in text_of(outbox[-1][1])
+    client.get('/logout')
+    # The invited name with the invited address: "taken", but the message goes out.
+    page = client.post('/signup', data=dict(SIGNUP, username='tester', email='tester@example.com'))
+    assert page.status_code == 400 and 'username is taken' in page.data.decode() and len(outbox) == 3
+    # The invited name with a stranger's address: nothing is sent.
+    client.post('/signup', data=dict(SIGNUP, username='tester', email='stranger@example.com'))
+    assert len(outbox) == 3 and User.query.count() == 2
+
+
+def test_signup_does_not_tell_who_has_an_account(client, outbox):
+    open_signup(client)
+    pages = []
+    for name, email in (('first', 'admin@example.com'), ('second', 'nobody@example.com')):
+        form = dict(SIGNUP, username=name, email=email)
+        answers = [client.post('/signup', data=form), client.get('/confirm-email')]
+        client.get('/logout')
+        answers.append(client.post('/signup', data=dict(form, email='third@example.com')))  # is the name free?
+        pages.append([(a.status_code, a.data.decode().replace(name, 'NAME').replace(email, 'EMAIL')) for a in answers])
+        client.get('/logout')
+    strip = lambda text: re.sub(r'<label class="vm-avatar-swatch.*?</label>', '', text, flags=re.S)
+    assert [(code, strip(text)) for code, text in pages[0]] == [(code, strip(text)) for code, text in pages[1]]
+    assert 'already has the account admin' in text_of(outbox[0][1]).replace('\n', ' ')
+
+
+def test_correcting_the_address_after_hitting_someone_elses(client, outbox):
+    open_signup(client)
+    client.post('/signup', data=dict(SIGNUP, email='admin@example.com'))
+    assert visitor() is None
+    assert client.post('/confirm-email', data={'email': 'mine@example.com'}).status_code == 200
+    assert visitor().email == 'mine@example.com' and outbox[-1][1]['To'] == 'mine@example.com'
+    # And back to an address that has an account: the unfinished one keeps its own address.
+    assert client.post('/confirm-email', data={'email': 'admin@example.com'}).status_code == 200
+    assert visitor().email == 'mine@example.com' and outbox[-1][1]['To'] == 'admin@example.com'
+
+
+def test_one_account_per_address(client, outbox):
+    admin = admin_with_mail(client)
+    body = {'username': 'another', 'email': 'ADMIN@example.com', 'password': 'password', 'password_confirmation': 'password'}
+    response = client.post('/api/users', json=body)
+    assert response.status_code == 400 and response.get_json()['error'] == 'admin already uses this email address.'
+    other = client.post('/api/users', json=dict(body, email='other@example.com')).get_json()
+    assert client.put(f"/api/users/{other['id']}", json={'email': 'admin@example.com'}).status_code == 400
+    assert client.put(f"/api/users/{other['id']}", json={'email': 'Other@example.com'}).status_code == 200
+    assert client.put('/api/me', json={'email': 'other@example.com'}).status_code == 400
+    # Several accounts without an address are fine.
+    for name in ('noone', 'nobody'):
+        assert client.post('/api/users', json=dict(body, username=name, email='')).status_code == 201
+    # Accounts from before the rule keep working and are pointed out.
+    db.session.get(User, other['id']).email = admin.email
+    db.session.commit()
+    assert client.put(f"/api/users/{other['id']}", json={'full_name': 'Still Editable'}).status_code == 200
+    assert client.get(f"/api/users/{other['id']}").get_json()['email_shared_with'] == ['admin']
+    assert client.get('/api/system/mail').get_json()['shared_addresses'] == 1
+
+
+def test_sign_in_with_the_address(client):
+    first = create_user('first')
+    first.email = 'First@example.com'
+    first.set_password('password')
+    db.session.commit()
+
+    def signs_in(login, password='password'):
+        client.get('/logout')
+        return client.post('/login', data={'username': login, 'password': password}).headers['Location'].endswith('/')
+
+    assert signs_in('first') and signs_in('first@EXAMPLE.com ')
+    assert not signs_in('first@example.com', 'wrong') and not signs_in('unknown@example.com')
+    second = create_user('second')
+    second.email = 'first@example.com'
+    second.set_password('password')
+    db.session.commit()
+    assert not signs_in('first@example.com') and signs_in('first') and signs_in('second')
+
+
+def test_signup_without_email_refuses_a_used_address(client):
+    admin = create_user('admin', PLATFORM_ADMIN)
+    admin.email = 'admin@example.com'
+    db.session.commit()
+    assert client.post('/signup', data={**SIGNUP, **PASSWORD, 'email': 'admin@example.com'}).status_code == 400
+    assert visitor() is None

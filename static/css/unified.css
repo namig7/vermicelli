@@ -223,13 +223,17 @@ html:not(#vm-a):not(#vm-b) :is(.platform-admin-card, .project-platform-admin-car
 html:not(#vm-a):not(#vm-b) .project-platform-admin-card :is(span, a)[class*="rounded"] { background: var(--surface) !important; color: var(--admin-ink) !important; border-color: transparent !important; }
 html:not(#vm-a):not(#vm-b) :is( .users-coral-icon) { color: var(--admin) !important; }
 
-/* ---------- Status dot: green = healthy/active, red = failing, grey = unknown/disabled ---------- */
+/* ---------- Status dot: green = healthy/active, red = failing, orange ring = invited or email not confirmed, grey = unknown/disabled ---------- */
 html:not(#vm-a):not(#vm-b) :is(.deployment-status-dot, .user-status-dot, .app-access-status-dot) {
     display: inline-block !important; width: 8px !important; height: 8px !important; border-radius: var(--radius-full) !important;
     background: var(--ink-muted) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink-muted) 18%, transparent) !important; opacity: .7;
 }
 html:not(#vm-a):not(#vm-b) :is(.deployment-status-dot:is(.is-healthy, .is-reachable), .user-status-dot.is-active, .app-access-status-dot) {
     background: var(--success) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent) !important; opacity: 1;
+}
+html:not(#vm-a):not(#vm-b) .user-status-dot:is(.is-invited, .is-unconfirmed) {
+    box-sizing: border-box; width: 10px !important; height: 10px !important; margin-left: -1px;
+    background: transparent !important; border: 2.5px solid var(--pending); box-shadow: none !important; opacity: 1;
 }
 html:not(#vm-a):not(#vm-b) .deployment-status-dot.is-unhealthy {
     background: var(--danger) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent) !important; opacity: 1;
@@ -288,6 +292,7 @@ html:not(#vm-a):not(#vm-b) .vm-tone-manager { background: var(--manager-soft) !i
 html:not(#vm-a):not(#vm-b) .vm-tone-write { background: var(--write-soft) !important; border-color: var(--write-line) !important; color: var(--write-ink) !important; }
 html:not(#vm-a):not(#vm-b) .vm-tone-read { background: var(--surface-muted) !important; border-color: var(--line) !important; color: var(--ink-body) !important; }
 html:not(#vm-a):not(#vm-b) .vm-tone-none { background: transparent !important; border-color: var(--line) !important; color: var(--ink-muted) !important; }
+html:not(#vm-a):not(#vm-b) .vm-tone-pending { background: var(--warning-soft) !important; border-color: transparent !important; color: var(--warning) !important; }
 html:not(#vm-a):not(#vm-b) .vm-tone-success { background: var(--success-soft) !important; border-color: transparent !important; color: var(--success) !important; }
 /* role pickers: the selected role shows its own colour */
 html:not(#vm-a):not(#vm-b):not(#vm-c) :is(.platform-role-button, .detail-role-button)[data-role="admin"]:is(.is-active, .active, [aria-pressed="true"]) {
@@ -321,3 +326,6 @@ html:not(#vm-a):not(#vm-b) .vm-pager .vm-pager-btn:disabled { color: var(--line-
 html:not(#vm-a):not(#vm-b) .vm-pager .vm-pager-btn:focus-visible { outline: 2px solid var(--focus) !important; outline-offset: 1px; }
 html:not(#vm-a):not(#vm-b) .vm-pager .vm-pager-step svg { width: 15px; height: 15px; }
 html:not(#vm-a):not(#vm-b) .vm-pager .vm-pager-size select { width: auto !important; height: 34px !important; min-height: 34px !important; padding: 0 28px 0 10px !important; border-radius: var(--radius-md) !important; font-size: 13px !important; background-color: var(--surface) !important; }
+
+/* Leaving for the sign-in page: no error messages on the way */
+.is-signed-out .vm-toast-region { display: none; }

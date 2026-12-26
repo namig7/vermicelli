@@ -651,7 +651,11 @@ def admin_count():
 
 
 def is_last_admin(user):
-    return bool(user and user.platform_role == PLATFORM_ADMIN and admin_count() <= 1)
+    """No other admin can sign in: disabled ones and those who have not accepted the invitation do not count."""
+    if not user or user.platform_role != PLATFORM_ADMIN:
+        return False
+    return not User.query.filter(User.id != user.id, User.platform_role == PLATFORM_ADMIN, User.is_active.is_(True),
+                                 User.invited_at.is_(None), User.email_pending_at.is_(None)).first()
 
 
 def ensure_not_last_admin_change(user, new_role=None, delete=False):
@@ -857,6 +861,19 @@ def can_manage_project_resource(user, project_id):
     return has_platform_role(user, PLATFORM_ADMIN) or is_project_admin(user, project_id)
 
 
+def wants_fragment():
+    """The page shell asks for JSON or for a piece of a page: a redirect would put the sign-in page inside it."""
+    return (request.path.startswith('/api/') or request.is_json
+            or (request.path.startswith('/content/') and request.headers.get('X-Requested-With') == 'XMLHttpRequest'))
+
+
+def signed_out_error(message, status=401):
+    """The header tells the page to go to the sign-in page (static/js/shell.js)."""
+    response = jsonify({'error': message})
+    response.headers['X-Signed-Out'] = '1'
+    return response, status
+
+
 def login_required(f):
     """Checks if a user is logged in (via session) to access specific routes."""
     @wraps(f)
@@ -866,19 +883,19 @@ def login_required(f):
             if validate_user_session(current):
                 return f(*args, **kwargs)
             session.clear()
-            if request.path.startswith('/api/') or request.is_json:
-                return json_error('This session was signed out. Please log in again.', 401)
+            if wants_fragment():
+                return signed_out_error('This session was signed out. Please log in again.')
             flash('This session was signed out. Please log in again.')
             return redirect(url_for('auth.login'))
         if 'user_id' in session and current and not current.is_active:
             session.clear()
-            if request.path.startswith('/api/') or request.is_json:
-                return json_error('This account is disabled.', 403)
+            if wants_fragment():
+                return signed_out_error('This account is disabled.', 403)
             flash('This account is disabled.', 'error')
             return redirect(url_for('auth.login'))
         session.clear()
-        if request.path.startswith('/api/') or request.is_json:
-            return json_error('Please log in to access this resource.', 401)
+        if wants_fragment():
+            return signed_out_error('Please log in to access this resource.')
         if admin_count() == 0:
             return redirect(url_for('auth.register'))
         if 'username' not in session:
@@ -1771,6 +1788,8 @@ class User(db.Model):
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     can_create_projects = db.Column(db.Boolean, nullable=False, default=False)
     last_login_at = db.Column(db.DateTime)
+    invited_at = db.Column(db.DateTime)  # set: invited by email, has not chosen a password yet
+    email_pending_at = db.Column(db.DateTime)  # set: signed up, has not followed the link and chosen a password yet
     password_hash = db.Column(db.String(255), nullable=False)
     platform_role = db.Column(db.String(50), nullable=False, default=PLATFORM_USER, index=True)
     language = db.Column(db.String(8))
@@ -1795,6 +1814,7 @@ class User(db.Model):
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password, method='pbkdf2:sha256')
+        self.invited_at = None
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
@@ -2420,6 +2440,8 @@ SETTING_MAIL_LAST_ERROR = 'mail_last_error'
 MAIL_FIELDS = ('host', 'port', 'security', 'username', 'from_address', 'from_name')  # stored as mail_<field>
 DEFAULT_MAIL_FROM_NAME = 'Vermicelli'
 PASSWORD_RESET_SECONDS = 3600
+INVITATION_DAYS = 7
+EMAIL_CONFIRMATION_HOURS = 24
 PASSWORD_RESETS_PER_HOUR = 5                 # messages one account can be sent
 
 
@@ -2512,6 +2534,7 @@ def mail_text(language, text, **values):
 
 
 def _deliver_mail(config, messages):
+    """Send now and remember the result for System settings → Email. Returns the error, '' when sent."""
     try:
         mailer.send(config, messages)
         error = ''
@@ -2529,6 +2552,7 @@ def _deliver_mail(config, messages):
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
+    return error
 
 
 def send_mail(build):
@@ -2563,8 +2587,8 @@ def password_reset_available():
     return mail_enabled() and bool(get_system_setting(SETTING_BASE_URL))
 
 
-def _password_reset_signer():
-    return URLSafeTimedSerializer(app.secret_key, salt='vermicelli-password-reset')
+def _mail_link_signer(purpose):
+    return URLSafeTimedSerializer(app.secret_key, salt=f'vermicelli-{purpose}')
 
 
 def _password_reset_state(user):
@@ -2574,17 +2598,30 @@ def _password_reset_state(user):
 
 
 def password_reset_token(user):
-    return _password_reset_signer().dumps([user.id, _password_reset_state(user)])
+    return _mail_link_signer('password-reset').dumps([user.id, _password_reset_state(user)])
 
 
-def password_reset_user(token):
-    """The account a reset link belongs to, or None when it expired, was used or is not ours."""
+def invitation_token(user):
+    return _mail_link_signer('invitation').dumps([user.id, _password_reset_state(user)])
+
+
+def email_confirmation_token(user):
+    return _mail_link_signer('confirm-email').dumps([user.id, _password_reset_state(user)])
+
+
+def mail_link_user(token, purpose):
+    """The account a 'password-reset', 'invitation' or 'confirm-email' link belongs to, or None when it expired,
+    was used or is not ours. All stop working when the password or the address changes."""
+    max_age = {'invitation': INVITATION_DAYS * 86400,
+               'confirm-email': EMAIL_CONFIRMATION_HOURS * 3600}.get(purpose, PASSWORD_RESET_SECONDS)
     try:
-        user_id, state = _password_reset_signer().loads(token, max_age=PASSWORD_RESET_SECONDS)
+        user_id, state = _mail_link_signer(purpose).loads(token, max_age=max_age)
         user = db.session.get(User, int(user_id))
     except (BadData, TypeError, ValueError):
         return None
     if not user or not user.is_active or not hmac.compare_digest(str(state), _password_reset_state(user)):
+        return None
+    if purpose == 'confirm-email' and not user.email_pending_at:
         return None
     return user
 
@@ -2622,6 +2659,103 @@ def request_password_reset(login):
         send_mail(build)
 
 
+def invitation_message(config, user, inviter=None):
+    language = user.language or default_language() or DEFAULT_LANGUAGE
+    if inviter:
+        intro = mail_text(language, '{inviter} created an account for you in Vermicelli. Your username is {account}.',
+                          inviter=inviter.full_name or inviter.username, account=user.username)
+    else:
+        intro = mail_text(language, 'An account was created for you in Vermicelli. Your username is {account}.', account=user.username)
+    return mailer.build_message(
+        config, user.email, mail_text(language, 'You are invited to Vermicelli'),
+        [intro, mail_text(language, 'Choose a password to sign in. The link works once and for 7 days.')],
+        link=(mail_text(language, 'Accept the invitation'), public_url(f'invitation/{invitation_token(user)}')))
+
+
+def confirmation_message(config, user):
+    language = user.language or default_language() or DEFAULT_LANGUAGE
+    return mailer.build_message(
+        config, user.email, mail_text(language, 'Confirm your email for Vermicelli'),
+        [mail_text(language, 'The account {account} was created with this address. Confirm it and choose a password to sign in.', account=user.username),
+         mail_text(language, 'The link works once and for 24 hours. If it was not you, ignore this message.')],
+        link=(mail_text(language, 'Choose a password'), public_url(f'confirm-email/{email_confirmation_token(user)}')))
+
+
+def account_exists_message(config, user):
+    language = user.language or default_language() or DEFAULT_LANGUAGE
+    return mailer.build_message(
+        config, user.email, mail_text(language, 'You already have a Vermicelli account'),
+        [mail_text(language, 'Someone tried to sign up with this address. It already has the account {account}: sign in with it.', account=user.username),
+         mail_text(language, 'If you forgot the password, set a new one from the sign-in page. If it was not you, ignore this message.')],
+        link=(mail_text(language, 'Sign in'), public_url('login')))
+
+
+def invite_user(user, inviter):
+    """Send the link with which a new user chooses a password. Waits for the mail server, so the admin learns
+    at once when the message was not accepted. Returns the error, '' when it was sent."""
+    config = mail_config()
+    return _deliver_mail(config, [invitation_message(config, user, inviter)])
+
+
+def send_email_confirmation(user):
+    """Send the link with which a person who signed up confirms the address and chooses a password. Waits for
+    the mail server. Returns the error, '' when it was sent. The caller limits how often."""
+    config = mail_config()
+    return _deliver_mail(config, [confirmation_message(config, user)])
+
+
+def remind_of_account(user, wait=True):
+    """Someone signed up with the address of this account: send what helps its owner get in. Returns the error,
+    '' when it was sent. Without wait it is sent in the background."""
+    build = account_exists_message
+    if user_state(user) == 'invited':
+        build, user.invited_at = invitation_message, utc_now()
+    elif user_state(user) == 'unconfirmed':
+        build, user.email_pending_at = confirmation_message, utc_now()
+    db.session.commit()
+    if not wait:
+        send_mail(lambda config: [build(config, user)])
+        return ''
+    config = mail_config()
+    return _deliver_mail(config, [build(config, user)])
+
+
+def accounts_with_email(email, exclude_id=None):
+    """An address belongs to one account. Accounts from before this rule may share one: those keep working,
+    but sign in by username only."""
+    email = (email or '').strip().lower()
+    if not email:
+        return []
+    query = User.query.filter(func.lower(User.email) == email)
+    if exclude_id is not None:
+        query = query.filter(User.id != exclude_id)
+    return query.order_by(User.id).all()
+
+
+def shared_email_count():
+    address = func.lower(User.email)
+    return db.session.query(address).filter(func.coalesce(User.email, '') != '').group_by(address).having(func.count() > 1).count()
+
+
+def user_for_login(login):
+    """By username, or by the email address when exactly one account has it."""
+    user = User.query.filter_by(username=login).first()
+    if user or '@' not in login:
+        return user
+    accounts = accounts_with_email(login)
+    return accounts[0] if len(accounts) == 1 else None
+
+
+def email_confirmation_allowed(email, user=None):
+    """Sign-up is open to anyone, so an address, and an account that keeps changing it, gets only a few of
+    these messages per hour."""
+    same = ChangeLog.details == f'Email confirmation link sent to {email.lower()}.'
+    if user:
+        same = or_(same, ChangeLog.entity_id == user.id)
+    return ChangeLog.query.filter(ChangeLog.action == 'confirmation requested', ChangeLog.entity_type == 'user', same,
+                                  ChangeLog.created_at > utc_now() - timedelta(hours=1)).count() < PASSWORD_RESETS_PER_HOUR
+
+
 def mail_deployment_health(deployment, recovered):
     """Tell the application's owner, and the on-call contact when it is an address, that a deployment went
     down or came back."""
@@ -2631,7 +2765,7 @@ def mail_deployment_health(deployment, recovered):
     fallback = default_language() or DEFAULT_LANGUAGE
     recipients = {}
     owner = db.session.get(User, app_obj.owner_user_id) if app_obj.owner_user_id else None
-    if owner and owner.is_active and mailer.is_address(owner.email):
+    if owner and user_state(owner) == 'active' and mailer.is_address(owner.email):
         recipients[owner.email.lower()] = (owner.email, owner.language or fallback)
     contact = (app_obj.oncall_contact or '').strip()
     if mailer.is_address(contact):
@@ -3939,6 +4073,8 @@ def serialize_backup_payload():
                     'is_active': bool(user.is_active),
                     'can_create_projects': bool(user.can_create_projects),
                     'last_login_at': backup_datetime(user.last_login_at),
+                    'invited_at': backup_datetime(user.invited_at),
+                    'email_pending_at': backup_datetime(user.email_pending_at),
                     'password_hash': user.password_hash,
                     'platform_role': user.platform_role,
                     'created_at': backup_datetime(user.created_at),
@@ -4310,6 +4446,8 @@ def import_backup_payload(payload):
                 is_active=bool(row.get('is_active', True)),
                 can_create_projects=bool(row.get('can_create_projects', False)),
                 last_login_at=parse_backup_datetime(row.get('last_login_at')),
+                invited_at=parse_backup_datetime(row.get('invited_at')),
+                email_pending_at=parse_backup_datetime(row.get('email_pending_at')),
                 password_hash=row.get('password_hash'),
                 platform_role=row.get('platform_role') if row.get('platform_role') in PLATFORM_ROLES else PLATFORM_USER,
                 created_at=parse_backup_datetime(row.get('created_at')) or utc_now(),
@@ -6034,7 +6172,7 @@ def application_incidents(app_obj, user=None, now=None, days=INCIDENT_DAYS):
 
 def application_ownership_candidates(app_obj):
     users = User.query.filter_by(is_active=True).order_by(db.func.lower(User.username)).all()
-    return [user for user in users if can_view_application(user, app_obj)]
+    return [user for user in users if user_state(user) == 'active' and can_view_application(user, app_obj)]
 
 
 def new_application_owner_candidates(project):
@@ -6042,7 +6180,7 @@ def new_application_owner_candidates(project):
     from types import SimpleNamespace
     stand_in = SimpleNamespace(id=None, projects=[project])
     users = User.query.filter_by(is_active=True).order_by(db.func.lower(User.username)).all()
-    return [user for user in users if can_view_application(user, stand_in)]
+    return [user for user in users if user_state(user) == 'active' and can_view_application(user, stand_in)]
 
 
 def application_ownership(app_obj, user=None):
@@ -6069,7 +6207,7 @@ def set_application_ownership(app_obj, owner_user_id, oncall_contact):
             owner = db.session.get(User, int(owner_user_id))
         except (TypeError, ValueError):
             owner = None
-        if owner is None or not owner.is_active or not can_view_application(owner, app_obj):
+        if owner is None or user_state(owner) != 'active' or not can_view_application(owner, app_obj):
             raise ValueError('Choose an active user who can see this application.')
     contact = (oncall_contact or '').strip()
     if len(contact) > 200:
@@ -6247,6 +6385,18 @@ def serialize_project_application_option(app_obj, current):
     }
 
 ### User and project membership routes
+USER_STATES = {'active': 'Active', 'invited': 'Invited', 'unconfirmed': 'Email not confirmed', 'disabled': 'Disabled'}
+
+
+def user_state(user):
+    """'active' only for people who finished signing up; the interface colors the dot next to a name by this."""
+    if not user.is_active:
+        return 'disabled'
+    if user.invited_at:
+        return 'invited'
+    return 'unconfirmed' if user.email_pending_at else 'active'
+
+
 def serialize_user(user, display_user=None):
     display_user = display_user or user
     return {
@@ -6261,7 +6411,8 @@ def serialize_user(user, display_user=None):
         'platform_role_label': PLATFORM_ROLE_LABELS.get(user.platform_role, user.platform_role),
         'is_active': bool(user.is_active),
         'can_create_projects': bool(user.can_create_projects),
-        'status': 'Active' if user.is_active else 'Disabled',
+        'state': user_state(user),
+        'status': USER_STATES[user_state(user)],
         'created_at': user.created_at.isoformat() if user.created_at else None,
         'created_at_display': format_datetime_for_user(user.created_at, display_user) if user.created_at else 'N/A',
         'last_login_at': user.last_login_at.isoformat() if user.last_login_at else None,
@@ -6283,6 +6434,10 @@ def serialize_user(user, display_user=None):
 
 def serialize_user_details(user, display_user=None):
     data = serialize_user(user, display_user)
+    waiting_since = user.invited_at or user.email_pending_at
+    data['waiting_since_display'] = format_datetime_for_user(waiting_since, display_user) if waiting_since else None
+    data['email_shared_with'] = [other.username for other in accounts_with_email(user.email, exclude_id=user.id)]
+    data['can_send_link'] = bool(waiting_since and user.is_active and password_reset_available() and mailer.is_address(user.email))
     explicit_application_access = {
         membership.application_id: membership
         for membership in user.application_memberships
@@ -6439,6 +6594,7 @@ def serialize_application_access_summary(app_obj, viewer=None):
             'username': membership.user.username,
             'full_name': membership.user.full_name or '',
             'is_active': bool(membership.user.is_active),
+            'state': user_state(membership.user),
             'project_role': membership.project_role,
             'project_role_label': project_role_label(membership.project_role),
             'access_level': membership.access_level,
@@ -6458,6 +6614,7 @@ def serialize_application_access_summary(app_obj, viewer=None):
                 'username': user.username,
                 'full_name': user.full_name or '',
                 'is_active': bool(user.is_active),
+                'state': user_state(user),
                 'platform_role': user.platform_role,
                 'platform_role_label': PLATFORM_ROLE_LABELS.get(user.platform_role, user.platform_role),
             }
@@ -6482,6 +6639,7 @@ def serialize_application_access_summary(app_obj, viewer=None):
             'username': user.username,
             'full_name': user.full_name or '',
             'is_active': bool(user.is_active),
+            'state': user_state(user),
             'platform_role': user.platform_role,
             'platform_role_label': PLATFORM_ROLE_LABELS.get(user.platform_role, user.platform_role),
             'project_role': project_membership.project_role if project_membership else None,
@@ -6522,6 +6680,7 @@ def serialize_project_access_summary(project, viewer=None):
             'username': membership.user.username,
             'full_name': membership.user.full_name or '',
             'is_active': bool(membership.user.is_active),
+            'state': user_state(membership.user),
             'project_role': membership.project_role,
             'project_role_label': project_role_label(membership.project_role),
             'access_level': membership.access_level,
@@ -6541,6 +6700,7 @@ def serialize_project_access_summary(project, viewer=None):
                 'username': user.username,
                 'full_name': user.full_name or '',
                 'is_active': bool(user.is_active),
+                'state': user_state(user),
                 'platform_role': user.platform_role,
                 'platform_role_label': PLATFORM_ROLE_LABELS.get(user.platform_role, user.platform_role),
             }

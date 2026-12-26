@@ -15,6 +15,9 @@
             items: [
                 'A mail server in initial setup or System settings → Email, with a test message.',
                 'Password reset from the sign-in page, with a link that works once and for one hour.',
+                'Invitations: new users choose their own password with a link that works for 7 days.',
+                'One account per email address; sign in with the address or the username.',
+                'Sign-up with email on: people confirm their address with a link and then choose a password.',
                 'Outage messages to the application owner and the on-call contact.'
             ]
         },

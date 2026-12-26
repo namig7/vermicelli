@@ -7,6 +7,9 @@ The version shown in the app comes from `APP_VERSION` in `core.py`; keep the two
 
 - **Email.** Connect an SMTP server in the new step of initial setup, which can be skipped, or in *System settings → Email*. A test message checks the settings before they are saved.
 - **Password reset** from the sign-in page: a link that works once and for one hour. It needs email and the Vermicelli URL.
+- **Invitations.** A new user chooses their own password with a link from email that works once and for 7 days. Until then the account is not active and has an orange ring in the lists; the invitation can be sent again from the user details.
+- **Email confirmation.** With email on, people who sign up enter no password: they confirm their address with a link and then choose one. They can correct the address or ask for a new link.
+- **One account per email address**, and you can sign in with the address or the username. Signing up with an address that was invited sends the invitation again; with one that has an account, a message to its owner. Existing accounts that share an address keep working, by username only, and are pointed out to admins.
 - **Outage messages** to the owner of an application, and to its on-call contact if that is an email address, when a deployment goes down or comes back. On when email is on; one switch turns them off.
 - The mail password is stored encrypted with `SECRET_KEY`, is never shown again and is not part of backups.
 

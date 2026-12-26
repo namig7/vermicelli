@@ -39,8 +39,10 @@
             </div>
             <div class="mb-4">
                 <label class="block text-gray-700 text-sm font-bold mb-2" for="email">Email</label>
-                <input class="form-control" id="email" type="email" name="email" value="{{ form.email or '' }}" autocomplete="email">
+                <input class="form-control" id="email" type="email" name="email" value="{{ form.email or '' }}" autocomplete="email"{% if confirm_email %} required{% endif %}>
+                {% if confirm_email %}<p class="mt-1 text-xs text-gray-500">We will send a link to confirm the address and choose a password.</p>{% endif %}
             </div>
+            {% if not confirm_email %}
             <div class="mb-4">
                 <label class="block text-gray-700 text-sm font-bold mb-2" for="password">Password</label>
                 <input class="form-control" id="password" type="password" name="password" minlength="8" autocomplete="new-password" required>
@@ -49,6 +51,7 @@
                 <label class="block text-gray-700 text-sm font-bold mb-2" for="password_confirmation">Confirm password</label>
                 <input class="form-control" id="password_confirmation" type="password" name="password_confirmation" minlength="8" autocomplete="new-password" required>
             </div>
+            {% endif %}
             <fieldset class="mb-6 vm-avatar-field">
                 <legend class="block text-gray-700 text-sm font-bold mb-2">Avatar colour</legend>
                 <div class="vm-avatar-picker" role="radiogroup">

@@ -156,23 +156,38 @@
                             </div>
                         </div>
                     </div>
-                    <div>
-                        <label for="password" class="block text-sm font-medium text-gray-700">Password</label>
-                        <div class="relative mt-1">
-                            <input id="password" type="password" class="user-form-input user-password-input block w-full border border-gray-300 rounded-md shadow-sm focus:border-yellow-500 focus:outline-none focus:ring-1 focus:ring-yellow-500">
-                            <button type="button" class="toggle-password-visibility password-visibility-button absolute inset-y-0 right-0 rounded-r-md" data-target="password" aria-label="Show password" aria-pressed="false"></button>
+                    {% if invitations_available %}
+                    <div class="vm-setting-switch users-invite rounded-lg border border-gray-200 bg-gray-50 px-4 py-4">
+                        <div>
+                            <label for="sendInvitation" class="text-sm font-medium text-gray-700">Send an invitation by email</label>
+                            <p class="mt-1 text-xs text-gray-500">The user chooses the password with a link that works for 7 days. Turn it off to set the password yourself.</p>
                         </div>
+                        <label class="vm-switch">
+                            <input id="sendInvitation" type="checkbox" checked>
+                            <span class="vm-switch-track" aria-hidden="true"></span>
+                            <span class="sr-only">Send an invitation by email</span>
+                        </label>
                     </div>
-                    <div>
-                        <label for="passwordConfirmation" class="block text-sm font-medium text-gray-700">Confirm password</label>
-                        <div class="relative mt-1">
-                            <input id="passwordConfirmation" type="password" class="user-form-input user-password-input block w-full border border-gray-300 rounded-md shadow-sm focus:border-yellow-500 focus:outline-none focus:ring-1 focus:ring-yellow-500">
-                            <button type="button" class="toggle-password-visibility password-visibility-button absolute inset-y-0 right-0 rounded-r-md" data-target="passwordConfirmation" aria-label="Show password confirmation" aria-pressed="false"></button>
+                    {% endif %}
+                    <div id="userPasswordFields" class="space-y-4">
+                        <div>
+                            <label for="password" class="block text-sm font-medium text-gray-700">Password</label>
+                            <div class="relative mt-1">
+                                <input id="password" type="password" class="user-form-input user-password-input block w-full border border-gray-300 rounded-md shadow-sm focus:border-yellow-500 focus:outline-none focus:ring-1 focus:ring-yellow-500">
+                                <button type="button" class="toggle-password-visibility password-visibility-button absolute inset-y-0 right-0 rounded-r-md" data-target="password" aria-label="Show password" aria-pressed="false"></button>
+                            </div>
+                        </div>
+                        <div>
+                            <label for="passwordConfirmation" class="block text-sm font-medium text-gray-700">Confirm password</label>
+                            <div class="relative mt-1">
+                                <input id="passwordConfirmation" type="password" class="user-form-input user-password-input block w-full border border-gray-300 rounded-md shadow-sm focus:border-yellow-500 focus:outline-none focus:ring-1 focus:ring-yellow-500">
+                                <button type="button" class="toggle-password-visibility password-visibility-button absolute inset-y-0 right-0 rounded-r-md" data-target="passwordConfirmation" aria-label="Show password confirmation" aria-pressed="false"></button>
+                            </div>
                         </div>
                     </div>
                     <div class="flex flex-wrap justify-end gap-3 pt-2">
                         <button type="button" id="resetUserForm" class="btn btn-secondary">Reset</button>
-                        <button type="submit" class="btn btn-primary">Create user</button>
+                        <button type="submit" id="createUserButton" class="btn btn-primary">Create user</button>
                     </div>
                 </form>
             </div>

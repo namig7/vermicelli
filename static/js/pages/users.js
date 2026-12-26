@@ -368,7 +368,7 @@ var usersPageData = JSON.parse(document.getElementById('usersData').textContent)
         const adminChips = admins.map(function(user) {
             return `
                 <span class="vm-access-chip is-admin">
-                    <span class="user-status-dot ${user.is_active === false ? 'is-disabled' : 'is-active'}" title="${user.is_active === false ? 'Disabled' : 'Enabled'}" aria-label="${user.is_active === false ? 'Disabled' : 'Enabled'}"></span>
+                    ${VM.userDot(user)}
                     <button type="button" class="open-access-user-details" data-user-id="${user.id}">${escapeHtml(accessChipUsername(user))}</button>
                     <span class="vm-access-chip-mark is-admin" title="Platform Admin" aria-label="Platform Admin">${adminAccessIcon}</span>
                 </span>
@@ -827,7 +827,18 @@ var usersPageData = JSON.parse(document.getElementById('usersData').textContent)
                     .html(passwordVisibleIcon);
             });
         syncProjectCreationToggle();
+        syncInvitation();
     }
+
+    // The switch is on the page only while email works. With it on, the user chooses the password.
+    function invitationChosen() { return $('#sendInvitation').is(':checked'); }
+    function syncInvitation() {
+        const invite = invitationChosen();
+        $('#userPasswordFields').toggleClass('hidden', invite);
+        $('#email').prop('required', invite);
+        $('#createUserButton').text(invite ? 'Send invitation' : 'Create user');
+    }
+    $('#sendInvitation').on('change', syncInvitation);
 
     function resetMembershipForm() {
         $('#accessMode').val('project');
@@ -940,7 +951,7 @@ var usersPageData = JSON.parse(document.getElementById('usersData').textContent)
                     <td class="col-id text-lg text-gray-600 py-4 px-6 border-b border-gray-200 text-center">
                         <input type="checkbox" class="vm-bulk-check user-select" data-id="${user.id}" aria-label="Select ${escapeHtml(user.username)}"${selectedUsers.has(Number(user.id)) ? ' checked' : ''}>
                     </td>
-                    <td class="text-base text-gray-700 py-4 px-6 border-b border-gray-200"><span class="user-status-dot ${user.is_active ? 'is-active' : 'is-disabled'}" title="${user.is_active ? 'Enabled' : 'Disabled'}"></span> ${escapeHtml(user.username)}${user.is_active ? '' : ' <span class="vm-tone vm-tone-none users-disabled-tag">Disabled</span>'}</td>
+                    <td class="text-base text-gray-700 py-4 px-6 border-b border-gray-200"><span class="users-name"><span class="users-name-text" title="${escapeHtml(user.username)}">${VM.userDot(user)}${escapeHtml(user.username)}</span>${user.state === 'active' ? '' : `<span class="vm-tone ${user.state === 'disabled' ? 'vm-tone-none' : 'vm-tone-pending'} users-disabled-tag">${escapeHtml(user.status)}</span>`}</span></td>
                     <td class="text-base text-gray-600 py-4 px-6 border-b border-gray-200">${escapeHtml(user.full_name || '')}${user.job_title || user.department ? `<span class="users-work">${escapeHtml([user.job_title, user.department].filter(Boolean).join(' · '))}</span>` : ''}</td>
                     <td class="whitespace-nowrap text-base text-gray-600 py-4 px-6 border-b border-gray-200"><span class="vm-tone ${user.platform_role === 'admin' ? 'vm-tone-admin' : 'vm-tone-read'}">${escapeHtml(user.platform_role_label || user.platform_role || '')}</span></td>
                     <td class="date-time-text hide-sm whitespace-nowrap text-sm text-gray-600 py-4 px-5 border-b border-gray-200" title="${escapeHtml(user.created_at_display || '')}">${escapeHtml(user.created_at_display || '')}</td>
@@ -1000,7 +1011,7 @@ var usersPageData = JSON.parse(document.getElementById('usersData').textContent)
                 : '';
             const chipUser = entry.user_id ? projectUserById(entry.user_id) : null;
             const statusDot = chipUser
-                ? `<span class="user-status-dot ${chipUser.is_active ? 'is-active' : 'is-disabled'}" title="${chipUser.is_active ? 'Enabled' : 'Disabled'}" aria-label="${chipUser.is_active ? 'Enabled' : 'Disabled'}"></span>`
+                ? VM.userDot(chipUser)
                 : '';
             return `
                 <span class="vm-access-chip${chipUser && !chipUser.is_active ? ' is-disabled' : ''}">
@@ -1274,7 +1285,6 @@ var usersPageData = JSON.parse(document.getElementById('usersData').textContent)
             return !term || haystack.includes(term);
         });
         $('#accessUserList').html(filteredUsers.map(user => {
-            const statusDotClass = 'bg-yellow-400 shadow-[0_0_0_3px_rgba(245,158,11,0.16),0_0_16px_rgba(251,191,36,0.9)]';
             const managerBadge = userIsProjectManager(user.id)
                 ? `<span class="manager-access-marker inline-flex flex-shrink-0 items-center" title="Manager" aria-label="Manager">${managerAccessIcon}</span>`
                 : '';
@@ -1284,7 +1294,7 @@ var usersPageData = JSON.parse(document.getElementById('usersData').textContent)
                 data-id="${user.id}" data-name="${escapeHtml(userDisplayName(user))}"
             >
                 <div class="flex min-w-0 items-center gap-2">
-                    <span class="inline-flex h-3.5 w-3.5 flex-shrink-0 rounded-full ${statusDotClass}" title="Enabled"></span>
+                    ${VM.userDot(user)}
                     <span class="min-w-0 truncate">${escapeHtml(userDisplayName(user))}</span>
                     ${managerBadge}
                 </div>
@@ -1411,15 +1421,27 @@ var usersPageData = JSON.parse(document.getElementById('usersData').textContent)
             password: $('#password').val(),
             password_confirmation: $('#passwordConfirmation').val()
         };
+        if (!userId && invitationChosen()) {
+            payload.invite = true;
+            delete payload.password;
+            delete payload.password_confirmation;
+        }
+        const submitButton = $('#createUserButton').prop('disabled', true);
         const request = userId
             ? $.ajax({ url: `/api/users/${userId}`, method: 'PUT', contentType: 'application/json', data: JSON.stringify(payload) })
             : $.ajax({ url: '/api/users', method: 'POST', contentType: 'application/json', data: JSON.stringify(payload) });
-        request.done(function() {
+        request.done(function(user) {
             closeNewUserModal();
             resetUserForm();
             loadAll();
-            showSuccess('Saved', 'User data was saved successfully.');
-        }).fail(showError);
+            if (user.invitation_error) {
+                showInfo('The invitation was not sent', `The account is created. ${user.invitation_error} You can send the invitation again from the user details.`);
+            } else if (payload.invite) {
+                showSuccess('Invitation sent', `The invitation was sent to ${user.email}.`);
+            } else {
+                showSuccess('Saved', 'User data was saved successfully.');
+            }
+        }).fail(showError).always(function() { submitButton.prop('disabled', false); });
     });
 
     $('#usersTableBody').on('click', '.details-user', function(event) {

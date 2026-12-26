@@ -28,6 +28,9 @@
             </div>
             {% endif %}
             {% endwith %}
+            {% if session_ended %}
+            <div class="vm-banner vm-banner-info mb-4" role="status"><span>Your session has ended. Sign in again.</span></div>
+            {% endif %}
             {% with login_notes = get_flashed_messages(category_filter=['success']) %}
             {% if login_notes %}
             <div class="vm-banner vm-banner-success mb-4" role="status">
@@ -37,9 +40,9 @@
             {% endwith %}
             <div class="mb-4">
                 <label class="block text-gray-700 text-sm font-bold mb-2" for="username">
-                    Username
+                    Username or email
                 </label>
-                <input class="form-control" id="username" type="text" placeholder="Username" name="username" required>
+                <input class="form-control" id="username" type="text" placeholder="Username or email" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
             </div>
             <div class="mb-6">
                 <label class="block text-gray-700 text-sm font-bold mb-2" for="password">

@@ -232,8 +232,7 @@
             function userChipHtml(user, tone) {
                 const isAdmin = tone === 'admin';
                 const isManager = tone === 'manager';
-                const active = user.is_active !== false;
-                const dot = `<span class="user-status-dot ${active ? 'is-active' : 'is-disabled'}" title="${active ? 'Enabled' : 'Disabled'}" aria-label="${active ? 'Enabled' : 'Disabled'}"></span>`;
+                const dot = VM.userDot(user);
                 const icon = isAdmin
                     ? `<span class="vm-access-chip-mark is-admin" title="Platform Admin" aria-label="Platform Admin">${adminAccessIcon}</span>`
                     : isManager

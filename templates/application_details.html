@@ -13,8 +13,9 @@
 {%- endmacro %}
 
 {% macro access_status_dot(member) -%}
-    {% set active = member.is_active is not defined or member.is_active %}
-    <span class="user-status-dot {{ 'is-active' if active else 'is-disabled' }}" title="{{ 'Enabled' if active else 'Disabled' }}" aria-label="{{ 'Enabled' if active else 'Disabled' }}"></span>
+    {% set state = member.state or 'active' %}
+    {% set label = {'active': 'Active', 'invited': 'Invited', 'unconfirmed': 'Email not confirmed', 'disabled': 'Disabled'}[state] %}
+    <span class="user-status-dot is-{{ state }}" title="{{ label }}" aria-label="{{ label }}"></span>
 {%- endmacro %}
 
 {% macro admin_access_chip(member) -%}

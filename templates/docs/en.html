@@ -14,7 +14,7 @@
         <div class="vm-guide-card"><b>Environment</b>The kind of deployment: Development, Testing, Staging or Production (plus Other).</div>
     </div>
     <h3>Signing in</h3>
-    <p>Open Vermicelli and sign in with your username and password. If an administrator allowed it, <strong>Create an account</strong> under the form lets you sign up yourself; a new account sees nothing until someone shares a project or an application with it. <strong>Forgot your password?</strong> appears when an administrator has set up <a href="#doc-email">email</a>. The links under the form switch the language.</p>
+    <p>Open Vermicelli and sign in with your username or email address and your password. If an administrator allowed it, <strong>Create an account</strong> under the form lets you sign up yourself; a new account sees nothing until someone shares a project or an application with it. If email is set up, you choose the password after following a link sent to your address. It works for 24 hours; if you miss it, <strong>Forgot your password?</strong> sends another one. <strong>Forgot your password?</strong> appears when an administrator has set up <a href="#doc-email">email</a>. The links under the form switch the language.</p>
     {{ shot('login', 'The sign-in page.') }}
 </section>
 
@@ -27,7 +27,7 @@
         <li><strong>Start fresh or restore.</strong> Choose <strong>Start initial setup</strong> for an empty installation, or <strong>Restore from backup</strong> to move an existing Vermicelli here.</li>
         <li><strong>Choose a database.</strong> SQLite keeps everything in one file and needs nothing else; PostgreSQL suits shared or larger installations. For PostgreSQL enter the host, port, database, user and password and press <strong>Test connection</strong>.</li>
         <li><strong>Git providers</strong> — the CI systems your teams use, so release snippets show only those.</li>
-        <li><strong>Email</strong> — the mail server Vermicelli sends messages through. <strong>Send test</strong> checks it. Press <strong>Skip for now</strong> if you have none: password reset from the sign-in page and outage messages stay off until you add one in System settings.</li>
+        <li><strong>Email</strong> — the mail server Vermicelli sends messages through. <strong>Send test</strong> checks it. Press <strong>Skip for now</strong> if you have none: password reset from the sign-in page, invitations and outage messages stay off until you add one in System settings.</li>
         <li><strong>Create the administrator</strong> — username, full name, e-mail and password — and press <strong>Finish</strong>. This account becomes the first platform admin.</li>
     </ol>
     {{ shot('setup-welcome', 'The first step of the setup wizard.') }}
@@ -214,6 +214,9 @@ python3 mockaroni.py serve{% endcall %}
     <h2>Users</h2>
     <p>Platform admins create accounts, choose roles and turn accounts off without deleting them. Tick several rows to change role or status at once.</p>
     {{ shot('users', 'The users list.') }}
+    <p>With <a href="#doc-email">email</a> set up, <strong>Send an invitation by email</strong> is on in the new user form: fill in the address and leave the password to the user. The link in the message works once and for 7 days; there they check their name and job title and choose a password. Until then the account is not active: it has an orange ring instead of a green dot and the list shows <strong>Invited</strong>, and <strong>Send again</strong> in the user's details sends a new link, for example after you corrected the address. People who signed up themselves show <strong>Email not confirmed</strong> until they follow the link and choose a password; if the message does not arrive, set a password for them.</p>
+    <p>An email address belongs to one account. If an invited person signs up instead of using the link, they get the invitation again. Older accounts that share an address can sign in only by username, and their details name the others.</p>
+    {{ shot('user-invite', 'Inviting a user.') }}
     <p>Click a user to open their details: profile, role, status, the projects and applications they can reach, password reset and deletion. The same window opens from any username on the platform.</p>
     {{ shot('user-details', 'User details.') }}
     {% call note() %}Admins cannot disable or demote their own account, so there is always someone who can sign in and manage the platform.{% endcall %}
@@ -237,6 +240,8 @@ python3 mockaroni.py serve{% endcall %}
     <p>Enter the host, encryption and port of your SMTP server, the username and password if it asks for them, and the address messages come from. <strong>Send test</strong> uses what is in the form, so you can check it before you press <strong>Save</strong>. With email on:</p>
     <ul>
         <li><strong>Password reset.</strong> The sign-in page shows <strong>Forgot your password?</strong>. The link goes to the address of the account, works once and for one hour, and signs the account out everywhere. It needs the Vermicelli URL from the <strong>General</strong> tab.</li>
+        <li><strong>Invitations.</strong> When you create a user, <strong>Send an invitation by email</strong> lets them choose their own password, see <a href="#doc-users">Users</a>. It needs the Vermicelli URL too.</li>
+        <li><strong>Email confirmation.</strong> People who sign up confirm their address with a link and then choose a password. It needs the Vermicelli URL too.</li>
         <li><strong>Outage messages.</strong> When a deployment goes down or comes back, the owner of the application gets a message, and so does the on-call contact if it is an email address. One switch turns these messages off.</li>
     </ul>
     <p>Many mail services want an app password instead of your usual one. The password is stored encrypted with <code>SECRET_KEY</code> and never shown again; if the key changes, enter it again. Backups do not restore the mail settings.</p>

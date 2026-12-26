@@ -260,3 +260,14 @@ def test_documentation_shows_a_neutral_address_until_one_is_set(client):
     for path in ('/content/guide', '/content/about'):
         page = client.get(path).data.decode()
         assert 'http://localhost/' not in page and 'https://vermicelli.example.com' in page, path
+
+
+def test_a_lost_session_does_not_put_the_sign_in_page_inside_the_shell(client):
+    create_user('admin', PLATFORM_ADMIN)
+    piece = client.get('/content/users', headers={'X-Requested-With': 'XMLHttpRequest'})
+    assert piece.status_code == 401 and piece.headers['X-Signed-Out'] == '1'
+    assert client.get('/api/users').headers['X-Signed-Out'] == '1'
+    # Opened as a page, it still leads to the sign-in page.
+    assert client.get('/content/users').headers['Location'].endswith('/login')
+    assert 'Your session has ended' in client.get('/login?ended=1').data.decode()
+    assert 'Your session has ended' not in client.get('/login').data.decode()

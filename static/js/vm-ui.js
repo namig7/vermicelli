@@ -63,6 +63,10 @@
         ]);
         const close = el('button', { type: 'button', class: 'vm-icon-btn vm-icon-btn-sm vm-toast-close', 'aria-label': 'Dismiss notification' }, [icon('close', 'vm-icon')]);
         const node = el('div', { class: 'vm-toast' }, [iconWrap, body, close]);
+        // Several requests that fail for one reason show one message.
+        const key = [type, opts.title || '', opts.text || ''].join('|');
+        node.dataset.toastKey = key;
+        document.querySelectorAll('.vm-toast').forEach(function(shown) { if (shown.dataset.toastKey === key) shown.remove(); });
 
         let timer = null;
         function dismiss() {
@@ -780,6 +784,14 @@
 
     // One escaper for the whole platform: null/undefined become '', numbers (0 included) are kept.
     var HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+    // The dot next to a person: green only once they can sign in, an orange ring while they still have to
+    // accept the invitation or confirm the address, grey when disabled.
+    const USER_STATES = { active: 'Active', invited: 'Invited', unconfirmed: 'Email not confirmed', disabled: 'Disabled' };
+    function userDot(user) {
+        const state = USER_STATES[user.state] ? user.state : (user.is_active === false ? 'disabled' : 'active');
+        return `<span class="user-status-dot is-${state}" title="${USER_STATES[state]}" aria-label="${USER_STATES[state]}"></span>`;
+    }
+
     function escapeHtml(value) {
         return (value == null ? '' : String(value)).replace(/[&<>"']/g, function (ch) { return HTML_ESCAPES[ch]; });
     }
@@ -1171,7 +1183,7 @@
         return jsonRequest('DELETE', '/api/attention/acknowledgements/' + id);
     }
 
-    window.VM = Object.assign(window.VM || {}, { emptyHtml: emptyHtml, ENV_TYPES: ENV_TYPES, ENV_SHORT: ENV_SHORT, ENV_LONG: ENV_LONG, envClass: envClass, envTag: envTag, envTagHtml: envTagHtml, envWhere: envWhere, commitMark: commitMark, resolveAttention: resolveAttention, undoAcknowledgement: undoAcknowledgement, jsonRequest: jsonRequest, escapeHtml: escapeHtml, toast: toast, dialog: dialog, appLabel: appLabel, versionChange: versionChange, versionSegment: versionSegment, uptimeRings: uptimeRings, showChanges: showChanges, shipsAttrs: shipsAttrs, searchSelect: searchSelect, rangeSlider: rangeSlider, nest: nestSvg, nestState: nestState, nestCounts: nestCounts });
+    window.VM = Object.assign(window.VM || {}, { userDot: userDot, emptyHtml: emptyHtml, ENV_TYPES: ENV_TYPES, ENV_SHORT: ENV_SHORT, ENV_LONG: ENV_LONG, envClass: envClass, envTag: envTag, envTagHtml: envTagHtml, envWhere: envWhere, commitMark: commitMark, resolveAttention: resolveAttention, undoAcknowledgement: undoAcknowledgement, jsonRequest: jsonRequest, escapeHtml: escapeHtml, toast: toast, dialog: dialog, appLabel: appLabel, versionChange: versionChange, versionSegment: versionSegment, uptimeRings: uptimeRings, showChanges: showChanges, shipsAttrs: shipsAttrs, searchSelect: searchSelect, rangeSlider: rangeSlider, nest: nestSvg, nestState: nestState, nestCounts: nestCounts });
     window.Swal = Swal;
 }(window, document));
 
