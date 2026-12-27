@@ -3,6 +3,10 @@
 All notable changes to Vermicelli. Versions follow [Semantic Versioning](https://semver.org/).
 The version shown in the app comes from `APP_VERSION` in `core.py`; keep the two in step.
 
+## 3.2.1
+
+- The users list refreshes when you come back to its tab or window.
+
 ## 3.2.0
 
 - **Email.** Connect an SMTP server in the new step of initial setup, which can be skipped, or in *System settings → Email*. A test message checks the settings before they are saved.

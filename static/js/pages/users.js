@@ -1766,5 +1766,36 @@ var usersPageData = JSON.parse(document.getElementById('usersData').textContent)
     // The shared user details dialog refreshes this page's lists after a change, while it is open.
     VM.userDetails.onChange = function() { if (document.getElementById('usersTableBody')) loadAll(); };
 
+    // Coming back to the tab shows accounts that were added or changed meanwhile. An open window is left
+    // alone, and the page, the sorting and the selection stay as they are.
+    const REFRESH_PAUSE_MS = 5000;
+    const usersTable = document.getElementById('usersTableBody');
+    let refreshedAt = Date.now();
+
+    function windowIsOpen() {
+        return Boolean(document.querySelector('dialog[open]')) || $('.fixed.inset-0:visible').length > 0;
+    }
+
+    function refreshUsersOnReturn() {
+        if (!usersTable.isConnected) {  // another page is open now
+            document.removeEventListener('visibilitychange', refreshUsersOnReturn);
+            window.removeEventListener('focus', refreshUsersOnReturn);
+            return;
+        }
+        if (document.hidden || windowIsOpen() || Date.now() - refreshedAt < REFRESH_PAUSE_MS) return;
+        refreshedAt = Date.now();
+        const before = users;
+        $.getJSON('/api/users').done(function(data) {
+            // Skip an answer that is older than a change made here, or that changes nothing.
+            if (!usersTable.isConnected || users !== before || windowIsOpen() || JSON.stringify(data) === JSON.stringify(users)) return;
+            users = data;
+            const ids = new Set(users.map(user => Number(user.id)));
+            selectedUsers.forEach(function(id) { if (!ids.has(id)) selectedUsers.delete(id); });
+            renderUsers();
+        });
+    }
+    document.addEventListener('visibilitychange', refreshUsersOnReturn);
+    window.addEventListener('focus', refreshUsersOnReturn);  // two windows side by side
+
     loadAll();
 })();

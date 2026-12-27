@@ -105,7 +105,7 @@ def static_file_version(endpoint, values):
 
 
 # The release shown in the footer, on About and in "What's new" (keep CHANGELOG.md in step).
-APP_VERSION = '3.2.0'
+APP_VERSION = '3.2.1'
 # The public website: landing page, install guide and documentation (scripts/build_site.py).
 WEBSITE_URL = 'https://namig7.github.io/vermicelli/'
 DOCKER_HUB_URL = 'https://hub.docker.com/r/namigg/vermicelli'
