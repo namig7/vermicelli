@@ -1,6 +1,7 @@
 (function() {
     let logsCurrentPage = 1;
     let logsTotalPages = 1;
+    const assistantCalls = VM.assistantCalls(document.getElementById('systemAssistantCalls'), { url: '/api/system/assistant-calls', id: 'assistant-calls', owners: true });
     const logsPager = VM.pager('#logsPaginationControls', {
         id: 'system-logs',
         onChange: function(page) { goToLogsPage(page); }
@@ -25,6 +26,9 @@
         $(`.system-tab-button[data-system-tab="${tabId}"]`).addClass('active').attr('aria-selected', 'true');
         if (tabId === 'logsTab') {
             loadSystemLogs();
+        }
+        if (tabId === 'assistantsTab') {
+            assistantCalls.load();
         }
         if (tabId === 'statusesTab') {
             loadStatuses();
@@ -785,5 +789,6 @@
 
     $('#exportBackupButton').on('click', downloadSystemBackup);
     $('#importBackupButton').on('click', importSystemBackup);
-    if (window.location.hash === '#backups') setSystemTab('backupTab');
+    const linkedTab = { '#backups': 'backupTab', '#assistants': 'assistantsTab' }[window.location.hash];
+    if (linkedTab) setSystemTab(linkedTab);
 })();

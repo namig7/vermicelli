@@ -1,6 +1,5 @@
 .resource-page {
     --projects-coral-border: var(--admin);
-    --projects-coral-chip: var(--admin-line);
     --projects-coral-text: var(--admin-ink);
 }
 

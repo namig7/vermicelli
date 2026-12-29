@@ -250,7 +250,6 @@ html { scrollbar-color: var(--line-strong) transparent; }
   --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.7);
 }
 :root {
-  --space-0-5: 2px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -272,8 +271,6 @@ html { scrollbar-color: var(--line-strong) transparent; }
   --content-max: 1240px;
   --z-header: 40;
   --z-dropdown: 60;
-  --z-modal: 1000;
-  --z-palette: 1050;
   --z-toast: 1100;
   --font-sans: "Outfit", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-avatar: "Aldentica", var(--font-sans);

@@ -551,7 +551,7 @@ def test_account_settings_content_combines_general_and_shows_datetime_format(cli
     assert 'id="settingsDatetimeFormat"' in body
     assert 'Date and time format' in body
     # Top tabs: Profile (with access), Preferences, Security (password + sessions), My activity.
-    for tab in ('profileTab', 'preferencesTab', 'securityTab', 'activityTab'):
+    for tab in ('profileTab', 'preferencesTab', 'securityTab', 'assistantsTab', 'activityTab'):
         assert f'data-settings-tab="{tab}"' in body
     for gone in ('accessTab', 'sessionsTab', 'overviewTab'):
         assert f'data-settings-tab="{gone}"' not in body

@@ -4,6 +4,7 @@ from datetime import datetime
 
 from flask import Blueprint, jsonify, render_template, request, session
 from sqlalchemy import func
+from sqlalchemy.orm import contains_eager, joinedload
 
 import mailer
 from core import (
@@ -276,7 +277,7 @@ def my_activity():
     items = []
     if kind in ('all', 'releases'):
         versions = (
-            Version.query.filter(func.lower(Version.actor_username) == user.username.lower())
+            Version.query.options(joinedload(Version.application)).filter(func.lower(Version.actor_username) == user.username.lower())
             .order_by(Version.change_date.desc(), Version.id.desc()).limit(limit).all()
         )
         for version in versions:
@@ -665,7 +666,7 @@ def list_project_memberships():
     else:
         return json_error('You do not have permission to view memberships.', 403)
 
-    memberships = query.order_by(Project.name, User.username).all()
+    memberships = query.options(contains_eager(ProjectMembership.user), contains_eager(ProjectMembership.project)).order_by(Project.name, User.username).all()
     return jsonify([serialize_membership(membership) for membership in memberships])
 
 

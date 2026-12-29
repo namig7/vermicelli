@@ -434,3 +434,49 @@ def test_migration_matches_the_models(client):
                 assert {i['name'] for i in found.get_indexes(name)} == {i.name for i in table.indexes}
             migration.downgrade()
             assert not set(names) & set(inspect(connection).get_table_names())
+
+
+def test_a_restore_ends_every_session(client):
+    """Accounts come from the backup: an old browser must not end up in the account that got its id."""
+    admin = create_user('root', PLATFORM_ADMIN)
+    login_as(client, admin)
+    assert client.get('/api/me/access-keys').status_code == 200
+    assert core.UserSession.query.count() == 1
+    core.clear_application_data()
+    db.session.commit()
+    assert core.UserSession.query.count() == 0
+
+
+def test_versioned_static_files_are_kept_by_the_browser(client):
+    with app.test_request_context():
+        address = core.url_for('static', filename='css/shell.css')
+    assert 'immutable' in client.get(address).headers['Cache-Control']
+    for other in ('/static/css/shell.css', '/static/css/shell.css?v=1'):
+        assert 'immutable' not in client.get(other).headers.get('Cache-Control', '')
+    assert 'immutable' not in client.get('/static/css/missing.css?v=1').headers.get('Cache-Control', '')
+
+
+def test_histories_read_together_equal_those_read_alone(client):
+    now = utc_now()
+    ids = []
+    for name in ('one', 'two', 'bare'):
+        app_obj = Application(name=name)
+        db.session.add(app_obj)
+        db.session.flush()
+        ids.append(app_obj.id)
+        db.session.add(Version(application_id=app_obj.id, number='1.0.0', version_type='semver', change_date=now))
+        if name == 'bare':
+            continue
+        place = ApplicationDeployment(application_id=app_obj.id, name=name, deployment_type='production', base_url='https://example.com')
+        db.session.add(place)
+        db.session.flush()
+        db.session.add(core.DeploymentCheck(deployment_id=place.id, checked_at=now, version='1.0.0' if name == 'one' else '0.9.0', health_status='healthy'))
+    db.session.commit()
+    together = core.release_histories(ids)
+    found = []
+    for app_id in ids:
+        versions = Version.query.filter_by(application_id=app_id).all()
+        alone = core.release_verifications(app_id, versions, now=now)
+        assert core.release_verifications(app_id, versions, now=now, history=together[app_id]) == alone
+        found.append(alone[versions[0].id]['status'])
+    assert found == ['verified', 'pending', 'unmonitored']

@@ -1546,19 +1546,6 @@ html[data-theme="dark"] #deleteApplicationButton:hover {
     }
 }
 
-.app-details-page .deployment-response {
-    max-height: 9rem;
-    overflow: auto;
-    border-radius: 0.5rem;
-    border: 1px solid var(--line);
-    background: var(--ink);
-    color: #f9fafb;
-    padding: 0.65rem;
-    font-size: 0.75rem;
-    line-height: 1.35;
-    white-space: pre-wrap;
-}
-
 .app-details-page .repository-loading {
     position: absolute;
     inset: 0;
@@ -1748,12 +1735,6 @@ html[data-theme="dark"] .app-details-page .repository-card-icon {
 
 html[data-theme="dark"] .app-details-page .repository-card-actions {
     border-color: var(--line-strong);
-}
-
-html[data-theme="dark"] .app-details-page .deployment-response {
-    border-color: var(--line-strong);
-    background: #020617;
-    color: var(--ink);
 }
 
 html[data-theme="dark"] #versionIncrementModal {
@@ -2618,7 +2599,6 @@ html[data-theme="dark"] .app-details-swal-content {
 .vm-dep-ms.is-warn { color: var(--ing-crust); }
 .vm-dep-ms.is-slow { color: var(--ing-tomato); }
 .vm-dep-error { display: block; max-width: 280px; margin-top: 2px; overflow: hidden; color: var(--ing-tomato); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.vm-dep-problem { border-color: color-mix(in srgb, var(--ing-tomato) 40%, var(--line)); }
 
 .vm-dep-unreleased { display: inline-flex; align-items: center; height: 20px; margin-left: 4px; padding: 0 7px; border-radius: var(--radius-full); background: var(--warning-soft); color: var(--warning); font: 600 11px/1 var(--font-sans); vertical-align: middle; cursor: help; }
 

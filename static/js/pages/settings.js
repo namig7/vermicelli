@@ -751,7 +751,8 @@ var settingsTimezoneOptions = JSON.parse(document.getElementById('settingsData')
     function openSettingsTab(tabId, updateHash) {
         if (!document.getElementById(tabId)) tabId = 'profileTab';
         switchSettingsTab(tabId);
-        if (tabId === 'securityTab') { loadSessions(); loadKeys(); }
+        if (tabId === 'securityTab') loadSessions();
+        if (tabId === 'assistantsTab') loadKeys();
         if (tabId === 'activityTab') loadActivity();
         if (updateHash && window.history && window.history.replaceState) {
             const hash = tabId === 'profileTab' ? '' : '#' + tabId.replace(/Tab$/, '');
@@ -888,7 +889,10 @@ var settingsTimezoneOptions = JSON.parse(document.getElementById('settingsData')
         </tr>`;
     }
 
+    const assistantCalls = VM.assistantCalls(document.getElementById('settingsCalls'), { url: '/api/me/assistant-calls', id: 'my-assistant-calls' });
+
     function loadKeys() {
+        assistantCalls.load();
         $.getJSON('/api/me/access-keys').done(function(data) {
             const rows = data.keys || [];
             $('#settingsKeysBody').html(rows.map(keyRow).join(''));
@@ -995,7 +999,7 @@ var settingsTimezoneOptions = JSON.parse(document.getElementById('settingsData')
     });
 
     loadSettings();
-    /* Deep links: /settings#preferences, #security, #activity (old #sessions maps to security). */
+    /* Deep links: /settings#preferences, #security, #assistants, #activity (old #sessions maps to security). */
     (function() {
         const hash = (window.location.hash || '').replace('#', '');
         const aliases = { sessions: 'security', access: 'profile', overview: 'profile' };

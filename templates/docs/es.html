@@ -236,13 +236,14 @@ def is_from_vermicelli(secret, headers, body):          # body: the raw bytes
 
 <section id="doc-system">
     <h2>Ajustes del sistema</h2>
-    <p>Para administradores, en cinco pestañas.</p>
+    <p>Para administradores, en seis pestañas.</p>
     <ul>
         <li><strong>General</strong> — la URL de Vermicelli, la programación de comprobaciones (o <strong>Comprobar todo ahora</strong>), los proveedores Git de tus equipos, el registro desde la página de inicio de sesión y el idioma predeterminado.</li>
         <li><strong>Proyectos</strong> — conjuntos de estados: los estados que puede tener un proyecto, sus colores y orden.</li>
         <li><strong>Correo</strong> — el servidor de correo y los mensajes que envía Vermicelli, ver más abajo.</li>
         <li><strong>Copias</strong> — exportar una copia cifrada, restaurar una o programar copias automáticas.</li>
-        <li><strong>Registros</strong> — mensajes recientes del servidor y el registro de auditoría de cambios, con descarga.</li>
+        <li><strong>Asistentes de IA</strong> — activa o desactiva el acceso de los <a href="#doc-assistants">asistentes</a> y muestra lo que preguntaron.</li>
+        <li><strong>Registros</strong> — el registro de auditoría de cambios, con descarga.</li>
     </ul>
     {{ shot('system-general', 'Ajustes del sistema → General.') }}
     {{ shot('system-backups', 'Copias cifradas.') }}
@@ -271,11 +272,12 @@ def is_from_vermicelli(secret, headers, body):          # body: the raw bytes
 
 <section id="doc-account" data-group="Tu cuenta">
     <h2>Ajustes de la cuenta</h2>
-    <p>Abre el menú de la cuenta (tus iniciales, arriba a la derecha) y elige <strong>Ajustes</strong>. Cada pestaña tiene su dirección: <code>/settings#preferences</code>, <code>#security</code>, <code>#activity</code>.</p>
+    <p>Abre el menú de la cuenta (tus iniciales, arriba a la derecha) y elige <strong>Ajustes</strong>. Cada pestaña tiene su dirección: <code>/settings#preferences</code>, <code>#security</code>, <code>#assistants</code>, <code>#activity</code>.</p>
     <ul>
         <li><strong>Perfil</strong> — avatar (tus iniciales o una letra de pasta, y un color), nombre, correo, puesto, organización, departamento y ubicación, y el acceso que tienes.</li>
         <li><strong>Preferencias</strong> — idioma, zona horaria y formato de fecha; tema y densidad de tablas; página de inicio; módulos de la resumen. Los cambios se guardan al momento.</li>
-        <li><strong>Seguridad</strong> — tu contraseña y cada navegador con sesión abierta, con dispositivo, dirección y hora. Cierra una sesión, todas las demás o todas. Aquí están también las claves para <a href="#doc-assistants">asistentes de IA</a>.</li>
+        <li><strong>Seguridad</strong> — tu contraseña y cada navegador con sesión abierta, con dispositivo, dirección y hora. Cierra una sesión, todas las demás o todas.</li>
+        <li><strong>Asistentes de IA</strong> — claves para <a href="#doc-assistants">Claude Code, Codex y otros</a>, y lo que preguntaron.</li>
         <li><strong>Mi actividad</strong> — versiones que publicaste y cambios que guardaste.</li>
     </ul>
     {{ shot('settings-profile', 'Perfil.') }}
@@ -363,7 +365,7 @@ ENV GIT_SHA=$GIT_SHA
     <h2>Asistentes de IA</h2>
     <p>Claude Code, Codex y otros asistentes compatibles con MCP (Model Context Protocol) pueden preguntar a Vermicelli qué se ejecuta y dónde. Solo leen: así no se puede publicar ni cambiar nada.</p>
     <h3>Conectar un asistente</h3>
-    <p>Abre <strong>Ajustes → Seguridad → Asistentes de IA</strong>, pon nombre a la clave, elige cuánto dura y escribe tu contraseña. La clave se muestra una sola vez, junto con el comando listo. Ejecútalo en una terminal del equipo donde está el asistente:</p>
+    <p>Abre <strong>Ajustes → Asistentes de IA</strong>, pon nombre a la clave, elige cuánto dura y escribe tu contraseña. La clave se muestra una sola vez, junto con el comando listo. Ejecútalo en una terminal del equipo donde está el asistente:</p>
     {% call code('Claude Code') %}claude mcp add --scope user --transport http vermicelli {{ base_url }}/mcp --header "Authorization: Bearer $VERMICELLI_KEY"{% endcall %}
     {% call code('Codex') %}export VERMICELLI_KEY="vmr_…"
 codex mcp add vermicelli --url {{ base_url }}/mcp --bearer-token-env-var VERMICELLI_KEY{% endcall %}
@@ -374,7 +376,9 @@ codex mcp add vermicelli --url {{ base_url }}/mcp --bearer-token-env-var VERMICE
         <li>¿Qué hay en producción de payments-api y qué llegaría desde pruebas?</li>
         <li>¿El commit <code>4f9c2d1</code> ya llegó a producción?</li>
         <li>¿Qué requiere atención y por dónde empiezo?</li>
-        <li>¿Qué cambió antes de la última caída?</li>
+        <li>¿Por qué se cayó payments-api y qué versión salió justo antes?</li>
+        <li>¿payments-api es más lento desde la 1.4.0?</li>
+        <li>¿Qué publicamos esta semana? Escribe un informe breve.</li>
     </ul>
     <div class="vm-table-wrap"><table class="vm-table">
         <thead><tr><th>Herramienta</th><th>Respuesta</th></tr></thead>
@@ -386,6 +390,9 @@ codex mcp add vermicelli --url {{ base_url }}/mcp --bearer-token-env-var VERMICE
             <tr><td><code>find_commit</code></td><td>Con qué versión salió un commit y qué despliegues lo tienen. Vermicelli conoce el commit de cada versión y los commits citados en las notas, no todo el historial.</td></tr>
             <tr><td><code>get_attention</code></td><td>La misma lista que en el Resumen: aplicaciones que puede cambiar el dueño de la clave</td></tr>
             <tr><td><code>list_events</code></td><td>Versiones, despliegues, caídas y recuperaciones, lo más reciente primero</td></tr>
+            <tr><td><code>investigate_problem</code></td><td>Por qué falló: la caída actual o la última, cuándo empezó, los errores, la versión anterior y las versiones y commits que salieron justo antes. Es una pista, no una prueba</td></tr>
+            <tr><td><code>get_reliability</code></td><td>Disponibilidad, caídas y tiempo de respuesta de cada despliegue, por día y por versión, hasta 90 días</td></tr>
+            <tr><td><code>release_summary</code></td><td>Versiones de los últimos días de todas las aplicaciones, con notas y hasta dónde llegó cada una</td></tr>
         </tbody>
     </table></div>
     <h3>Qué tener en cuenta</h3>
@@ -394,7 +401,8 @@ codex mcp add vermicelli --url {{ base_url }}/mcp --bearer-token-env-var VERMICE
         <li>Las respuestas, con notas y mensajes de commits, van a la empresa que ofrece el asistente.</li>
         <li>Las notas y los mensajes de commits los escriben muchas personas. Vermicelli pide al asistente que los trate como datos, pero revisa lo que propone.</li>
         <li>Sin HTTPS la clave viaja sin cifrar. Usa HTTP solo dentro de una red de confianza.</li>
-        <li>Los administradores pueden detener todas las claves en <strong>Ajustes del sistema → General → Asistentes de IA</strong>.</li>
+        <li>Bajo las claves, <strong>Solicitudes</strong> muestra lo que preguntaron los asistentes en los últimos 30 días: cuándo, con qué clave, sobre qué, si hubo respuesta y desde qué dirección. Las respuestas no se guardan. Los administradores ven las de todos en <strong>Ajustes del sistema → Asistentes de IA</strong>. Si no reconoces una solicitud, elimina la clave.</li>
+        <li>Los administradores pueden detener todas las claves en el mismo sitio.</li>
     </ul>
 </section>
 

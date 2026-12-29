@@ -14,8 +14,10 @@
             icon: 'terminal', title: 'AI assistants',
             items: [
                 'Claude Code, Codex and other MCP assistants can ask Vermicelli what runs where.',
+                'They can look into an outage, compare versions by speed and sum up a week of releases.',
                 'Compare environments, find the release of a commit, and see what changed before a problem.',
-                'Personal keys that only read, with an end date, in Settings → Security.'
+                'Personal keys that only read, with an end date, in Settings → AI assistants.',
+                'A log of what assistants asked, for you and for admins.'
             ]
         },
         {

@@ -16,7 +16,7 @@ import threading
 import time
 from html import escape as html_escape
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlparse
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
@@ -103,6 +103,17 @@ def static_file_version(endpoint, values):
         values['v'] = int((Path(app.static_folder) / values['filename']).stat().st_mtime)
     except OSError:
         pass
+
+
+@app.after_request
+def keep_versioned_static_files(response):
+    """A file asked for with its current ?v= never changes at that address, so the browser need not ask again."""
+    if request.endpoint == 'static' and response.status_code in (200, 304) and request.args.get('v'):
+        current = {'filename': (request.view_args or {}).get('filename')}
+        static_file_version('static', current)
+        if str(current.get('v')) == request.args['v']:
+            response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    return response
 
 
 # The release shown in the footer, on About and in "What's new" (keep CHANGELOG.md in step).
@@ -193,6 +204,7 @@ API_KEY_PREFIX = 'vmc'
 ACCESS_TOKEN_PREFIX = 'vmr'                   # personal access keys: read only
 ACCESS_TOKEN_DAYS = (30, 90, 365)             # how long a key may work; there is no key without an end
 ACCESS_TOKEN_LIMIT = 20                       # per user
+ASSISTANT_LOG_DAYS = 30
 VERSIONING_SEMVER = 'semver'
 VERSIONING_SEMVER_PRERELEASE = 'semver_prerelease'
 VERSIONING_SEMVER_BUILD = 'semver_build'
@@ -1914,6 +1926,7 @@ class User(db.Model):
     version_increments = db.relationship('VersionIncrement', back_populates='user', cascade='all, delete-orphan')
     login_sessions = db.relationship('UserSession', cascade='all, delete-orphan', lazy='dynamic')
     access_tokens = db.relationship('AccessToken', back_populates='user', cascade='all, delete-orphan', lazy='dynamic')
+    assistant_calls = db.relationship('AssistantCall', back_populates='user', cascade='all, delete-orphan', lazy='dynamic')
     favorites = db.relationship('UserFavorite', cascade='all, delete-orphan')
 
     def set_password(self, password):
@@ -2191,6 +2204,25 @@ class AccessToken(db.Model):
     user = db.relationship('User', back_populates='access_tokens')
 
 
+class AssistantCall(db.Model):
+    """One question an AI assistant asked through /mcp. The answer is not kept. The name of the key is copied,
+    so the entry still says which key it was after the key is deleted."""
+    __tablename__ = 'assistant_calls'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    key_name = db.Column(db.String(80), nullable=False)
+    key_last4 = db.Column(db.String(4), nullable=False)
+    tool = db.Column(db.String(40), nullable=False)
+    subject = db.Column(db.String(120))         # the application, project or commit it was about
+    ok = db.Column(db.Boolean, nullable=False)
+    ip_address = db.Column(db.String(64))
+    client = db.Column(db.String(120))
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+
+    user = db.relationship('User', back_populates='assistant_calls')
+
+
 class UserFavorite(db.Model):
     """An application the user starred for the overview."""
     __tablename__ = 'user_favorites'
@@ -2281,6 +2313,7 @@ class DeploymentCheck(db.Model):
     version = db.Column(db.String(64))
     commit_sha = db.Column(db.String(64))  # the commit it reported next to the version, if it does
     response_ms = db.Column(db.Integer)
+    error = db.Column(db.String(255))  # why it failed, in words; None when it passed
 
 
 SETTING_BASE_URL = 'base_url'
@@ -2584,8 +2617,8 @@ def create_access_token(user, name, days, now=None):
     return row, raw_key
 
 
-def access_token_user(raw_key, now=None):
-    """The active owner of a valid key, or None. Notes when and from where the key was used."""
+def valid_access_token(raw_key, now=None):
+    """The row of a valid key with an active owner, or None. Notes when and from where the key was used."""
     if not str(raw_key or '').startswith(f'{ACCESS_TOKEN_PREFIX}_'):
         return None
     now = now or utc_now()
@@ -2597,7 +2630,7 @@ def access_token_user(raw_key, now=None):
         row.last_used_ip = request_ip_address()
         row.last_used_by = (request.headers.get('User-Agent') or '')[:120] or None
         db.session.commit()
-    return row.user
+    return row
 
 
 def serialize_access_token(row, user, now=None):
@@ -3553,6 +3586,7 @@ def check_application_deployment(deployment, probe=None):
             deployment_id=deployment.id, checked_at=checked_at, response_ms=deployment.response_ms,
             health_status=deployment.health_status or 'unknown', version=(reported or '')[:64] or None,
             commit_sha=reported_deployment_commit(deployment.version_response) if reported else None,
+            error=deployment.last_error if health == 'unhealthy' else None,
         ))
     return not errors, '; '.join(errors) if errors else None
 
@@ -3929,35 +3963,57 @@ def mark_release_verified(deployment, reported_version, checked_at=None):
     return marked
 
 
-def _release_sightings(app_id, environment=None):
+def release_histories(app_ids):
+    """application id -> what its deployments reported so far, read once for all the applications:
+    deployments by id, the first time each version was seen, the healthy checks grouped by version and
+    commit, and since when anything is known."""
+    histories = {app_id: {'deployments': {}, 'events': [], 'checks': [], 'since': None} for app_id in app_ids}
+    if not histories:
+        return histories
+    home = {}
+    for deployment in ApplicationDeployment.query.filter(ApplicationDeployment.application_id.in_(tuple(histories))).all():
+        home[deployment.id] = histories[deployment.application_id]
+        home[deployment.id]['deployments'][deployment.id] = deployment
+    if not home:
+        return histories
+
+    def known_since(history, moment):
+        moment = naive_utc(moment)
+        history['since'] = min(history['since'], moment) if history['since'] else moment
+
+    for event in DeploymentVersionEvent.query.filter(DeploymentVersionEvent.deployment_id.in_(tuple(home))).all():
+        home[event.deployment_id]['events'].append(event)
+        known_since(home[event.deployment_id], event.observed_at)
+    ours = DeploymentCheck.deployment_id.in_(tuple(home))
+    first_check = db.func.min(DeploymentCheck.checked_at)
+    for deployment_id, moment in db.session.query(DeploymentCheck.deployment_id, first_check).filter(ours).group_by(DeploymentCheck.deployment_id):
+        known_since(home[deployment_id], moment)
+    for row in db.session.query(DeploymentCheck.deployment_id, DeploymentCheck.version, DeploymentCheck.commit_sha, first_check).filter(
+        ours, DeploymentCheck.version.isnot(None), DeploymentCheck.health_status.in_(VERIFIED_HEALTH),
+    ).group_by(DeploymentCheck.deployment_id, DeploymentCheck.version, DeploymentCheck.commit_sha):
+        home[row[0]]['checks'].append(row)
+    return histories
+
+
+def _release_sightings(history, environment=None):
     """Normalized version -> deployment id -> the commits it reported with that version while healthy
-    (None: no commit), each with the first time, from the stored history."""
-    deployments = {d.id: d for d in ApplicationDeployment.query.filter_by(application_id=app_id).all()}
-    if not deployments:
-        return deployments, {}
+    (None: no commit), each with the first time. history: one application's entry of release_histories()."""
     sightings = {}
-    events = DeploymentVersionEvent.query.filter(DeploymentVersionEvent.deployment_id.in_(tuple(deployments))).all()
-    for event in events:
+    for event in history['events']:
         if environment and event.deployment_type != environment:
             continue
         sightings.setdefault(normalize_release_number(event.version), {})[event.deployment_id] = {}
-    rows = db.session.query(DeploymentCheck.deployment_id, DeploymentCheck.version, DeploymentCheck.commit_sha,
-                            db.func.min(DeploymentCheck.checked_at)).filter(
-        DeploymentCheck.deployment_id.in_(tuple(deployments)),
-        DeploymentCheck.version.isnot(None),
-        DeploymentCheck.health_status.in_(VERIFIED_HEALTH),
-    ).group_by(DeploymentCheck.deployment_id, DeploymentCheck.version, DeploymentCheck.commit_sha).all()
-    for deployment_id, version, commit, healthy_at in rows:
-        deployment = deployments[deployment_id]
+    for deployment_id, version, commit, healthy_at in history['checks']:
+        deployment = history['deployments'][deployment_id]
         if environment and normalize_deployment_type(deployment.deployment_type) != environment:
             continue
         entry = sightings.setdefault(normalize_release_number(version), {}).setdefault(deployment_id, {})
         if commit not in entry or healthy_at < entry[commit]:
             entry[commit] = healthy_at
-    return deployments, sightings
+    return sightings
 
 
-def release_verifications(app_id, versions, now=None, environment=None, window_minutes=None):
+def release_verifications(app_id, versions, now=None, environment=None, window_minutes=None, history=None):
     """Version id -> verification status for each release of one application.
 
     verified    a healthy deployment reported it
@@ -3968,20 +4024,15 @@ def release_verifications(app_id, versions, now=None, environment=None, window_m
     skipped     never deployed, a newer release was deployed instead
     untracked   superseded before the deployments were first checked, so nothing is known
     unmonitored the application has no deployments to check
+
+    history: the application's entry of release_histories(), when a page reads many applications at once.
     """
     now = now or utc_now()
     window_seconds = (window_minutes or rollout_window_minutes()) * 60
     environment = normalize_deployment_type(environment) if environment else None
-    deployments, sightings = _release_sightings(app_id, environment)
+    history = history or release_histories([app_id])[app_id]
+    deployments, sightings, monitoring_since = history['deployments'], _release_sightings(history, environment), history['since']
     monitored = [d for d in deployments.values() if (d.base_url or '').strip()]
-    monitoring_since = None
-    if deployments:
-        firsts = [
-            db.session.query(db.func.min(DeploymentCheck.checked_at)).filter(DeploymentCheck.deployment_id.in_(tuple(deployments))).scalar(),
-            db.session.query(db.func.min(DeploymentVersionEvent.observed_at)).filter(DeploymentVersionEvent.deployment_id.in_(tuple(deployments))).scalar(),
-        ]
-        firsts = [naive_utc(value) for value in firsts if value]
-        monitoring_since = min(firsts) if firsts else None
     ordered = sorted(versions, key=lambda v: (naive_utc(v.change_date) or now, v.id))
     result = {}
     newer_deployed = False
@@ -4858,8 +4909,8 @@ def validate_backup_data(data):
 
 
 def clear_application_data():
-    # Keys belong to the accounts that are replaced: another person may get the same id from the backup.
-    for model in (WebhookDelivery, AttentionAlert, SignInFailure, AccessToken):
+    # Sessions and keys belong to the accounts that are replaced: another person may get the same id from the backup.
+    for model in (UserSession, WebhookDelivery, AttentionAlert, SignInFailure, AccessToken, AssistantCall):
         model.query.delete(synchronize_session=False)
     set_system_setting(SETTING_ALERTS_STARTED, '')  # problems that come with the backup are not news
     ChangeLog.query.delete(synchronize_session=False)
@@ -5350,12 +5401,13 @@ def deployment_drift_state(deployment, latest, latest_tuple=None):
     return 'unknown', reported
 
 
-def application_deployment_states(app_obj, latest, now=None):
-    """Every deployment of an application with its drift state, ordered production → staging → …"""
+def application_deployment_states(app_obj, latest, now=None, commits=None):
+    """Every deployment of an application with its drift state, ordered production → staging → …
+    commits: release_commits() of all the applications a page shows, to read them once."""
     now = now or utc_now()
     latest_tuple = safe_version_tuple(latest) if latest else None
     type_order = {deployment_type: index for index, deployment_type in enumerate(OVERVIEW_MATRIX_TYPES)}
-    commits = release_commits([app_obj.id]).get(app_obj.id, {})
+    commits = (release_commits([app_obj.id]) if commits is None else commits).get(app_obj.id, {})
     items = []
     for deployment in app_obj.deployments:
         deployment_type = normalize_deployment_type(deployment.deployment_type)
@@ -6311,15 +6363,21 @@ def deployment_version_issues(app_obj, now, window_minutes=None, index=None, ski
     return items
 
 
-def unverified_release_attention(app_obj, now, versions, window_minutes):
-    """The latest release if no healthy deployment has reported it in time. versions: newest first."""
+def unverified_releases(app_obj, versions):
+    """[the latest release, the one before it] when no healthy deployment has reported the latest yet, else [].
+    versions: newest first."""
     if not any((d.base_url or '').strip() for d in app_obj.deployments):
         return []
     active = [version for version in versions if version.withdrawn_at is None][:2]
-    if not active or active[0].verified_at is not None:
+    return active if active and active[0].verified_at is None else []
+
+
+def unverified_release_attention(app_obj, now, active, window_minutes, history):
+    """The latest release if no healthy deployment has reported it in time. active: from unverified_releases()."""
+    if not active:
         return []
     latest = active[0]
-    info = release_verifications(app_obj.id, [latest], now=now, window_minutes=window_minutes)[latest.id]
+    info = release_verifications(app_obj.id, [latest], now=now, window_minutes=window_minutes, history=history)[latest.id]
     if info['status'] not in ('overdue', 'failing'):
         return []
     previous = active[1].number if len(active) > 1 else None
@@ -6344,6 +6402,8 @@ def overview_attention(user, applications, writable, now, versions_by_app):
     window_minutes = rollout_window_minutes()
     index = release_index(writable)
     commits = release_commits(writable)
+    waiting = {app_obj.id: unverified_releases(app_obj, versions_by_app[app_obj.id]) for app_obj in applications if app_obj.id in writable}
+    histories = release_histories([app_id for app_id, active in waiting.items() if active])
     for app_obj in applications:
         if app_obj.id not in writable:
             continue
@@ -6378,7 +6438,7 @@ def overview_attention(user, applications, writable, now, versions_by_app):
                         'title': f'Key "{increment.name}" unused for {warning["days"]} days',
                         'detail': warning['text'],
                     })
-        unverified = unverified_release_attention(app_obj, now, versions_by_app[app_obj.id], window_minutes)
+        unverified = unverified_release_attention(app_obj, now, waiting[app_obj.id], window_minutes, histories.get(app_obj.id))
         items.extend(unverified)
         # While the latest release has reached no deployment, one item for it says enough.
         items.extend(deployment_version_issues(app_obj, now, window_minutes, index, skip_behind=bool(unverified), commits=commits))
@@ -6592,7 +6652,7 @@ def application_incidents(app_obj, user=None, now=None, days=INCIDENT_DAYS):
         for deployment_id, checked_at, status in checks:
             if status == 'unhealthy':
                 open_runs.setdefault(deployment_id, checked_at)
-            elif status == 'healthy' and deployment_id in open_runs:
+            elif status in VERIFIED_HEALTH and deployment_id in open_runs:
                 items.append((deployment_id, open_runs.pop(deployment_id), checked_at))
         for deployment_id, started in open_runs.items():
             items.append((deployment_id, started, None))
@@ -6898,6 +6958,7 @@ def run_scheduled_alerts():
         _alerts_checked_at = time.monotonic()
         WebhookDelivery.query.filter(WebhookDelivery.status != 'pending',
                                      WebhookDelivery.created_at < utc_now() - timedelta(days=WEBHOOK_LOG_DAYS)).delete(synchronize_session=False)
+        AssistantCall.query.filter(AssistantCall.created_at < utc_now() - timedelta(days=ASSISTANT_LOG_DAYS)).delete(synchronize_session=False)
         db.session.commit()
         run_attention_alerts()
 

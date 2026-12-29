@@ -63,6 +63,7 @@ from core import (
     project_role_display_code,
     project_role_display_label,
     project_webhook_events,
+    release_commits,
     release_index,
     serialize_project_access_summary,
     serialize_project_application_option,
@@ -310,6 +311,7 @@ def get_projects_data():
         for version in Version.query.filter(Version.application_id.in_(list(page_apps)), Version.withdrawn_at.is_(None)).order_by(Version.change_date.desc(), Version.id.desc()).all():
             latest_by_app.setdefault(version.application_id, version)
     now = utc_now()
+    commits = release_commits(list(page_apps))
     favorite_ids = {favorite.application_id for favorite in user.favorites} if user else set()
 
     def project_applications_data(project):
@@ -318,7 +320,7 @@ def get_projects_data():
             if app_obj.id not in page_apps:
                 continue
             latest = latest_by_app.get(app_obj.id)
-            deployments = application_deployment_states(app_obj, latest.number if latest else None, now)
+            deployments = application_deployment_states(app_obj, latest.number if latest else None, now, commits)
             items.append({
                 'id': app_obj.id,
                 'name': app_obj.name,
@@ -545,15 +547,15 @@ def get_project_details(project_id):
             {
                 'id': app.id,
                 'name': app.name,
-                'access_level': application_access_level_for_user(current, app),
-                'access_label': access_label(application_access_level_for_user(current, app)),
-                'access_code': access_code(application_access_level_for_user(current, app)),
-                'can_view': can_view_application(current, app),
+                'access_level': level,
+                'access_label': access_label(level),
+                'access_code': access_code(level),
+                'can_view': level in (ACCESS_VIEW_ONLY, ACCESS_READ_WRITE),
                 'current_version': latest_numbers.get(app.id, 'No versions available'),
                 'nest_state': application_nest_state(app, latest_numbers.get(app.id)),
                 'environments': application_environment_states(app, latest_numbers.get(app.id)),
             }
-            for app in visible
+            for app, level in ((app, application_access_level_for_user(current, app)) for app in visible)
         ]
     })
 

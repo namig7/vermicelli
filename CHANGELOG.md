@@ -5,9 +5,14 @@ The version shown in the app comes from `APP_VERSION` in `core.py`; keep the two
 
 ## 3.4.0
 
-- **AI assistants (MCP).** Claude Code, Codex and other assistants that support the Model Context Protocol can read Vermicelli at `/mcp`: applications, one application in detail, the difference between two environments, releases, the release a commit went out with, *Needs attention* and recent events.
-- **Personal access keys** in *Settings → Security*. A key only reads, sees only what its owner can see, works for 30 days, 90 days or a year, and is shown once. Creating one asks for the password. Setting a new password with a link from email deletes the keys, and they are not part of backups.
-- Admins can stop all keys at once with *System settings → General → AI assistants*.
+- **AI assistants (MCP).** Claude Code, Codex and other assistants that support the Model Context Protocol can read Vermicelli at `/mcp`: applications, one application in detail, the difference between two environments, releases, the release a commit went out with, *Needs attention* and recent events. They can also investigate an outage (errors, the version before it, the releases and commits that came just before), compare uptime and response time by day and by version, and sum up what was released across applications.
+- **Personal access keys** in *Settings → AI assistants*. A key only reads, sees only what its owner can see, works for 30 days, 90 days or a year, and is shown once. Creating one asks for the password. Setting a new password with a link from email deletes the keys, and they are not part of backups.
+- **A log of requests.** People see what assistants asked with their keys under the keys, admins see all of it in *System settings → AI assistants*: when, with which key, which question, about what, whether it was answered and from where. Kept for 30 days, without the answers.
+- Admins can stop all keys at once in the same place.
+- Every failing check keeps its reason. Before, only the reason of the latest check was known.
+- **Security.** Restoring a backup now ends every session. Before, a browser that was signed in could end up in the account that got the same number from the backup.
+- **Faster.** The Overview and Projects pages ask the database about three times less. Browsers keep scripts and styles until they change, and the nginx examples compress them.
+- An outage of a deployment whose `/health` answers without a status now ends when it answers again. Before, the application page showed it as ongoing.
 
 ## 3.3.0
 

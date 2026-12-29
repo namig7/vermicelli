@@ -6,7 +6,7 @@
     <header class="vm-page-head vm-page-head-tabs">
         <div class="vm-page-head-text">
             <h1 class="vm-page-title">System settings</h1>
-            <p class="vm-page-sub">Settings for the whole instance: address, checks, git providers, statuses, email, backups and logs.</p>
+            <p class="vm-page-sub">Settings for the whole instance: address, checks, git providers, statuses, email, backups, AI assistants and logs.</p>
         </div>
     </header>
     <header class="page-toolbar flex justify-between items-center mb-4">
@@ -30,6 +30,10 @@
             <button type="button" role="tab" class="vm-tab system-tab-button" data-system-tab="backupTab">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="download" class="vm-icon" aria-hidden="true"><path d="M8.25 1.48 L8.25 8.93 M4.53 6.04 L6.93 8.4 C7.66 9.11 8.79 9.11 9.46 8.4 L11.67 6.04"/><path d="M1.75 9.69 L1.75 11.97 A2.28 2.28 0 0 0 4.07 14.25 L12.10 14.25 A2.28 2.28 0 0 0 14.25 11.97 L14.25 9.69"/></svg>
                 Backups
+            </button>
+            <button type="button" role="tab" class="vm-tab system-tab-button" data-system-tab="assistantsTab">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="terminal" class="vm-icon" aria-hidden="true"><path d="M6.27 2.75 L9.72 2.75 C13.60 2.75 14.25 3.38 14.25 7.21 L14.25 8.98 C14.25 13.06 13.60 13.75 9.72 13.75 L6.27 13.75 C2.39 13.75 1.75 13.06 1.75 8.98 L1.75 7.21 C1.75 3.38 2.39 2.75 6.27 2.75 Z"/><path d="M4.87 6.45 L5.90 7.36 C6.35 7.75 6.35 8.45 5.90 8.84 L4.87 9.75"/><path d="M8.41 9.75 L10.91 9.75"/></svg>
+                AI assistants
             </button>
             <button type="button" role="tab" class="vm-tab system-tab-button" data-system-tab="logsTab">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-icon="warning" class="vm-icon" aria-hidden="true"><path d="M10.92 6.46 L11.86 8.09 C14.65 12.94 14.18 13.75 8.59 13.75 L7.90 13.75 C2.31 13.75 1.85 12.94 4.63 8.09 L5.57 6.46 C7.87 2.46 8.63 2.46 10.92 6.46 Z"/><path d="M8.25 6.22 L8.25 9.10"/><circle cx="8.25" cy="11.31" r="1" fill="currentColor" stroke="none"/></svg>
@@ -127,20 +131,6 @@
                 </label>
             </div>
             <p id="signupMessage" class="mt-2 text-sm" role="status"></p>
-        </form>
-        <form id="assistantsForm" class="vm-base-url-form mt-8" novalidate>
-            <div class="vm-setting-switch">
-                <div>
-                    <label for="assistantsToggle" class="block text-sm font-semibold text-gray-800">AI assistants</label>
-                    <p class="mt-1 text-sm text-gray-500">Let people connect Claude Code, Codex and other MCP assistants with a personal key from their settings. An assistant only reads what its owner can see, and sends the answers to the company that runs it. Turn it off to stop all keys at once.</p>
-                </div>
-                <label class="vm-switch">
-                    <input id="assistantsToggle" type="checkbox" aria-describedby="assistantsMessage">
-                    <span class="vm-switch-track" aria-hidden="true"></span>
-                    <span class="sr-only">Allow AI assistants</span>
-                </label>
-            </div>
-            <p id="assistantsMessage" class="mt-2 text-sm" role="status"></p>
         </form>
         <form id="defaultLanguageForm" class="vm-base-url-form mt-8" novalidate>
             <label for="defaultLanguageSelect" class="block text-sm font-semibold text-gray-800">Default language</label>
@@ -336,6 +326,31 @@
             <ul id="backupFiles" class="vm-backup-files"></ul>
         </form>
     </section>
+
+    <div id="assistantsTab" class="system-tab-panel hidden">
+        <section class="bg-white border border-gray-200 rounded-lg shadow-md p-6">
+            <h2 class="vm-card-title">AI assistants</h2>
+            <form id="assistantsForm" class="vm-base-url-form mt-6" novalidate>
+                <div class="vm-setting-switch">
+                    <div>
+                        <label for="assistantsToggle" class="block text-sm font-semibold text-gray-800">Access for AI assistants</label>
+                        <p class="mt-1 text-sm text-gray-500">Let people connect Claude Code, Codex and other MCP assistants with a personal key from their settings. An assistant only reads what its owner can see, and sends the answers to the company that runs it. Turn it off to stop all keys at once.</p>
+                    </div>
+                    <label class="vm-switch">
+                        <input id="assistantsToggle" type="checkbox" aria-describedby="assistantsMessage">
+                        <span class="vm-switch-track" aria-hidden="true"></span>
+                        <span class="sr-only">Allow AI assistants</span>
+                    </label>
+                </div>
+                <p id="assistantsMessage" class="mt-2 text-sm" role="status"></p>
+            </form>
+        </section>
+        <section class="bg-white border border-gray-200 rounded-lg shadow-md p-6 mt-6">
+            <h2 class="vm-card-title">Requests</h2>
+            <p class="mt-2 text-sm text-gray-500">What assistants asked with personal keys in the last 30 days. The answers are not kept.</p>
+            <div id="systemAssistantCalls" class="mt-6"></div>
+        </section>
+    </div>
 
     <div id="logsTab" class="system-tab-panel hidden">
         <section class="bg-white border border-gray-200 rounded-lg shadow-md p-6">

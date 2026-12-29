@@ -915,3 +915,10 @@ html:not(#vm-a):not(#vm-b) .vm-app-footer-links :is(a, button):hover { color: va
 .vm-hook-what b { font-weight: 600; }
 .vm-hook-time, .vm-hook-note { color: var(--ink-muted); }
 .vm-hook-error { color: var(--danger); overflow-wrap: anywhere; }
+
+/* What AI assistants asked: Settings and System settings → AI assistants */
+.vm-calls-table td { vertical-align: top; }
+.vm-calls-note { display: block; max-width: 16rem; overflow: hidden; color: var(--ink-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.vm-calls-subject { overflow-wrap: anywhere; }
+.vm-calls-empty { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.vm-calls-empty:empty { display: none; }

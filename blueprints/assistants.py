@@ -7,22 +7,32 @@ before it, which open with "initialize". https://modelcontextprotocol.io/specifi
 import base64
 import json
 import logging
+import math
 import re
+from datetime import timedelta
+from statistics import median
 from urllib.parse import urlsplit
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from sqlalchemy import or_
+from sqlalchemy.orm import joinedload
 
 from core import (
     ACCESS_TOKEN_DAYS,
     ACCESS_TOKEN_LIMIT,
+    ACCESS_TOKEN_PREFIX,
     APP_VERSION,
+    ASSISTANT_LOG_DAYS,
     DEPLOYMENT_TYPE_ALIASES,
     DEPLOYMENT_TYPES,
+    PLATFORM_ADMIN,
+    VERIFIED_HEALTH,
     AccessToken,
     Application,
+    AssistantCall,
+    DeploymentCheck,
+    DeploymentVersionEvent,
     Version,
-    access_token_user,
     application_changes,
     application_incidents,
     application_project_name,
@@ -32,7 +42,9 @@ from core import (
     db,
     deployment_commit_state,
     deployment_drift_state,
+    format_datetime_for_user,
     get_current_user,
+    has_platform_role,
     json_error,
     latest_active_version,
     log_change,
@@ -48,19 +60,21 @@ from core import (
     release_status_message,
     release_verifications,
     repository_url,
+    request_ip_address,
     safe_version_tuple,
     same_commit,
     serialize_access_token,
     update_feed,
     can_write_application,
     utc_now,
+    valid_access_token,
     visible_applications_for_user,
 )
 
 bp = Blueprint('assistants', __name__)
 
 
-# --- Personal keys (Settings → Security) ---
+# --- Personal keys (Settings → AI assistants) ---
 
 @bp.route('/api/me/access-keys', methods=['GET'])
 @login_required
@@ -110,6 +124,62 @@ def delete_access_key(key_id):
     return jsonify({'message': 'Key deleted.'})
 
 
+# --- The log of questions ---
+
+def calls_page(query):
+    """One page of the log as JSON, newest first."""
+    reader = get_current_user()
+    page = max(request.args.get('page', 1, type=int), 1)
+    per_page = min(max(request.args.get('per_page', 10, type=int), 1), 100)
+    query = query.filter(AssistantCall.created_at >= utc_now() - timedelta(days=ASSISTANT_LOG_DAYS))
+    total = query.count()
+    page = min(page, max(1, math.ceil(total / per_page)))
+    rows = query.options(joinedload(AssistantCall.user)).order_by(AssistantCall.created_at.desc(), AssistantCall.id.desc()) \
+        .offset((page - 1) * per_page).limit(per_page).all()
+    return jsonify({'page': page, 'per_page': per_page, 'total_items': total, 'calls': [{
+        'id': row.id,
+        'at': iso(row.created_at),
+        'at_display': format_datetime_for_user(row.created_at, reader),
+        'user': row.user.username,
+        'key_name': row.key_name,
+        'key_mask': f'{ACCESS_TOKEN_PREFIX}_…{row.key_last4}',
+        'tool': row.tool,
+        'tool_title': TOOLS[row.tool][1] if row.tool in TOOLS else row.tool,
+        'subject': row.subject or '',
+        'ok': row.ok,
+        'ip_address': row.ip_address or '',
+        'client': row.client or '',
+    } for row in rows]})
+
+
+@bp.route('/api/me/assistant-calls', methods=['GET'])
+@login_required
+def my_assistant_calls():
+    return calls_page(AssistantCall.query.filter_by(user_id=get_current_user().id))
+
+
+@bp.route('/api/system/assistant-calls', methods=['GET'])
+@login_required
+def all_assistant_calls():
+    if not has_platform_role(get_current_user(), PLATFORM_ADMIN):
+        return json_error('Only admins can view system logs.', 403)
+    return calls_page(AssistantCall.query)
+
+
+def record_call(key, tool, arguments, ok):
+    """Note a question. A log that cannot be written must not cost the answer."""
+    subject = g.get('assistant_subject') or next((arguments[name] for name in ('application', 'project', 'commit', 'search') if arguments.get(name)), None)
+    try:
+        db.session.add(AssistantCall(
+            user_id=key.user_id, key_name=key.name, key_last4=key.last4, tool=tool, ok=ok, created_at=utc_now(),
+            subject=str(subject).replace('\x00', '')[:120] if subject else None, ip_address=request_ip_address(),
+            client=(request.headers.get('User-Agent') or '')[:120] or None))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logging.getLogger(__name__).exception('A question of an assistant was not logged')
+
+
 # --- What an assistant can ask ---
 
 NOTES_LENGTH = 2000
@@ -123,9 +193,9 @@ def iso(value):
     return value.replace(microsecond=0).isoformat() + 'Z' if value else None
 
 
-def short_notes(text):
+def short_notes(text, length=NOTES_LENGTH):
     text = (text or '').strip()
-    return text if len(text) <= NOTES_LENGTH else text[:NOTES_LENGTH].rstrip() + ' … (cut)'
+    return text if len(text) <= length else text[:length].rstrip() + ' … (cut)'
 
 
 def number_argument(arguments, name, default, maximum):
@@ -156,7 +226,13 @@ def environment_argument(arguments, name, default):
 
 
 def find_application(user, wanted):
-    """An application the user can see, by id, name or "project/name"."""
+    """An application the user can see, by id, name or "project/name". The log then shows its name."""
+    app_obj = matching_application(user, wanted)
+    g.assistant_subject = app_obj.name
+    return app_obj
+
+
+def matching_application(user, wanted):
     visible = visible_applications_for_user(user)
     if wanted.isdigit():
         by_id = [app_obj for app_obj in visible if app_obj.id == int(wanted)]
@@ -420,6 +496,240 @@ def tool_list_events(user, arguments):
     }
 
 
+# --- Problems, reliability and a summary, from the history of checks ---
+
+SUMMARY_NOTES_LENGTH = 600
+
+
+def days_ago(days, now):
+    """The start of a period of whole days that ends today, the same period the uptime in the app covers."""
+    return (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def hours_between(start, end):
+    return round((end - start).total_seconds() / 3600, 2)
+
+
+def picked_deployments(app_obj, arguments):
+    """The deployments a question is about: all of them, or one environment."""
+    deployments = ordered_deployments(app_obj)
+    if not deployments:
+        raise ToolError(f'{app_obj.name} has no deployments, so nothing is checked.')
+    if not text_argument(arguments, 'environment'):
+        return deployments
+    environment = environment_argument(arguments, 'environment', '')
+    found = [d for d in deployments if normalize_deployment_type(d.deployment_type) == environment]
+    if not found:
+        have = sorted({normalize_deployment_type(d.deployment_type) for d in deployments}, key=DEPLOYMENT_TYPES.index)
+        raise ToolError(f'{app_obj.name} has no {environment} deployment. It has: {", ".join(have)}.')
+    return found
+
+
+def checks_by_deployment(deployments, since):
+    """{deployment id: its checks, oldest first} as plain rows: there can be thousands."""
+    rows = {deployment.id: [] for deployment in deployments}
+    query = DeploymentCheck.query.filter(DeploymentCheck.deployment_id.in_(list(rows)), DeploymentCheck.checked_at >= since) \
+        .order_by(DeploymentCheck.deployment_id, DeploymentCheck.checked_at, DeploymentCheck.id) \
+        .with_entities(DeploymentCheck.deployment_id, DeploymentCheck.checked_at, DeploymentCheck.health_status,
+                       DeploymentCheck.version, DeploymentCheck.response_ms, DeploymentCheck.error)
+    for row in query:
+        rows[row.deployment_id].append(row)
+    return rows
+
+
+def outage_runs(checks):
+    """Runs of failing checks as (index of the first failing check, index of the first passing one after it or None)."""
+    runs, start = [], None
+    for index, check in enumerate(checks):
+        if check.health_status == 'unhealthy':
+            start = index if start is None else start
+        elif start is not None and check.health_status in VERIFIED_HEALTH:
+            runs.append((start, index))
+            start = None
+    if start is not None:
+        runs.append((start, None))
+    return runs
+
+
+def version_change(app_obj, versions, before, after):
+    """What a switch from one version to another brought: the releases in between, or that it went back."""
+    old, new = safe_version_tuple(before), safe_version_tuple(after)
+    if old and new and new < old:
+        return {'direction': 'back to an older version', 'releases': []}
+    by_number = {normalize_release_number(version.number): version for version in reversed(versions)}
+    top, bottom = by_number.get(normalize_release_number(after)), by_number.get(normalize_release_number(before))
+    if top is None:
+        return {'direction': 'to a version that was never released here', 'releases': []}
+    changes = application_changes(app_obj, bottom.number if bottom else before, top.number)
+    return {'direction': 'to a newer version' if old and new else 'to another version', 'compare_url': changes['compare_url'],
+            'releases': [release_facts(app_obj, by_number[normalize_release_number(item['number'])]) for item in changes['versions'][:20]]}
+
+
+def tool_investigate_problem(user, arguments):
+    app_obj = find_application(user, text_argument(arguments, 'application', required=True))
+    days = number_argument(arguments, 'days', 30, 90)
+    deployments = picked_deployments(app_obj, arguments)
+    now = utc_now()
+    checks = checks_by_deployment(deployments, days_ago(days, now))
+    outages = [(deployment, start, end) for deployment in deployments for start, end in outage_runs(checks[deployment.id])]
+    versions = application_versions(app_obj)
+    latest = next((version.number for version in versions if not version.withdrawn_at), None)
+    result = {
+        'application': app_obj.name, 'days': days, 'outages': len(outages), 'problem': None,
+        'deployments_now': [deployment_facts(d, latest) for d in ordered_deployments(app_obj)],
+    }
+    if not outages:
+        checked = sum(len(rows) for rows in checks.values())
+        return dict(result, summary=f'No failing check in the last {days} days, out of {checked}.' if checked
+                    else f'No checks in the last {days} days, so Vermicelli cannot tell.')
+    # A problem that goes on comes first, production before the rest; otherwise the latest one.
+    ongoing = [item for item in outages if item[2] is None]
+    deployment, start, end = max(ongoing, key=lambda item: DEPLOYMENT_TYPES.index(normalize_deployment_type(item[0].deployment_type))) if ongoing \
+        else max(outages, key=lambda item: checks[item[0].id][item[1]].checked_at)
+    rows = checks[deployment.id]
+    failing = [row for row in rows[start:end] if row.health_status == 'unhealthy']
+    started, ended = rows[start].checked_at, rows[end].checked_at if end is not None else None
+    errors = []
+    for row in failing:
+        if row.error and row.error not in errors:
+            errors.append(row.error)
+    if not errors and end is None and deployment.last_error:
+        errors.append(deployment.last_error)
+    place = f'{normalize_deployment_type(deployment.deployment_type)} deployment {deployment.name}'
+    before = next((row.version for row in reversed(rows[:start]) if row.version), None)
+    during = next((row.version for row in failing if row.version), None)
+    problem = {
+        'environment': normalize_deployment_type(deployment.deployment_type), 'deployment': deployment.name,
+        'ongoing': end is None, 'last_passing_check': iso(rows[start - 1].checked_at) if start else None,
+        'started_at': iso(started), 'recovered_at': iso(ended), 'hours': hours_between(started, ended or now),
+        'failing_checks': len(failing), 'errors': errors[:5],
+        'version_before': before, 'version_while_failing': during,
+        'version_after': rows[end].version if end is not None else None,
+    }
+    if not errors:
+        problem['errors_note'] = 'The reason was not kept: Vermicelli stores it with every failing check since version 3.4.0.'
+
+    # The last time this deployment switched version, up to the start of the outage.
+    change, known = None, None
+    for row in rows[:start + 1] + failing[1:]:
+        if row.version and known and normalize_release_number(row.version) != normalize_release_number(known):
+            change = (known, row.version, row.checked_at)
+        known = row.version or known
+    if change:
+        old, new, seen = change
+        with_outage = seen >= started
+        result['last_version_change'] = dict(
+            {'from': old, 'to': new, 'first_seen_at': iso(seen), 'hours_before_outage': 0 if with_outage else hours_between(seen, started)},
+            **version_change(app_obj, versions, old, new))
+        when = 'at the same time' if with_outage else f'{hours_between(seen, started)} hours earlier'
+        story = f'It switched from {old} to {new} {when}; {old} was the version before that change.'
+    else:
+        story = f'It did not switch version in the days covered{f" (it ran {before or during})" if before or during else ""}.'
+    # A service that does not start reports no version, so what was released shortly before matters too.
+    near = [version for version in versions if version.change_date and started - timedelta(hours=24) <= version.change_date <= started]
+    result['released_in_24_hours_before'] = [release_facts(app_obj, version) for version in near[:10]]
+    state = f'has been failing since {iso(started)}' if end is None else f'failed from {iso(started)} to {iso(ended)}'
+    if not start:
+        state += ' (it already failed at the first check of the period, so it may have started earlier)'
+    return dict(
+        result, problem=problem, summary=f'The {place} {state}. {story}',
+        about='Times are those of the checks, so the real start lies between last_passing_check and started_at. '
+              'A change shortly before an outage is a lead, not proof: compare the errors with the notes and commits.')
+
+
+def response_facts(rows):
+    """Median and 95th percentile of the response time, from passing checks only: a failing one often is a timeout."""
+    times = sorted(row.response_ms for row in rows if row.response_ms is not None and row.health_status in VERIFIED_HEALTH)
+    return {'median_ms': round(median(times)), 'p95_ms': times[math.ceil(len(times) * 0.95) - 1]} if times else None
+
+
+def uptime_percent(rows):
+    return round(sum(row.health_status in VERIFIED_HEALTH for row in rows) * 100 / len(rows), 2) if rows else None
+
+
+def tool_get_reliability(user, arguments):
+    app_obj = find_application(user, text_argument(arguments, 'application', required=True))
+    days = number_argument(arguments, 'days', 30, 90)
+    deployments = picked_deployments(app_obj, arguments)
+    now = utc_now()
+    shown = deployments[::-1][:10]      # production first
+    checks = checks_by_deployment(shown, days_ago(days, now))
+    items = []
+    for deployment in shown:
+        rows = checks[deployment.id]
+        runs = outage_runs(rows)
+        outages = [{'started_at': iso(rows[start].checked_at), 'recovered_at': iso(rows[end].checked_at) if end is not None else None,
+                    'hours': hours_between(rows[start].checked_at, rows[end].checked_at if end is not None else now)} for start, end in runs]
+        by_day, by_version = {}, {}
+        for row in rows:
+            by_day.setdefault(row.checked_at.date().isoformat(), []).append(row)
+            if row.version:
+                by_version.setdefault(normalize_release_number(row.version), []).append(row)
+        items.append({
+            'environment': normalize_deployment_type(deployment.deployment_type), 'deployment': deployment.name,
+            'checks': len(rows), 'uptime_percent': uptime_percent(rows), 'response': response_facts(rows),
+            'outages': len(outages), 'ongoing': bool(runs) and runs[-1][1] is None,
+            'downtime_hours': round(sum(item['hours'] for item in outages), 2),
+            'latest_outages': outages[::-1][:10],
+            'by_version': [{'version': group[0].version, 'first_seen_at': iso(group[0].checked_at), 'last_seen_at': iso(group[-1].checked_at),
+                            'checks': len(group), 'uptime_percent': uptime_percent(group), 'response': response_facts(group)}
+                           for group in list(by_version.values())[-20:]],
+            'by_day': [{'date': day, 'checks': len(group), 'uptime_percent': uptime_percent(group), 'response': response_facts(group)}
+                       for day, group in by_day.items()],
+        })
+    return {
+        'application': app_obj.name, 'days': days, 'deployments_total': len(deployments), 'deployments': items,
+        'about': 'Uptime is the share of passing checks. The response time is how long the base address took to answer Vermicelli, network included, '
+                 'in passing checks. by_version leaves out checks in which no version was reported, as when a service does not start. '
+                 'Compare versions only when both have enough checks.',
+    }
+
+
+def tool_release_summary(user, arguments):
+    days = number_argument(arguments, 'days', 7, 90)
+    limit = number_argument(arguments, 'limit', 50, 100)
+    project = text_argument(arguments, 'project')
+    applications, _projects, _selected, versions_by_app = overview_scope(user, load=(Application.deployments,))
+    applications = in_project(applications, project)
+    since = utc_now() - timedelta(days=days)
+    released = [(app_obj, version) for app_obj in applications for version in versions_by_app[app_obj.id] if version.change_date and version.change_date >= since]
+    released.sort(key=lambda item: item[1].change_date, reverse=True)
+    totals = {}
+    for app_obj, _version in released:
+        totals[app_obj.name] = totals.get(app_obj.name, 0) + 1
+    shown = released[:limit]
+    first_seen = {}
+    app_ids = {app_obj.id for app_obj, _version in shown}
+    if app_ids:
+        for event in DeploymentVersionEvent.query.filter(DeploymentVersionEvent.application_id.in_(app_ids)).order_by(DeploymentVersionEvent.observed_at.desc()):
+            first_seen[event.deployment_id, normalize_release_number(event.version)] = event.observed_at
+    items = []
+    for app_obj, version in shown:
+        number, own = normalize_release_number(version.number), safe_version_tuple(version.number)
+        places = []
+        for deployment in ordered_deployments(app_obj):
+            _state, reported = deployment_drift_state(deployment, None)
+            running = safe_version_tuple(reported) if reported else None
+            if reported and normalize_release_number(reported) == number:
+                state = 'running'
+            elif not running or not own:
+                state = 'unknown'
+            else:
+                state = 'newer' if running > own else 'older'
+            places.append({'environment': normalize_deployment_type(deployment.deployment_type), 'deployment': deployment.name,
+                           'state': state, 'arrived_at': iso(first_seen.get((deployment.id, number)))})
+        facts = release_facts(app_obj, version)
+        facts['notes'] = short_notes(version.notes, SUMMARY_NOTES_LENGTH)
+        items.append({'application': app_obj.name, 'project': application_project_name(app_obj), **facts, 'deployments': places})
+    return {
+        'days': days, 'project': project or None, 'total': len(released), 'shown': len(items),
+        'applications': [{'name': name, 'releases': count} for name, count in sorted(totals.items(), key=lambda item: (-item[1], item[0].lower()))],
+        'releases': items,
+        'about': 'state compares what the deployment runs now with this release: running it, on a newer version, on an older one, or unknown. '
+                 'arrived_at is when the deployment first reported exactly this release; empty means it never did, it may have gone straight to a newer one.',
+    }
+
+
 def text_field(description):
     return {'type': 'string', 'description': description}
 
@@ -470,6 +780,24 @@ TOOLS = {
         {'application': text_field('Only this application'), 'days': number_field('How many days back', 7, 90),
          'kind': {'type': 'string', 'enum': list(EVENT_KINDS), 'description': 'Only this kind'},
          'limit': number_field('How many to return', 50, 100)}, []),
+    'investigate_problem': (
+        tool_investigate_problem, 'Investigate a problem',
+        'Why an application failed: the outage that goes on now, or else the latest one, with its start, errors, the version before and during it, '
+        'the last version change with its releases and commits, and what was released in the 24 hours before. Start here for "why is it down".',
+        {'application': APPLICATION_FIELD, 'environment': text_field(f'Only this environment: {ENVIRONMENT_TEXT}'),
+         'days': number_field('How many days back', 30, 90)}, ['application']),
+    'get_reliability': (
+        tool_get_reliability, 'Reliability',
+        'Uptime, outages and response time of each deployment of an application, by day and by version. '
+        'Use it for "is it slower since 1.4.0" or "how stable is production".',
+        {'application': APPLICATION_FIELD, 'environment': text_field(f'Only this environment: {ENVIRONMENT_TEXT}'),
+         'days': number_field('How many days back', 30, 90)}, ['application']),
+    'release_summary': (
+        tool_release_summary, 'Release summary',
+        'What was released in the last days across applications, newest first, with notes and how far each release got. '
+        'Use it for reports such as "what did we ship this week". For the history of one application use list_releases.',
+        {'project': text_field('Only this project, by name or id'), 'days': number_field('How many days back', 7, 90),
+         'limit': number_field('How many releases to return', 50, 100)}, []),
 }
 
 
@@ -559,7 +887,8 @@ def tool_definitions():
     } for name, (_function, title, description, fields, required) in TOOLS.items()]
 
 
-def call_tool(user, params):
+def call_tool(key, params):
+    user = key.user
     name, arguments = params.get('name'), params.get('arguments')
     if not isinstance(name, str) or name not in TOOLS:
         raise RpcError(-32602, f'Unknown tool: {str(name)[:80]}', status=200)
@@ -567,6 +896,13 @@ def call_tool(user, params):
     if not isinstance(arguments, dict):
         raise RpcError(-32602, 'Invalid params: arguments must be an object.', status=200)
     function, _title, _description, fields, _required = TOOLS[name]
+    g.assistant_subject = None
+    result = run_tool(user, name, function, fields, arguments)
+    record_call(key, name, arguments, not result['isError'])
+    return result
+
+
+def run_tool(user, name, function, fields, arguments):
     try:
         unknown = sorted(set(arguments) - set(fields))
         if unknown:
@@ -581,7 +917,7 @@ def call_tool(user, params):
     return {'content': [{'type': 'text', 'text': json.dumps(answer, ensure_ascii=False)}], 'structuredContent': answer, 'isError': False}
 
 
-def answer_request(user, method, params, modern):
+def answer_request(key, method, params, modern):
     if method == 'initialize':
         asked = params.get('protocolVersion')
         return {'protocolVersion': asked if asked in HANDSHAKE_VERSIONS else HANDSHAKE_VERSIONS[0],
@@ -595,7 +931,7 @@ def answer_request(user, method, params, modern):
     if method == 'tools/list':
         return {'tools': tool_definitions(), **listing}
     if method == 'tools/call':
-        return call_tool(user, params)
+        return call_tool(key, params)
     raise RpcError(-32601, f'Method not found: {method[:80]}', status=404 if modern else 200)
 
 
@@ -606,9 +942,9 @@ def mcp():
     if not assistant_access_enabled():
         return rpc_error(-32600, 'An admin has turned off access for AI assistants.', 403)
     scheme, _, raw_key = (request.headers.get('Authorization') or '').partition(' ')
-    user = access_token_user(raw_key.strip()) if scheme.lower() == 'bearer' else None
-    if user is None:
-        response, status = rpc_error(-32600, 'A valid access key is required: create one in Vermicelli, Settings → Security.', 401)
+    key = valid_access_token(raw_key.strip()) if scheme.lower() == 'bearer' else None
+    if key is None:
+        response, status = rpc_error(-32600, 'A valid access key is required: create one in Vermicelli, Settings → AI assistants.', 401)
         response.headers['WWW-Authenticate'] = 'Bearer realm="Vermicelli"' + (', error="invalid_token"' if raw_key else '')
         return response, status
     request.max_content_length = BODY_LIMIT  # also stops a body without a stated length
@@ -629,7 +965,7 @@ def mcp():
         return rpc_error(-32602, 'Invalid params: params must be an object.', request_id=request_id)
     try:
         modern = is_modern(method, params)
-        result = answer_request(user, method, params, modern)
+        result = answer_request(key, method, params, modern)
     except RpcError as error:
         return rpc_error(error.code, error.message, error.status, request_id, error.data)
     if modern:

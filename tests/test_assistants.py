@@ -9,7 +9,7 @@ from test_url import create_user, login_as
 
 import core
 from main import (
-    PLATFORM_ADMIN, PROJECT_USER, AccessToken, Application, ApplicationDeployment, ApplicationMembership,
+    PLATFORM_ADMIN, PROJECT_USER, AccessToken, Application, ApplicationDeployment, AssistantCall, ApplicationMembership,
     ApplicationRepositoryBranch, ChangeLog, DeploymentCheck, DeploymentVersionEvent, Project, ProjectMembership, Version, app, db,
     set_system_setting, utc_now,
 )
@@ -351,3 +351,184 @@ def test_asking_changes_nothing(client, admin, key):
         ask(client, key, tool, **{name: {'application': 'payments-api', 'commit': SHA['1.0.0']}[name] for name in TOOLS[tool][4]})
     after = json.dumps(core.serialize_backup_payload()['data'] if 'data' in core.serialize_backup_payload() else {}, default=str, sort_keys=True)
     assert before == after and admin.feed_seen_at == seen
+
+
+# --- The log of questions ---
+
+def test_questions_are_logged_without_the_answers(client, admin, key):
+    app_obj = make_app()
+    ask(client, key, 'get_application', application=str(app_obj.id))
+    ask(client, key, 'find_commit', commit='deadbeef')
+    ask(client, key, 'get_application', application='x' * 500)
+    ask(client, key, 'get_attention')
+    for method in ('ping', 'tools/list', 'initialize'):
+        rpc(client, key, method)
+    rpc(client, key, 'tools/call', {'name': 'drop_everything'})
+    rpc(client, 'vmr_wrong', 'tools/call', {'name': 'get_attention'})
+    rows = AssistantCall.query.order_by(AssistantCall.id).all()
+    assert [(row.tool, row.subject, row.ok) for row in rows] == [
+        ('get_application', 'payments-api', True), ('find_commit', 'deadbeef', True), ('get_application', 'x' * 120, False), ('get_attention', None, True)]
+    login_as(client, admin)
+    shown = client.get('/api/me/assistant-calls?per_page=3')
+    page = shown.get_json()
+    assert page['total_items'] == 4 and [call['tool'] for call in page['calls']] == ['get_attention', 'get_application', 'find_commit']
+    assert page['calls'][0]['key_name'] == 'laptop' and page['calls'][0]['key_mask'].endswith(key[-4:]) and page['calls'][0]['tool_title'] == 'Needs attention'
+    assert key not in shown.get_data(as_text=True) and '1.3.0' not in shown.get_data(as_text=True)
+    assert [call['tool'] for call in client.get('/api/me/assistant-calls?per_page=3&page=2').get_json()['calls']] == ['get_application']
+
+
+def test_people_see_their_own_questions_and_admins_all(client, admin, key):
+    anna = create_user('anna')
+    ask(client, make_key(anna), 'list_applications')
+    ask(client, key, 'get_attention')
+    login_as(client, anna)
+    assert [call['tool'] for call in client.get('/api/me/assistant-calls').get_json()['calls']] == ['list_applications']
+    assert client.get('/api/system/assistant-calls').status_code == 403
+    login_as(client, admin)
+    assert [call['tool'] for call in client.get('/api/me/assistant-calls').get_json()['calls']] == ['get_attention']
+    assert [call['user'] for call in client.get('/api/system/assistant-calls').get_json()['calls']] == ['root', 'anna']
+
+
+def test_the_log_outlives_a_key_but_not_30_days_or_the_account(client, admin, key):
+    ask(client, key, 'get_attention')
+    ask(client, key, 'list_events')
+    login_as(client, admin)
+    client.delete(f'/api/me/access-keys/{AccessToken.query.one().id}')
+    assert client.get('/api/me/assistant-calls').get_json()['calls'][0]['key_name'] == 'laptop'
+    AssistantCall.query.filter_by(tool='list_events').one().created_at = utc_now() - timedelta(days=31)
+    db.session.commit()
+    assert client.get('/api/me/assistant-calls').get_json()['total_items'] == 1
+    core._alerts_checked_at = None
+    core.run_scheduled_alerts()
+    assert [row.tool for row in AssistantCall.query] == ['get_attention']
+    anna = create_user('anna')
+    ask(client, make_key(anna), 'get_attention')
+    db.session.delete(anna)
+    db.session.commit()
+    assert AssistantCall.query.count() == 1
+    core.clear_application_data()
+    db.session.commit()
+    assert AssistantCall.query.count() == 0
+
+
+def test_an_answer_does_not_depend_on_the_log(client, admin, key, monkeypatch):
+    import blueprints.assistants as assistants
+    monkeypatch.setattr(assistants, 'AssistantCall', lambda **values: 1 / 0)
+    assert ask(client, key, 'get_attention')['total'] == 0
+
+
+# --- Problems, reliability and a summary ---
+
+def add_checks(deployment, *rows):
+    """rows: (hours ago, health, version, response time, error)"""
+    now = utc_now()
+    for hours, health, version, ms, error in rows:
+        db.session.add(DeploymentCheck(deployment_id=deployment.id, checked_at=now - timedelta(hours=hours), health_status=health,
+                                       version=version, response_ms=ms, error=error))
+    db.session.commit()
+
+
+def place(app_obj, environment):
+    return next(item for item in app_obj.deployments if item.deployment_type == environment)
+
+
+def test_an_outage_after_a_release(client, key):
+    app_obj = make_app()
+    production, testing = place(app_obj, 'production'), place(app_obj, 'testing')
+    add_checks(testing, (9, 'healthy', '1.3.0', 50, None), (1, 'unhealthy', '1.3.0', 50, 'late'), (0.5, 'healthy', '1.3.0', 50, None))
+    add_checks(production, (30, 'healthy', '1.1.0', 40, None), (6, 'healthy', '1.1.0', 40, None), (5, 'unhealthy', '1.3.0', 90, '/health answered 500'),
+               (4, 'unhealthy', '1.3.0', 90, '/health answered 500'), (3, 'unhealthy', None, None, 'Connection refused'))
+    found = ask(client, key, 'investigate_problem', application='payments-api')
+    problem = found['problem']
+    assert (problem['environment'], problem['ongoing'], problem['recovered_at'], problem['hours'], problem['failing_checks']) == ('production', True, None, 5.0, 3)
+    assert problem['errors'] == ['/health answered 500', 'Connection refused']
+    assert (problem['version_before'], problem['version_while_failing'], found['outages']) == ('1.1.0', '1.3.0', 2)
+    change = found['last_version_change']
+    assert (change['from'], change['to'], change['hours_before_outage'], change['direction']) == ('1.1.0', '1.3.0', 0, 'to a newer version')
+    assert [(item['version'], item['commit']) for item in change['releases']] == [('1.3.0', SHA['1.3.0']), ('1.2.0', SHA['1.2.0'])]
+    assert 'at the same time' in found['summary'] and 'has been failing' in found['summary']
+    only = ask(client, key, 'investigate_problem', application='payments-api', environment='qa')
+    assert only['problem']['errors'] == ['late'] and only['problem']['ongoing'] is False and only['problem']['hours'] == 0.5 and only['outages'] == 1
+    assert 'last_version_change' not in only and 'did not switch version' in only['summary'] and only['problem']['version_after'] == '1.3.0'
+
+
+def test_an_outage_long_after_a_change_or_after_going_back(client, key):
+    app_obj = make_app(versions=('1.0.0', '1.1.0'), runs={'production': '1.0.0'})
+    production = place(app_obj, 'production')
+    add_checks(production, (50, 'healthy', '1.0.0', 40, None), (40, 'healthy', '1.1.0', 40, None), (10, 'unhealthy', None, None, None), (8, 'reachable', '1.0.0', 40, None))
+    found = ask(client, key, 'investigate_problem', application='payments-api')
+    assert found['last_version_change']['hours_before_outage'] == 30.0 and '30.0 hours earlier' in found['summary']
+    assert found['problem']['version_after'] == '1.0.0' and found['problem']['errors'] == [] and 'since version 3.4.0' in found['problem']['errors_note']
+    assert ask(client, key, 'get_application', application='payments-api')['outages_30_days'] == {'count': 1, 'ongoing': 0, 'mean_hours_to_recover': 2.0}
+    add_checks(production, (2, 'unhealthy', '1.0.0', 40, 'again'))
+    found = ask(client, key, 'investigate_problem', application='payments-api')
+    assert found['problem']['errors'] == ['again'] and found['last_version_change']['direction'] == 'back to an older version'
+
+
+def test_nothing_to_investigate(client, key):
+    app_obj = make_app()
+    assert 'cannot tell' in ask(client, key, 'investigate_problem', application='payments-api')['summary']
+    add_checks(place(app_obj, 'testing'), (1, 'unhealthy', None, None, 'late'))
+    assert 'may have started earlier' in ask(client, key, 'investigate_problem', application='payments-api')['summary']
+    DeploymentCheck.query.delete()
+    add_checks(place(app_obj, 'production'), (1, 'healthy', '1.1.0', 40, None))
+    quiet = ask(client, key, 'investigate_problem', application='payments-api')
+    assert quiet['problem'] is None and 'No failing check in the last 30 days, out of 1.' == quiet['summary']
+    assert 'has no staging deployment' in ask(client, key, 'investigate_problem', application='payments-api', environment='staging')
+    make_app(name='bare', runs={'production': '1.0.0'})
+    db.session.delete(Application.query.filter_by(name='bare').one().deployments[0])
+    db.session.commit()
+    for tool in ('investigate_problem', 'get_reliability'):
+        assert 'has no deployments' in ask(client, key, tool, application='bare')
+
+
+def test_reliability_by_day_and_version(client, key):
+    app_obj = make_app()
+    add_checks(place(app_obj, 'production'), *[(60 + index, 'healthy', '1.0.0', 100 + index, None) for index in range(10)],
+               *[(20 + index, 'healthy', 'v1.1.0', 300, None) for index in range(8)], (19, 'unhealthy', '1.1.0', 9000, 'slow'), (17, 'reachable', None, 300, None))
+    answer = ask(client, key, 'get_reliability', application='payments-api')
+    assert [item['environment'] for item in answer['deployments']] == ['production', 'testing']
+    production, testing = answer['deployments']
+    assert (production['checks'], production['uptime_percent'], production['outages'], production['ongoing'], production['downtime_hours']) == (20, 95.0, 1, False, 2.0)
+    assert [(item['version'], item['checks'], item['uptime_percent'], item['response']) for item in production['by_version']] == [
+        ('1.0.0', 10, 100.0, {'median_ms': 104, 'p95_ms': 109}), ('v1.1.0', 9, 88.89, {'median_ms': 300, 'p95_ms': 300})]
+    assert sum(day['checks'] for day in production['by_day']) == 20 and [day['date'] for day in production['by_day']] == sorted(day['date'] for day in production['by_day'])
+    assert testing['uptime_percent'] is None and testing['response'] is None and testing['by_day'] == []
+    assert len(ask(client, key, 'get_reliability', application='payments-api', environment='prod', days=1)['deployments']) == 1
+
+
+def test_a_summary_of_releases(client, key):
+    app_obj = make_app()
+    other = make_app(name='billing', project='Money', versions=('1.0.0',), runs={'production': '1.0.0'})
+    db.session.add(DeploymentVersionEvent(application_id=app_obj.id, deployment_id=place(app_obj, 'testing').id, deployment_type='testing', version='1.3.0'))
+    Version.query.filter_by(application_id=other.id).one().notes = 'n' * 5000
+    db.session.commit()
+    summary = ask(client, key, 'release_summary')
+    assert summary['total'] == 5 and summary['applications'] == [{'name': 'payments-api', 'releases': 4}, {'name': 'billing', 'releases': 1}]
+    by_version = {item['version']: item for item in summary['releases'] if item['application'] == 'payments-api'}
+    states = {number: [place['state'] for place in item['deployments']] for number, item in by_version.items()}
+    assert states == {'1.3.0': ['running', 'older'], '1.2.0': ['newer', 'older'], '1.1.0': ['newer', 'running'], '1.0.0': ['newer', 'newer']}
+    assert by_version['1.3.0']['deployments'][0]['arrived_at'] and by_version['1.2.0']['deployments'][0]['arrived_at'] is None
+    assert len(next(item for item in summary['releases'] if item['application'] == 'billing')['notes']) < 700
+    assert ask(client, key, 'release_summary', project='money')['total'] == 1
+    assert ask(client, key, 'release_summary', days=2)['total'] == 2 and ask(client, key, 'release_summary', limit=2)['shown'] == 2
+
+
+def test_the_new_questions_keep_to_what_the_owner_sees(client, admin):
+    make_app(name='secret-app', project='Hidden')
+    key = make_key(create_user('anna'))
+    for tool in ('investigate_problem', 'get_reliability'):
+        assert 'No application' in ask(client, key, tool, application='secret-app')
+    assert ask(client, key, 'release_summary')['total'] == 0
+    assert 'No project' in ask(client, key, 'release_summary', project='Hidden')
+
+
+def test_a_failing_check_keeps_its_reason(client, admin):
+    production = place(make_app(), 'production')
+    down = {'status_code': 500, 'response': '', 'error': None, 'ms': 12}
+    core.check_application_deployment(production, ({'base': down, 'version': down, 'health': down}, 'unhealthy'))
+    fine = {'status_code': 200, 'response': '{"status": "ok"}', 'error': None, 'ms': 12}
+    core.check_application_deployment(production, ({'base': fine, 'version': fine, 'health': fine}, 'healthy'))
+    db.session.commit()
+    first, second = DeploymentCheck.query.order_by(DeploymentCheck.id).all()
+    assert '500' in first.error and second.error is None
