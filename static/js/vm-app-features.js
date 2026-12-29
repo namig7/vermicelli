@@ -74,6 +74,8 @@
         else toast({ type: 'error', text: 'Copy failed. Select the text and copy it manually.' });
     }
 
+    window.VM = Object.assign(window.VM || {}, { copy: copy });
+
     function fallbackCopy(text) {
         const area = el('textarea', { style: 'position:fixed;opacity:0;top:0;left:0', 'aria-hidden': 'true' });
         area.value = text;

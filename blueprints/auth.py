@@ -56,6 +56,7 @@ from core import (
     save_mail_config,
     SETTING_BASE_URL,
     truthy_request_value,
+    AccessToken,
     UserSession,
     setup_database_config_from_request,
     start_user_session,
@@ -283,6 +284,7 @@ def password_link_page(token, purpose):
     user.email_pending_at = None  # the link came to this address
     clear_sign_in_failures(user)
     UserSession.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+    AccessToken.query.filter_by(user_id=user.id).delete(synchronize_session=False)
     log_change('updated', 'user', user.id, user.username,
                {'invitation': 'Accepted the invitation.',
                 'confirm-email': 'Confirmed the email address and chose a password.'

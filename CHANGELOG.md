@@ -3,6 +3,12 @@
 All notable changes to Vermicelli. Versions follow [Semantic Versioning](https://semver.org/).
 The version shown in the app comes from `APP_VERSION` in `core.py`; keep the two in step.
 
+## 3.4.0
+
+- **AI assistants (MCP).** Claude Code, Codex and other assistants that support the Model Context Protocol can read Vermicelli at `/mcp`: applications, one application in detail, the difference between two environments, releases, the release a commit went out with, *Needs attention* and recent events.
+- **Personal access keys** in *Settings → Security*. A key only reads, sees only what its owner can see, works for 30 days, 90 days or a year, and is shown once. Creating one asks for the password. Setting a new password with a link from email deletes the keys, and they are not part of backups.
+- Admins can stop all keys at once with *System settings → General → AI assistants*.
+
 ## 3.3.0
 
 - **Sign-in limit.** After 5 wrong passwords for an account from one address, the sign-in waits 15 minutes. One address trying many accounts, and one account tried from many addresses, are stopped after 30. Pauses are written to the change log; a new password ends them.

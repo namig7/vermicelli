@@ -407,7 +407,12 @@
         });
         select.val(payload.default_language);
         $('#signupToggle').prop('checked', !!payload.self_signup).prop('disabled', !payload.can_edit);
+        $('#assistantsToggle').prop('checked', !!payload.assistant_access).prop('disabled', !payload.can_edit);
     }
+    $('#assistantsToggle').on('change', function() {
+        const on = this.checked;
+        saveSystem({ assistant_access: on }, '#assistantsMessage', on ? 'Saved. Personal keys work.' : 'Saved. No assistant can read Vermicelli now.');
+    });
     $('#signupToggle').on('change', function() {
         const on = this.checked;
         saveSystem({ self_signup: on }, '#signupMessage', on ? 'Saved. The sign-in page links to sign-up.' : 'Saved. Only admins can create accounts now.');

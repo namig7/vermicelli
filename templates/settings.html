@@ -258,6 +258,59 @@
                 </table>
             </div>
         </section>
+
+        <section class="settings-panel mt-6 p-6" id="settingsKeys" aria-labelledby="settingsKeysTitle">
+            <div class="settings-group-head">
+                <h2 id="settingsKeysTitle" class="vm-card-title">AI assistants</h2>
+                <p class="settings-group-desc">Let Claude Code, Codex or another assistant that supports MCP ask Vermicelli what runs where. A key only reads, and only what you can see. The answers go to the company that runs the assistant.</p>
+            </div>
+            <p id="settingsKeysOff" class="settings-keys-note mt-4" hidden>An admin has turned off access for AI assistants. Keys do not work now.</p>
+            <div id="settingsKeysList" class="vm-table-wrap mt-4" hidden>
+                <table class="vm-table settings-sessions-table">
+                    <thead>
+                        <tr><th scope="col">Name</th><th scope="col">Key</th><th scope="col">Works until</th><th scope="col">Last used</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+                    </thead>
+                    <tbody id="settingsKeysBody"></tbody>
+                </table>
+            </div>
+            <form id="settingsKeyForm" class="settings-key-form mt-4" autocomplete="off" novalidate>
+                <div class="vm-field">
+                    <label class="vm-label" for="settingsKeyName">Name</label>
+                    <input id="settingsKeyName" class="vm-input" type="text" maxlength="80" placeholder="Claude Code on my laptop" autocomplete="off">
+                </div>
+                <div class="vm-field">
+                    <label class="vm-label" for="settingsKeyDays">Works for</label>
+                    <select id="settingsKeyDays" class="vm-input">
+                        <option value="30">30 days</option>
+                        <option value="90" selected>90 days</option>
+                        <option value="365">1 year</option>
+                    </select>
+                </div>
+                <div class="vm-field">
+                    <label class="vm-label" for="settingsKeyPassword">Current password</label>
+                    <input id="settingsKeyPassword" class="vm-input" type="password" autocomplete="current-password">
+                </div>
+                <button type="submit" class="vm-btn vm-btn-primary">Create key</button>
+            </form>
+            <p id="settingsKeysMessage" class="mt-3 text-sm" role="status"></p>
+            <div id="settingsKeyNew" class="settings-key-new mt-4" tabindex="-1" hidden>
+                <h3 class="settings-key-title">Your new key</h3>
+                <p class="settings-group-desc">Copy it now: it is not shown again.</p>
+                <div class="settings-key-row">
+                    <input id="settingsKeyValue" class="vm-input vm-mono" type="text" readonly aria-label="Your new key" data-i18n-skip>
+                    <button type="button" class="vm-btn vm-btn-secondary" data-copy-from="settingsKeyValue">Copy</button>
+                </div>
+                <div class="vm-code mt-4">
+                    <div class="vm-code-head"><span data-i18n-skip>Claude Code</span><button type="button" class="vm-btn vm-btn-ghost vm-btn-sm" data-copy-from="settingsKeyClaude">Copy</button></div>
+                    <pre><code id="settingsKeyClaude" data-i18n-skip></code></pre>
+                </div>
+                <div class="vm-code mt-4">
+                    <div class="vm-code-head"><span data-i18n-skip>Codex</span><button type="button" class="vm-btn vm-btn-ghost vm-btn-sm" data-copy-from="settingsKeyCodex">Copy</button></div>
+                    <pre><code id="settingsKeyCodex" data-i18n-skip></code></pre>
+                </div>
+                <p class="settings-group-desc mt-3">Run the command in a terminal on the computer with the assistant. For Codex, also keep the first line in your shell profile.</p>
+            </div>
+        </section>
     </section>
 
     <section id="activityTab" class="settings-tab-panel hidden" role="tabpanel" aria-labelledby="activityTabButton">

@@ -29,6 +29,8 @@ from core import (
     enabled_git_providers,
     default_language,
     self_signup_enabled,
+    SETTING_ASSISTANTS,
+    assistant_access_enabled,
     SETTING_SELF_SIGNUP,
     GIT_PROVIDERS,
     SETTING_GIT_PROVIDERS,
@@ -473,6 +475,10 @@ def system_settings_api():
             enabled = bool(payload.get('self_signup'))
             set_system_setting(SETTING_SELF_SIGNUP, 'on' if enabled else 'off')
             log_change('updated', 'system_settings', None, 'Sign-up', 'People can create their own accounts.' if enabled else 'Sign-up from the sign-in page turned off.', current)
+        if 'assistant_access' in payload:
+            enabled = bool(payload.get('assistant_access'))
+            set_system_setting(SETTING_ASSISTANTS, 'on' if enabled else 'off')
+            log_change('updated', 'system_settings', None, 'AI assistants', 'AI assistants can read with a personal key.' if enabled else 'Access for AI assistants turned off.', current)
         if 'default_language' in payload:
             code = payload.get('default_language')
             if code not in LANGUAGES:
@@ -493,6 +499,7 @@ def system_settings_api():
         'git_provider_choices': [{'code': code, 'label': label} for code, label in GIT_PROVIDERS.items()],
         'default_language': default_language() or DEFAULT_LANGUAGE,
         'self_signup': self_signup_enabled(),
+        'assistant_access': assistant_access_enabled(),
         'languages': [{'code': code, 'label': label} for code, label in LANGUAGES.items()],
         'can_edit': has_platform_role(current, PLATFORM_ADMIN),
     })

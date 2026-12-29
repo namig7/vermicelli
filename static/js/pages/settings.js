@@ -751,7 +751,7 @@ var settingsTimezoneOptions = JSON.parse(document.getElementById('settingsData')
     function openSettingsTab(tabId, updateHash) {
         if (!document.getElementById(tabId)) tabId = 'profileTab';
         switchSettingsTab(tabId);
-        if (tabId === 'securityTab') loadSessions();
+        if (tabId === 'securityTab') { loadSessions(); loadKeys(); }
         if (tabId === 'activityTab') loadActivity();
         if (updateHash && window.history && window.history.replaceState) {
             const hash = tabId === 'profileTab' ? '' : '#' + tabId.replace(/Tab$/, '');
@@ -872,6 +872,85 @@ var settingsTimezoneOptions = JSON.parse(document.getElementById('settingsData')
 
     $('#settingsSignOutOthers').on('click', function() { signOutAll(true); });
     $('#settingsSignOutAll').on('click', function() { signOutAll(false); });
+
+    /* AI assistants: personal read-only keys */
+    function keyRow(item) {
+        const until = item.expired ? '<span class="vm-badge vm-badge-danger">Expired</span>' : escapeHtml(item.expires_display);
+        const used = item.last_used_display
+            ? `<div class="settings-session-device"><span>${escapeHtml(item.last_used_display)}</span><small title="${escapeHtml(item.last_used_by)}">${escapeHtml([item.last_used_ip, item.last_used_by].filter(Boolean).join(' · '))}</small></div>`
+            : 'Never';
+        return `<tr>
+            <td data-label="Name" class="font-medium" data-i18n-skip>${escapeHtml(item.name)}</td>
+            <td data-label="Key" class="font-mono text-sm" data-i18n-skip>${escapeHtml(item.mask)}</td>
+            <td data-label="Works until">${until}</td>
+            <td data-label="Last used">${used}</td>
+            <td class="text-right"><button type="button" class="btn btn-secondary" data-delete-key="${item.id}">Delete</button></td>
+        </tr>`;
+    }
+
+    function loadKeys() {
+        $.getJSON('/api/me/access-keys').done(function(data) {
+            const rows = data.keys || [];
+            $('#settingsKeysBody').html(rows.map(keyRow).join(''));
+            $('#settingsKeysList').prop('hidden', !rows.length);
+            $('#settingsKeysOff').prop('hidden', !!data.enabled);
+            $('#settingsKeyForm').prop('hidden', !data.enabled);
+        }).fail(function(error) {
+            showMessage('#settingsKeysMessage', requestError(error), true);
+        });
+    }
+
+    $('#settingsKeyForm').on('submit', function(event) {
+        event.preventDefault();
+        const button = $(this).find('button[type="submit"]').prop('disabled', true);
+        $.ajax({
+            url: '/api/me/access-keys',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ name: $('#settingsKeyName').val(), days: Number($('#settingsKeyDays').val()), password: $('#settingsKeyPassword').val() })
+        }).done(function(data) {
+            showMessage('#settingsKeysMessage', '', false);
+            $('#settingsKeyName').val('');
+            $('#settingsKeyValue').val(data.key);
+            $('#settingsKeyClaude').text(`claude mcp add --scope user --transport http vermicelli ${data.url} --header "Authorization: Bearer ${data.key}"`);
+            $('#settingsKeyCodex').text(`export VERMICELLI_KEY="${data.key}"\ncodex mcp add vermicelli --url ${data.url} --bearer-token-env-var VERMICELLI_KEY`);
+            $('#settingsKeyNew').prop('hidden', false).trigger('focus');
+            loadKeys();
+        }).fail(function(error) {
+            showMessage('#settingsKeysMessage', requestError(error), true);
+        }).always(function() {
+            $('#settingsKeyPassword').val('');
+            button.prop('disabled', false);
+        });
+    });
+
+    $('#settingsKeys').on('click', '[data-copy-from]', function() {
+        const source = document.getElementById(this.getAttribute('data-copy-from'));
+        VM.copy(source.value || source.textContent, 'Text');
+    });
+
+    $('#settingsKeys').on('click', '[data-delete-key]', function() {
+        const id = $(this).data('delete-key');
+        Swal.fire({
+            title: 'Delete this key?',
+            text: 'The assistant that uses it can no longer read Vermicelli.',
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Delete',
+            cancelButtonText: 'Cancel',
+            customClass: { confirmButton: 'btn btn-primary', cancelButton: 'btn btn-secondary', actions: 'flex justify-center space-x-4' },
+            buttonsStyling: false
+        }).then(function(result) {
+            if (!result.isConfirmed) return;
+            $.ajax({ url: `/api/me/access-keys/${id}`, method: 'DELETE' }).done(function(data) {
+                $('#settingsKeyNew').prop('hidden', true);
+                showMessage('#settingsKeysMessage', data.message, false);
+                loadKeys();
+            }).fail(function(error) {
+                showMessage('#settingsKeysMessage', requestError(error), true);
+            });
+        });
+    });
 
     /* My activity */
     let activityKind = 'all';

@@ -275,7 +275,7 @@ def is_from_vermicelli(secret, headers, body):          # body: the raw bytes
     <ul>
         <li><strong>Perfil</strong> — avatar (tus iniciales o una letra de pasta, y un color), nombre, correo, puesto, organización, departamento y ubicación, y el acceso que tienes.</li>
         <li><strong>Preferencias</strong> — idioma, zona horaria y formato de fecha; tema y densidad de tablas; página de inicio; módulos de la resumen. Los cambios se guardan al momento.</li>
-        <li><strong>Seguridad</strong> — tu contraseña y cada navegador con sesión abierta, con dispositivo, dirección y hora. Cierra una sesión, todas las demás o todas.</li>
+        <li><strong>Seguridad</strong> — tu contraseña y cada navegador con sesión abierta, con dispositivo, dirección y hora. Cierra una sesión, todas las demás o todas. Aquí están también las claves para <a href="#doc-assistants">asistentes de IA</a>.</li>
         <li><strong>Mi actividad</strong> — versiones que publicaste y cambios que guardaste.</li>
     </ul>
     {{ shot('settings-profile', 'Perfil.') }}
@@ -357,6 +357,45 @@ ENV GIT_SHA=$GIT_SHA
     <p>La respuesta incluye también <code>commit</code> y <code>commit_verified</code>. Con <code>--require-commit</code>, <code>update.sh</code> solo acepta un despliegue que informe el commit publicado.</p>
     <h3>Otras respuestas de la API</h3>
     <p><code>GET /api/application/&lt;id&gt;</code> devuelve una aplicación con sus versiones y enlaces (usuarios con sesión). La respuesta de una publicación incluye <code>application_url</code>, construida con la URL de Vermicelli.</p>
+</section>
+
+<section id="doc-assistants">
+    <h2>Asistentes de IA</h2>
+    <p>Claude Code, Codex y otros asistentes compatibles con MCP (Model Context Protocol) pueden preguntar a Vermicelli qué se ejecuta y dónde. Solo leen: así no se puede publicar ni cambiar nada.</p>
+    <h3>Conectar un asistente</h3>
+    <p>Abre <strong>Ajustes → Seguridad → Asistentes de IA</strong>, pon nombre a la clave, elige cuánto dura y escribe tu contraseña. La clave se muestra una sola vez, junto con el comando listo. Ejecútalo en una terminal del equipo donde está el asistente:</p>
+    {% call code('Claude Code') %}claude mcp add --scope user --transport http vermicelli {{ base_url }}/mcp --header "Authorization: Bearer $VERMICELLI_KEY"{% endcall %}
+    {% call code('Codex') %}export VERMICELLI_KEY="vmr_…"
+codex mcp add vermicelli --url {{ base_url }}/mcp --bearer-token-env-var VERMICELLI_KEY{% endcall %}
+    <p>Otros asistentes necesitan la dirección <code>{{ base_url }}/mcp</code> (Streamable HTTP) y la cabecera <code>Authorization: Bearer</code> con la clave. Un asistente en la nube, como Claude en la web, no llega a una dirección dentro de tu red y puede pedir OAuth, que Vermicelli no ofrece.</p>
+    <h3>Qué puede responder</h3>
+    <p>Pregunta con tus palabras, por ejemplo:</p>
+    <ul>
+        <li>¿Qué hay en producción de payments-api y qué llegaría desde pruebas?</li>
+        <li>¿El commit <code>4f9c2d1</code> ya llegó a producción?</li>
+        <li>¿Qué requiere atención y por dónde empiezo?</li>
+        <li>¿Qué cambió antes de la última caída?</li>
+    </ul>
+    <div class="vm-table-wrap"><table class="vm-table">
+        <thead><tr><th>Herramienta</th><th>Respuesta</th></tr></thead>
+        <tbody>
+            <tr><td><code>list_applications</code></td><td>Aplicaciones, su última versión y qué ejecuta cada despliegue</td></tr>
+            <tr><td><code>get_application</code></td><td>Una aplicación en detalle: commits, salud, rama principal, caídas</td></tr>
+            <tr><td><code>compare_environments</code></td><td>Versiones, notas y commits que están en un entorno y aún no en otro</td></tr>
+            <tr><td><code>list_releases</code></td><td>Historial de versiones, si cada una llegó y dónde se ejecuta</td></tr>
+            <tr><td><code>find_commit</code></td><td>Con qué versión salió un commit y qué despliegues lo tienen. Vermicelli conoce el commit de cada versión y los commits citados en las notas, no todo el historial.</td></tr>
+            <tr><td><code>get_attention</code></td><td>La misma lista que en el Resumen: aplicaciones que puede cambiar el dueño de la clave</td></tr>
+            <tr><td><code>list_events</code></td><td>Versiones, despliegues, caídas y recuperaciones, lo más reciente primero</td></tr>
+        </tbody>
+    </table></div>
+    <h3>Qué tener en cuenta</h3>
+    <ul>
+        <li>Una clave ve lo mismo que su dueño y deja de funcionar con la cuenta. Elimínala en el mismo sitio cuando no la necesites. Una contraseña nueva con un enlace del correo elimina todas tus claves.</li>
+        <li>Las respuestas, con notas y mensajes de commits, van a la empresa que ofrece el asistente.</li>
+        <li>Las notas y los mensajes de commits los escriben muchas personas. Vermicelli pide al asistente que los trate como datos, pero revisa lo que propone.</li>
+        <li>Sin HTTPS la clave viaja sin cifrar. Usa HTTP solo dentro de una red de confianza.</li>
+        <li>Los administradores pueden detener todas las claves en <strong>Ajustes del sistema → General → Asistentes de IA</strong>.</li>
+    </ul>
 </section>
 
 <section id="doc-feedback">

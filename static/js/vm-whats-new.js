@@ -11,6 +11,14 @@
 
     const SECTIONS = [
         {
+            icon: 'terminal', title: 'AI assistants',
+            items: [
+                'Claude Code, Codex and other MCP assistants can ask Vermicelli what runs where.',
+                'Compare environments, find the release of a commit, and see what changed before a problem.',
+                'Personal keys that only read, with an end date, in Settings → Security.'
+            ]
+        },
+        {
             icon: 'shield-check', title: 'Reliability and protection',
             items: [
                 'The sign-in waits 15 minutes after several wrong passwords.',

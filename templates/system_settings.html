@@ -128,6 +128,20 @@
             </div>
             <p id="signupMessage" class="mt-2 text-sm" role="status"></p>
         </form>
+        <form id="assistantsForm" class="vm-base-url-form mt-8" novalidate>
+            <div class="vm-setting-switch">
+                <div>
+                    <label for="assistantsToggle" class="block text-sm font-semibold text-gray-800">AI assistants</label>
+                    <p class="mt-1 text-sm text-gray-500">Let people connect Claude Code, Codex and other MCP assistants with a personal key from their settings. An assistant only reads what its owner can see, and sends the answers to the company that runs it. Turn it off to stop all keys at once.</p>
+                </div>
+                <label class="vm-switch">
+                    <input id="assistantsToggle" type="checkbox" aria-describedby="assistantsMessage">
+                    <span class="vm-switch-track" aria-hidden="true"></span>
+                    <span class="sr-only">Allow AI assistants</span>
+                </label>
+            </div>
+            <p id="assistantsMessage" class="mt-2 text-sm" role="status"></p>
+        </form>
         <form id="defaultLanguageForm" class="vm-base-url-form mt-8" novalidate>
             <label for="defaultLanguageSelect" class="block text-sm font-semibold text-gray-800">Default language</label>
             <p class="mt-1 text-sm text-gray-500">Used on the sign-in page and for people who have not picked a language in their account settings.</p>

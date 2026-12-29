@@ -275,7 +275,7 @@ def is_from_vermicelli(secret, headers, body):          # body: the raw bytes
     <ul>
         <li><strong>Profile</strong> — avatar (your initials or one pasta letter, and a colour), name, e-mail, job title, organization, department and location, and the access you have.</li>
         <li><strong>Preferences</strong> — language, time zone and date format; theme and table density; the start page; the Overview modules. Changes are saved at once.</li>
-        <li><strong>Security</strong> — your password and every browser signed in to your account, with device, address and time. Sign out one session, all others, or everywhere.</li>
+        <li><strong>Security</strong> — your password and every browser signed in to your account, with device, address and time. Sign out one session, all others, or everywhere. Keys for <a href="#doc-assistants">AI assistants</a> are here too.</li>
         <li><strong>My activity</strong> — releases you made and changes you saved.</li>
     </ul>
     {{ shot('settings-profile', 'Profile.') }}
@@ -357,6 +357,45 @@ ENV GIT_SHA=$GIT_SHA
     <p>The answer also has <code>commit</code> and <code>commit_verified</code>. Add <code>--require-commit</code> to <code>update.sh</code> to accept only a deployment that reports the released commit.</p>
     <h3>Other API answers</h3>
     <p><code>GET /api/application/&lt;id&gt;</code> returns an application with its versions and links (signed-in users). The answer of a release includes <code>application_url</code>, built from the Vermicelli URL.</p>
+</section>
+
+<section id="doc-assistants">
+    <h2>AI assistants</h2>
+    <p>Claude Code, Codex and other assistants that support MCP (Model Context Protocol) can ask Vermicelli what runs where. They only read; nothing can be released or changed this way.</p>
+    <h3>Connect an assistant</h3>
+    <p>Open <strong>Settings → Security → AI assistants</strong>, name the key, choose how long it works and enter your password. The key is shown once, together with the ready command. Run it in a terminal on the computer with the assistant:</p>
+    {% call code('Claude Code') %}claude mcp add --scope user --transport http vermicelli {{ base_url }}/mcp --header "Authorization: Bearer $VERMICELLI_KEY"{% endcall %}
+    {% call code('Codex') %}export VERMICELLI_KEY="vmr_…"
+codex mcp add vermicelli --url {{ base_url }}/mcp --bearer-token-env-var VERMICELLI_KEY{% endcall %}
+    <p>Other assistants need the address <code>{{ base_url }}/mcp</code> (Streamable HTTP) and the header <code>Authorization: Bearer</code> with the key. An assistant that runs in the cloud, such as Claude on the web, cannot reach an address inside your network and may ask for OAuth, which Vermicelli does not offer.</p>
+    <h3>What it can answer</h3>
+    <p>Ask in your own words, for example:</p>
+    <ul>
+        <li>What runs in production for payments-api, and what would go there from testing?</li>
+        <li>Has commit <code>4f9c2d1</code> reached production?</li>
+        <li>What needs attention, and where should I start?</li>
+        <li>What changed before the last outage?</li>
+    </ul>
+    <div class="vm-table-wrap"><table class="vm-table">
+        <thead><tr><th>Tool</th><th>Answer</th></tr></thead>
+        <tbody>
+            <tr><td><code>list_applications</code></td><td>Applications, their latest release and what each deployment runs</td></tr>
+            <tr><td><code>get_application</code></td><td>One application in detail: commits, health, default branch, outages</td></tr>
+            <tr><td><code>compare_environments</code></td><td>Releases, notes and commits that are in one environment but not yet in another</td></tr>
+            <tr><td><code>list_releases</code></td><td>Release history, whether each release arrived and where it runs</td></tr>
+            <tr><td><code>find_commit</code></td><td>The release a commit went out with and the deployments that have it. Vermicelli knows the commit of each release and the commits named in release notes, not the whole history.</td></tr>
+            <tr><td><code>get_attention</code></td><td>The same list as on the Overview: applications the owner of the key can change</td></tr>
+            <tr><td><code>list_events</code></td><td>Releases, deploys, outages and recoveries, newest first</td></tr>
+        </tbody>
+    </table></div>
+    <h3>What to keep in mind</h3>
+    <ul>
+        <li>A key sees what its owner sees, and stops with the account. Delete it in the same place when you no longer need it. A new password set with a link from email deletes all your keys.</li>
+        <li>The answers, with release notes and commit messages, go to the company that runs the assistant.</li>
+        <li>Release notes and commit messages are written by many people. Vermicelli tells the assistant to treat them as data, but check what it suggests.</li>
+        <li>Without HTTPS the key travels unencrypted. Use plain HTTP only inside a network you trust.</li>
+        <li>Admins can stop all keys with <strong>System settings → General → AI assistants</strong>.</li>
+    </ul>
 </section>
 
 <section id="doc-feedback">

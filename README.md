@@ -50,6 +50,7 @@ A new design, a new overview and much more than version numbers: deployments and
 - Projects with managers and operators, read-only or read-write access per application, project statuses and pins.
 - An overview for each person: starred applications, an activity feed, *Needs attention* with one-click checks, and charts.
 - Notifications in the header, email, and Slack, Teams or JSON webhooks per project: signed, repeated until they arrive, with a log.
+- AI assistants: Claude Code, Codex and other MCP clients can ask what runs where, compare environments and find the release of a commit. Read only, with personal keys.
 - Email through your SMTP server (optional): password reset from the sign-in page, invitations for new users, address confirmation at sign-up and outage messages to the application owner and the on-call contact.
 - An activity log of every change: who, what and when.
 

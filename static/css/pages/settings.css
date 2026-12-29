@@ -159,3 +159,18 @@ html:not(#vm-a):not(#vm-b) .account-settings-page .settings-panel:not(.settings-
 html:not(#vm-a):not(#vm-b) .account-settings-page .settings-panel > div:first-child > .settings-group-head { padding-bottom: var(--space-4); margin-bottom: var(--space-4); background: var(--vm-wave) repeat-x 0 100% / 24px 6px; }
 html:not(#vm-a):not(#vm-b) .account-settings-page .settings-row { border-top: 0; background: var(--vm-wave) repeat-x 0 0 / 24px 6px; padding-top: calc(var(--space-3) + 6px); }
 html:not(#vm-a):not(#vm-b) .account-settings-page .settings-row:first-child { background: none; padding-top: var(--space-3); }
+
+/* AI assistants: the form for a new key and the key itself */
+.account-settings-page .settings-key-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(8rem, 1fr) minmax(0, 1.5fr) auto; gap: var(--space-3); align-items: end; }
+.account-settings-page .settings-key-form[hidden] { display: none; }
+.account-settings-page .settings-key-new { padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); }
+.account-settings-page .settings-key-new:focus { outline: none; }
+.account-settings-page .settings-key-new .vm-code { background: var(--surface); }
+.account-settings-page .settings-key-new .vm-code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.account-settings-page .settings-key-title { margin: 0; color: var(--ink); font: 600 15px/22px var(--font-sans); }
+.account-settings-page .settings-key-row { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+.account-settings-page .settings-key-row .vm-input { flex: 1 1 auto; min-width: 0; }
+.account-settings-page .settings-keys-note { color: var(--ink-muted); font-size: 14px; }
+@media (max-width: 860px) {
+    .account-settings-page .settings-key-form { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+}

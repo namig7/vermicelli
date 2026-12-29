@@ -106,7 +106,7 @@ def static_file_version(endpoint, values):
 
 
 # The release shown in the footer, on About and in "What's new" (keep CHANGELOG.md in step).
-APP_VERSION = '3.3.0'
+APP_VERSION = '3.4.0'
 # The public website: landing page, install guide and documentation (scripts/build_site.py).
 WEBSITE_URL = 'https://namig7.github.io/vermicelli/'
 DOCKER_HUB_URL = 'https://hub.docker.com/r/namigg/vermicelli'
@@ -190,6 +190,9 @@ DEFAULT_TIMEZONE = 'UTC'
 DEFAULT_DATETIME_FORMAT = 'iso_24'
 DEFAULT_RELEASE_NOTES = 'No release notes available.'
 API_KEY_PREFIX = 'vmc'
+ACCESS_TOKEN_PREFIX = 'vmr'                   # personal access keys: read only
+ACCESS_TOKEN_DAYS = (30, 90, 365)             # how long a key may work; there is no key without an end
+ACCESS_TOKEN_LIMIT = 20                       # per user
 VERSIONING_SEMVER = 'semver'
 VERSIONING_SEMVER_PRERELEASE = 'semver_prerelease'
 VERSIONING_SEMVER_BUILD = 'semver_build'
@@ -1910,6 +1913,7 @@ class User(db.Model):
     application_memberships = db.relationship('ApplicationMembership', back_populates='user', cascade='all, delete-orphan')
     version_increments = db.relationship('VersionIncrement', back_populates='user', cascade='all, delete-orphan')
     login_sessions = db.relationship('UserSession', cascade='all, delete-orphan', lazy='dynamic')
+    access_tokens = db.relationship('AccessToken', back_populates='user', cascade='all, delete-orphan', lazy='dynamic')
     favorites = db.relationship('UserFavorite', cascade='all, delete-orphan')
 
     def set_password(self, password):
@@ -2168,6 +2172,25 @@ class UserSession(db.Model):
     user_agent = db.Column(db.String(255))
 
 
+class AccessToken(db.Model):
+    """A personal key an AI assistant sends to /mcp. It reads what its owner can see and changes nothing.
+    Only the hash is stored: the key itself is shown once."""
+    __tablename__ = 'access_tokens'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = db.Column(db.String(80), nullable=False)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    last4 = db.Column(db.String(4), nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    last_used_at = db.Column(db.DateTime)
+    last_used_ip = db.Column(db.String(64))
+    last_used_by = db.Column(db.String(120))    # the program, from its User-Agent
+
+    user = db.relationship('User', back_populates='access_tokens')
+
+
 class UserFavorite(db.Model):
     """An application the user starred for the overview."""
     __tablename__ = 'user_favorites'
@@ -2266,6 +2289,7 @@ EXAMPLE_BASE_URL = 'https://vermicelli.example.com'
 SETTING_GIT_PROVIDERS = 'git_providers'
 SETTING_DEFAULT_LANGUAGE = 'default_language'
 SETTING_SELF_SIGNUP = 'self_signup'
+SETTING_ASSISTANTS = 'assistant_access'
 SIGNUP_MIN_PASSWORD = 8
 GIT_PROVIDERS = {'github': 'GitHub', 'gitlab': 'GitLab', 'bitbucket': 'Bitbucket'}
 
@@ -2543,6 +2567,53 @@ def is_valid_username(value):
 def self_signup_enabled():
     """Whether people can create their own (plain user) account from the sign-in page. On until an admin turns it off."""
     return get_system_setting(SETTING_SELF_SIGNUP, 'on') != 'off'
+
+
+def assistant_access_enabled():
+    """Whether AI assistants may read through /mcp. Without a key nobody can, so it is on until an admin turns it off."""
+    return get_system_setting(SETTING_ASSISTANTS, 'on') == 'on'
+
+
+def create_access_token(user, name, days, now=None):
+    """Add a personal key. Returns (row, key); the key cannot be read again."""
+    now = now or utc_now()
+    raw_key = f'{ACCESS_TOKEN_PREFIX}_{secrets.token_urlsafe(32)}'
+    row = AccessToken(user_id=user.id, name=name, token_hash=api_key_hash(raw_key), last4=raw_key[-4:],
+                      created_at=now, expires_at=now + timedelta(days=days))
+    db.session.add(row)
+    return row, raw_key
+
+
+def access_token_user(raw_key, now=None):
+    """The active owner of a valid key, or None. Notes when and from where the key was used."""
+    if not str(raw_key or '').startswith(f'{ACCESS_TOKEN_PREFIX}_'):
+        return None
+    now = now or utc_now()
+    row = AccessToken.query.filter_by(token_hash=api_key_hash(raw_key)).first()
+    if row is None or row.expires_at <= now or row.user is None or not row.user.is_active:
+        return None
+    if not row.last_used_at or (now - row.last_used_at).total_seconds() > SESSION_TOUCH_SECONDS:
+        row.last_used_at = now
+        row.last_used_ip = request_ip_address()
+        row.last_used_by = (request.headers.get('User-Agent') or '')[:120] or None
+        db.session.commit()
+    return row.user
+
+
+def serialize_access_token(row, user, now=None):
+    now = now or utc_now()
+    return {
+        'id': row.id,
+        'name': row.name,
+        'mask': f'{ACCESS_TOKEN_PREFIX}_…{row.last4}',
+        'created_display': format_datetime_for_user(row.created_at, user),
+        'expires_at': row.expires_at.isoformat() + 'Z',
+        'expires_display': format_date_for_user(row.expires_at, user),
+        'expired': row.expires_at <= now,
+        'last_used_display': relative_time_label(row.last_used_at, now) if row.last_used_at else None,
+        'last_used_ip': row.last_used_ip or '',
+        'last_used_by': row.last_used_by or '',
+    }
 
 
 def default_language():
@@ -4787,7 +4858,8 @@ def validate_backup_data(data):
 
 
 def clear_application_data():
-    for model in (WebhookDelivery, AttentionAlert, SignInFailure):
+    # Keys belong to the accounts that are replaced: another person may get the same id from the backup.
+    for model in (WebhookDelivery, AttentionAlert, SignInFailure, AccessToken):
         model.query.delete(synchronize_session=False)
     set_system_setting(SETTING_ALERTS_STARTED, '')  # problems that come with the backup are not news
     ChangeLog.query.delete(synchronize_session=False)
