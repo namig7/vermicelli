@@ -34,8 +34,11 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       DB_HOST: postgres
       DB_PORT: "5432"
+      VERMICELLI_BACKUP_DIR: /app/backups
     ports:
       - "8000:8000"
+    volumes:
+      - ./backups:/app/backups   # scheduled backups
     depends_on:
       postgres:
         condition: service_healthy

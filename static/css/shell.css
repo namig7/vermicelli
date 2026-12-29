@@ -901,3 +901,17 @@ html:not(#vm-a):not(#vm-b) :is(.vm-overview, .app-details-page) > .vm-page-head 
 html:not(#vm-a):not(#vm-b) .vm-app-footer-links :is(a, button) { padding: 0; border: 0; background: none; color: var(--ink-muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: none; min-height: 0; height: auto; box-shadow: none; }
 html:not(#vm-a):not(#vm-b) .vm-app-footer-links :is(a, button):hover { color: var(--brand-ink); text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 640px) { .vm-app-footer { justify-content: center; } }
+
+/* Project notifications: signing and the delivery log */
+.vm-hook-block { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); min-width: 0; }
+.vm-hook-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.vm-hook-title { margin: 0; color: var(--ink); font: 600 14px/20px var(--font-sans); }
+.vm-hook-actions { display: inline-flex; gap: var(--space-2); margin-left: auto; }
+.vm-hook-log { display: grid; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.vm-hook-row { display: grid; gap: var(--space-1); justify-items: start; padding: var(--space-3) 0; }
+.vm-hook-row + .vm-hook-row { border-top: 1px solid var(--line); }
+.vm-hook-main { display: grid; gap: 2px; min-width: 0; font-size: 13px; line-height: 20px; }
+.vm-hook-what { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); color: var(--ink); }
+.vm-hook-what b { font-weight: 600; }
+.vm-hook-time, .vm-hook-note { color: var(--ink-muted); }
+.vm-hook-error { color: var(--danger); overflow-wrap: anywhere; }

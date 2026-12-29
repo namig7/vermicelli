@@ -31,12 +31,13 @@ Vermicelli started as a version counter. Version 3 follows a release from the co
 **Work together**
 - Projects with managers and operators, read-only or read-write access per application, project statuses and pins.
 - An overview for each person: starred applications, an activity feed, *Needs attention* with one-click checks, and charts.
-- Notifications in the header and Slack, Teams or JSON webhooks per project.
+- Notifications in the header, email, and Slack, Teams or JSON webhooks per project: signed, repeated until they arrive, with a log.
 - An activity log of every change: who, what and when.
 
 **Run it your way**
 - SQLite or PostgreSQL, on Intel and ARM.
-- Encrypted backups, server logs and system settings for administrators.
+- Encrypted backups by hand or on a schedule, server logs and system settings for administrators.
+- Sign-in protection against password guessing.
 - English, Spanish and Russian; light and dark themes; personal preferences (time zone, date format, start page, table density).
 - A command palette (`Ctrl` + `K`) and keyboard shortcuts (`?`) for everything.
 - *Send feedback* files a GitHub issue from inside the app.
@@ -125,8 +126,11 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       DB_HOST: postgres
       DB_PORT: "5432"
+      VERMICELLI_BACKUP_DIR: /app/backups
     ports:
       - "8000:8000"
+    volumes:
+      - ./backups:/app/backups   # scheduled backups
     depends_on:
       postgres:
         condition: service_healthy

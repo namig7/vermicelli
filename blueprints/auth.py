@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from flask import Blueprint, flash, jsonify, make_response, redirect, render_template, request, session, url_for
 from sqlalchemy import func, or_
+from werkzeug.security import check_password_hash, generate_password_hash
 
 import mailer
 from core import (
@@ -27,6 +28,7 @@ from core import (
     set_system_setting,
     User,
     admin_count,
+    clear_sign_in_failures,
     complete_initial_setup_config,
     database_has_any_data,
     end_user_session,
@@ -43,9 +45,13 @@ from core import (
     accounts_with_email,
     remind_of_account,
     send_email_confirmation,
+    sign_in_account_key,
+    sign_in_network,
+    sign_in_pause,
     user_for_login,
     user_state,
     ChangeLog,
+    record_sign_in_failure,
     request_password_reset,
     save_mail_config,
     SETTING_BASE_URL,
@@ -159,12 +165,18 @@ def login():
         return redirect(url_for('pages.index'))
 
     if request.method == 'POST':
-        username = request.form['username']
+        username = request.form['username'].strip()
         password = request.form['password']
 
-        user = user_for_login(username.strip())
-        if user and user.check_password(password) and user.is_active and not user.email_pending_at:
+        user = user_for_login(username)
+        account = sign_in_account_key(username, user)
+        seconds, _failures = sign_in_pause(account, user)
+        if seconds:
+            return sign_in_paused(seconds)
+        password_ok = user.check_password(password) if user else check_no_password(password)
+        if password_ok and user.is_active and not user.email_pending_at:
             session.clear()
+            clear_sign_in_failures(user, sign_in_network())
             user.last_login_at = utc_now()
             session['user_id'] = user.id
             session['username'] = user.username
@@ -173,15 +185,39 @@ def login():
             db.session.commit()
             flash('Logged in successfully.')
             return redirect(url_for('pages.index'))
-        elif user and user.check_password(password) and not user.is_active:
+        if password_ok and not user.is_active:
             flash('This account is disabled.', 'error')
             return redirect(url_for('auth.login'))
-        else:
-            flash('Invalid username or password', 'error')
-            return redirect(url_for('auth.login'))
+        seconds = record_sign_in_failure(account, user)
+        if seconds:
+            return sign_in_paused(seconds)
+        flash('Invalid username or password', 'error')
+        return redirect(url_for('auth.login'))
+    return login_page()
+
+
+def login_page(error=None):
     first_run = admin_count() == 0
-    return render_template('login.html', session_ended=request.args.get('ended') == '1', registration_open=first_run, signup_open=not first_run and self_signup_enabled(),
+    return render_template('login.html', error=error, session_ended=request.args.get('ended') == '1', registration_open=first_run, signup_open=not first_run and self_signup_enabled(),
                            reset_open=not first_run and password_reset_available())
+
+
+def sign_in_paused(seconds):
+    """The answer is the same for a right and a wrong password, and for accounts that do not exist."""
+    minutes = max(1, -(-seconds // 60))
+    text = 'Too many failed attempts. Try again in 1 minute.' if minutes == 1 else f'Too many failed attempts. Try again in {minutes} minutes.'
+    response = make_response(login_page(text), 429)
+    response.headers['Retry-After'] = str(seconds)
+    return response
+
+
+NO_PASSWORD_HASH = generate_password_hash(secrets.token_urlsafe(16))
+
+
+def check_no_password(password):
+    """Takes as long as a real check, so the answer time does not tell whether the account exists."""
+    check_password_hash(NO_PASSWORD_HASH, password)
+    return False
 
 
 @bp.route('/forgot-password', methods=['GET', 'POST'])
@@ -245,6 +281,7 @@ def password_link_page(token, purpose):
         user.full_name = form['full_name'][:200]
     user.set_password(password)
     user.email_pending_at = None  # the link came to this address
+    clear_sign_in_failures(user)
     UserSession.query.filter_by(user_id=user.id).delete(synchronize_session=False)
     log_change('updated', 'user', user.id, user.username,
                {'invitation': 'Accepted the invitation.',

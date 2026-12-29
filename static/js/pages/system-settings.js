@@ -32,6 +32,9 @@
         if (tabId === 'mailTab') {
             loadMail();
         }
+        if (tabId === 'backupTab') {
+            loadBackups();
+        }
     }
 
     function responseFilename(response) {
@@ -456,8 +459,9 @@
     function renderMail(state, fillForm) {
         mailState = state;
         $('#mailToggle').prop('checked', state.enabled);
-        $('#mailFields, #mailOutagesForm').toggleClass('hidden', !state.enabled);
+        $('#mailFields, #mailOutagesForm, #mailAttentionForm').toggleClass('hidden', !state.enabled);
         $('#mailOutagesToggle').prop('checked', state.outages);
+        $('#mailAttentionToggle').prop('checked', state.attention);
         $('#mailLastSent').toggleClass('hidden', !(state.enabled && state.last_sent)).find('span').text(state.last_sent || '');
         if (fillForm) {
             ['host', 'port', 'security', 'username', 'from_address'].forEach(function(name) { mailField(name).value = state[name]; });
@@ -543,6 +547,18 @@
         if (event.key !== 'Enter') return;
         event.preventDefault();
         $('#testMailButton').trigger('click');
+    });
+    $('#mailAttentionToggle').on('change', function() {
+        const on = this.checked;
+        mailRequest('/api/system/mail', 'PUT', { attention: on })
+            .then(function(state) {
+                renderMail(state, false);
+                showMessage('#mailAttentionMessage', 'Saved', false);
+            })
+            .catch(function(error) {
+                $('#mailAttentionToggle').prop('checked', !on);
+                showMessage('#mailAttentionMessage', error.message, true);
+            });
     });
     $('#mailOutagesToggle').on('change', function() {
         const on = this.checked;
@@ -708,6 +724,61 @@
         logsCurrentPage = 1;
         loadSystemLogs(1);
     });
+    /* Scheduled backups */
+    const backupForm = document.getElementById('backupScheduleForm');
+    const backupField = function(name) { return backupForm.elements.namedItem(name); };
+    function fileSize(bytes) {
+        return bytes < 1024 * 1024 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1024 / 1024).toFixed(1) + ' MB';
+    }
+    function renderBackups(state) {
+        const keep = $(backupField('keep')).empty();
+        state.keep_choices.forEach(function(count) { keep.append($('<option>').val(count).text(count)); });
+        keep.val(String(state.keep));
+        backupField('schedule').value = state.schedule;
+        backupField('password').value = '';
+        backupField('password').placeholder = state.has_password ? '••••••••' : '';
+        $('#backupPasswordHint').text(state.has_password ? 'Saved. Leave empty to keep it. A new password applies to new backups only.' : 'At least 8 characters. You need it to restore, so keep it outside this server.');
+        $('#makeBackupButton').toggleClass('hidden', !state.has_password);
+        $('#backupLastOk').text(state.last_ok || 'never').attr('data-i18n-skip', state.last_ok ? '' : null);
+        $('#backupFolder').text(state.folder);
+        $('#backupNotices').empty();
+        if (state.problem) $('#backupNotices').append($('<div class="vm-banner vm-banner-danger" role="alert"><span></span></div>').find('span').text(state.problem).end());
+        const list = $('#backupFiles').empty();
+        state.files.forEach(function(file) {
+            const row = $('<li><span class="vm-backup-made" data-i18n-skip></span><span class="vm-backup-size" data-i18n-skip></span><a class="vm-btn vm-btn-ghost vm-btn-sm" download>Download</a></li>');
+            row.find('.vm-backup-made').text(file.made).attr('title', file.name);
+            row.find('.vm-backup-size').text(fileSize(file.size));
+            row.find('a').attr('href', '/api/system/backups/' + encodeURIComponent(file.name));
+            list.append(row);
+        });
+    }
+    function loadBackups() {
+        mailRequest('/api/system/backup-schedule', 'GET').then(renderBackups)
+            .catch(function(error) { showMessage('#backupScheduleMessage', error.message, true); });
+    }
+    function changeBackups(button, busyText, url, method, body, doneText) {
+        $(button).prop('disabled', true);
+        showMessage('#backupScheduleMessage', busyText, false, true);
+        mailRequest(url, method, body)
+            .then(function(state) {
+                renderBackups(state);
+                showMessage('#backupScheduleMessage', state.problem ? '' : doneText, false);
+            })
+            .catch(function(error) { showMessage('#backupScheduleMessage', error.message, true); })
+            .finally(function() { $(button).prop('disabled', false); });
+    }
+    $('#backupScheduleForm').on('submit', function(event) {
+        event.preventDefault();
+        const off = backupField('schedule').value === 'off';
+        changeBackups('#saveBackupScheduleButton', 'Saving...', '/api/system/backup-schedule', 'PUT',
+            { schedule: backupField('schedule').value, keep: Number(backupField('keep').value), password: backupField('password').value },
+            off ? 'Saved. Backups are made only by hand now.' : 'Saved');
+    });
+    $('#makeBackupButton').on('click', function() {
+        changeBackups(this, 'Making a backup...', '/api/system/backups', 'POST', null, 'The backup is ready and was checked.');
+    });
+
     $('#exportBackupButton').on('click', downloadSystemBackup);
     $('#importBackupButton').on('click', importSystemBackup);
+    if (window.location.hash === '#backups') setSystemTab('backupTab');
 })();

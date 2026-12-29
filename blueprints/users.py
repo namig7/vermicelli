@@ -46,6 +46,7 @@ from core import (
     can_manage_application_membership,
     can_manage_project_membership,
     can_manage_user,
+    clear_sign_in_failures,
     can_manage_users_page,
     create_application_membership,
     db,
@@ -488,6 +489,7 @@ def update_user(user_id):
         if password != password_confirmation:
             return json_error('Password confirmation does not match.', 400)
         target.set_password(password)
+        clear_sign_in_failures(target)
         target.email_pending_at = None  # the admin vouches for the account
 
     profile_error = apply_profile_fields(target, data)

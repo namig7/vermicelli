@@ -1,4 +1,5 @@
 import os
+import ipaddress
 import json
 import copy
 import base64
@@ -22,7 +23,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 from flask import Flask, request, jsonify, render_template, redirect, url_for, session, flash, g, has_app_context
 from flask_sqlalchemy import SQLAlchemy
 from itsdangerous import BadData, URLSafeTimedSerializer
-from sqlalchemy import create_engine, func, or_, text
+from sqlalchemy import create_engine, event as sqlalchemy_event, func, or_, text
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import selectinload
@@ -105,7 +106,7 @@ def static_file_version(endpoint, values):
 
 
 # The release shown in the footer, on About and in "What's new" (keep CHANGELOG.md in step).
-APP_VERSION = '3.2.1'
+APP_VERSION = '3.3.0'
 # The public website: landing page, install guide and documentation (scripts/build_site.py).
 WEBSITE_URL = 'https://namig7.github.io/vermicelli/'
 DOCKER_HUB_URL = 'https://hub.docker.com/r/namigg/vermicelli'
@@ -911,8 +912,107 @@ def session_token_hash(token):
     return hashlib.sha256(token.encode('utf-8')).hexdigest()
 
 
+def normalize_ip_address(value):
+    """The address in its usual form, or None. ::ffff:10.0.0.1 is the IPv4 address 10.0.0.1."""
+    try:
+        address = ipaddress.ip_address(str(value or '').strip())
+    except ValueError:
+        return None
+    return str(getattr(address, 'ipv4_mapped', None) or address)
+
+
+def trusted_proxy_count():
+    """VERMICELLI_TRUSTED_PROXIES: how many reverse proxies stand in front of Vermicelli. None when not set."""
+    value = os.environ.get('VERMICELLI_TRUSTED_PROXIES', '').strip()
+    return int(value) if value.isdigit() else None
+
+
 def request_ip_address():
-    return (request.remote_addr or '')[:64] or None
+    """The visitor's address. Behind a reverse proxy it is in X-Forwarded-For, which anyone can write: only the
+    entries added by our own proxies count, and without the setting only a proxy on this machine is believed."""
+    peer = normalize_ip_address(request.remote_addr)
+    proxies = trusted_proxy_count()
+    if proxies is None:
+        proxies = 1 if peer is None or ipaddress.ip_address(peer).is_loopback else 0
+    if proxies:
+        hops = [hop for hop in request.headers.get('X-Forwarded-For', '').split(',') if hop.strip()]
+        if len(hops) >= proxies:
+            return normalize_ip_address(hops[-proxies]) or peer
+    return peer
+
+
+# --- Sign-in limit ----------------------------------------------------------------------------
+# After several wrong passwords in a row the sign-in waits, whether or not the next password is right.
+SIGN_IN_WINDOW_MINUTES = 15
+SIGN_IN_LIMIT = 5             # one account from one address
+SIGN_IN_ADDRESS_LIMIT = 30    # any accounts from one address
+SIGN_IN_ACCOUNT_LIMIT = 30    # one account from any addresses
+
+
+def sign_in_account_key(login, user=None):
+    """Names nobody has are stored as a hash: people type passwords into the wrong field."""
+    if user:
+        return f'user:{user.id}'
+    return hmac.new(_secret_key_for('sign-in'), login.strip().lower().encode('utf-8'), hashlib.sha256).hexdigest()
+
+
+def sign_in_network():
+    """The address the attempts are counted by. An IPv6 visitor has a whole /64 network of addresses."""
+    address = request_ip_address() or ''
+    if ':' in address:
+        return str(ipaddress.ip_network(f'{address}/64', strict=False))
+    return address
+
+
+def _is_shared_address(address):
+    """The machine itself: every visitor looks like this when the proxy does not pass addresses on."""
+    return not address or address.startswith('127.') or address.startswith('::/')
+
+
+def sign_in_pause(account, user=None, now=None):
+    """(seconds until this visitor may try again, how many failures led to it); (0, 0) when they may try now."""
+    now = now or utc_now()
+    address = sign_in_network()
+    window = timedelta(minutes=SIGN_IN_WINDOW_MINUTES)
+    rules = [(SIGN_IN_LIMIT, (SignInFailure.account == account, SignInFailure.address == address))]
+    if not _is_shared_address(address):
+        rules.append((SIGN_IN_ADDRESS_LIMIT, (SignInFailure.address == address,)))
+    # Someone else guessing from many addresses must not lock out the owner where they are already signed in.
+    known = user and db.session.query(UserSession.id).filter_by(user_id=user.id, ip_address=request_ip_address()).first()
+    if not known:
+        rules.append((SIGN_IN_ACCOUNT_LIMIT, (SignInFailure.account == account,)))
+    longest = (0, 0)
+    for limit, conditions in rules:
+        times = [row[0] for row in db.session.query(SignInFailure.created_at).filter(*conditions)
+                 .order_by(SignInFailure.created_at.desc(), SignInFailure.id.desc()).limit(limit)]
+        if len(times) == limit and times[0] - times[-1] < window:
+            longest = max(longest, (int((times[0] + window - now).total_seconds()), limit))
+    return longest if longest[0] > 0 else (0, 0)
+
+
+def record_sign_in_failure(account, user=None):
+    """Remember a wrong password. The one that starts a pause is written to the change log."""
+    now = utc_now()
+    db.session.add(SignInFailure(account=account, address=sign_in_network(), created_at=now))
+    SignInFailure.query.filter(SignInFailure.created_at < now - timedelta(days=1)).delete(synchronize_session=False)
+    db.session.flush()
+    seconds, failures = sign_in_pause(account, user, now)
+    if seconds:
+        db.session.add(ChangeLog(
+            action='sign-in paused', entity_type='user', entity_id=user.id if user else None,
+            entity_name=user.username if user else 'Unknown account', actor_username='system',
+            details=f'Sign-in paused for {SIGN_IN_WINDOW_MINUTES} minutes after {failures} failed attempts. '
+                    f'Last address: {request_ip_address() or "unknown"}.'))
+    db.session.commit()
+    return seconds
+
+
+def clear_sign_in_failures(user, address=None):
+    """After a successful sign-in from this address, or everywhere after a new password."""
+    query = SignInFailure.query.filter_by(account=sign_in_account_key('', user))
+    if address is not None:
+        query = query.filter_by(address=address)
+    query.delete(synchronize_session=False)
 
 
 def start_user_session(user):
@@ -1992,9 +2092,41 @@ class Project(db.Model):
     start_date = db.Column(db.DateTime, nullable=False, default=utc_now)
     webhook_url = db.Column(db.String(512))
     webhook_events = db.Column(db.String(120))
+    webhook_secret = db.Column(db.Text)  # signs the webhooks; encrypted with SECRET_KEY, empty = not signed
     status_token = db.Column(db.String(64), unique=True)  # set: the public status page /status/<token> is on
     applications = db.relationship('Application', secondary=project_applications, back_populates='projects')
     memberships = db.relationship('ProjectMembership', back_populates='project', cascade='all, delete-orphan')
+    webhook_deliveries = db.relationship('WebhookDelivery', back_populates='project', cascade='all, delete-orphan')
+
+
+class WebhookDelivery(db.Model):
+    """One webhook message: waiting to be sent (again), sent or given up on."""
+    __tablename__ = 'webhook_deliveries'
+    __table_args__ = (db.Index('ix_webhook_deliveries_due', 'status', 'next_attempt_at'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    project_id = db.Column(db.Integer, db.ForeignKey('project.id', ondelete='CASCADE'), nullable=False, index=True)
+    event = db.Column(db.String(20), nullable=False)
+    payload = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(10), nullable=False, default='pending')  # pending, sent or failed
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    response_status = db.Column(db.Integer)
+    error = db.Column(db.String(300))
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    next_attempt_at = db.Column(db.DateTime, default=utc_now)
+    last_attempt_at = db.Column(db.DateTime)
+
+    project = db.relationship('Project', back_populates='webhook_deliveries')
+
+
+class SignInFailure(db.Model):
+    """A wrong password on the sign-in page, kept for a day to slow down guessing."""
+    __tablename__ = 'sign_in_failures'
+
+    id = db.Column(db.Integer, primary_key=True)
+    account = db.Column(db.String(80), nullable=False, index=True)  # user:<id>, or a hash of a name nobody has
+    address = db.Column(db.String(64), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
 
 
 class ChangeLog(db.Model):
@@ -2098,6 +2230,20 @@ class AttentionAcknowledgement(db.Model):
     note = db.Column(db.String(300))
     created_by = db.Column(db.String(80))
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+
+class AttentionAlert(db.Model):
+    """A Needs attention item that was, or is about to be, sent by email and webhooks."""
+    __tablename__ = 'attention_alerts'
+
+    id = db.Column(db.Integer, primary_key=True)
+    application_id = db.Column(db.Integer, db.ForeignKey('application.id', ondelete='CASCADE'), nullable=False, index=True)
+    kind = db.Column(db.String(20), nullable=False)
+    deployment_id = db.Column(db.Integer)
+    version = db.Column(db.String(64), nullable=False)
+    first_seen_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    last_seen_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    notified_at = db.Column(db.DateTime)
 
 
 class DeploymentCheck(db.Model):
@@ -2435,6 +2581,7 @@ def public_url(path=''):
 SETTING_MAIL_ENABLED = 'mail_enabled'
 SETTING_MAIL_PASSWORD = 'mail_password'      # encrypted with SECRET_KEY, never sent to the browser
 SETTING_MAIL_OUTAGES = 'mail_outages'
+SETTING_MAIL_ATTENTION = 'mail_attention'
 SETTING_MAIL_LAST_SENT = 'mail_last_sent'
 SETTING_MAIL_LAST_ERROR = 'mail_last_error'
 MAIL_FIELDS = ('host', 'port', 'security', 'username', 'from_address', 'from_name')  # stored as mail_<field>
@@ -2476,6 +2623,10 @@ def mail_enabled():
 
 def mail_outages_enabled():
     return get_system_setting(SETTING_MAIL_OUTAGES, 'on') != 'off'
+
+
+def mail_attention_enabled():
+    return get_system_setting(SETTING_MAIL_ATTENTION, 'on') != 'off'
 
 
 def mail_config():
@@ -2756,12 +2907,8 @@ def email_confirmation_allowed(email, user=None):
                                   ChangeLog.created_at > utc_now() - timedelta(hours=1)).count() < PASSWORD_RESETS_PER_HOUR
 
 
-def mail_deployment_health(deployment, recovered):
-    """Tell the application's owner, and the on-call contact when it is an address, that a deployment went
-    down or came back."""
-    if not mail_enabled() or not mail_outages_enabled():
-        return False
-    app_obj = deployment.application
+def application_mail_recipients(app_obj):
+    """[(address, language)]: the application's owner, and the on-call contact when it is an address."""
     fallback = default_language() or DEFAULT_LANGUAGE
     recipients = {}
     owner = db.session.get(User, app_obj.owner_user_id) if app_obj.owner_user_id else None
@@ -2770,10 +2917,76 @@ def mail_deployment_health(deployment, recovered):
     contact = (app_obj.oncall_contact or '').strip()
     if mailer.is_address(contact):
         recipients.setdefault(contact.lower(), (contact, fallback))
+    return list(recipients.values())
+
+
+def mail_attention_items(app_obj, items):
+    """Tell the owner and the on-call contact about new Needs attention items of the application."""
+    if not mail_enabled() or not mail_attention_enabled():
+        return False
+    recipients = application_mail_recipients(app_obj)
+
+    def sentence(item, language):
+        values = {key: item.get(key) for key in ('version', 'latest', 'deployment', 'from', 'to')}
+        values.update(commit=item.get('commit_short'), released=item.get('released_commit_short'),
+                      environment=mail_text(language, item.get('environment') or ''))
+        if item['type'] == 'unverified':
+            text = ('{version} was deployed, but no deployment that runs it passes its health check.' if item['status'] == 'failing'
+                    else '{version} was released, but no deployment reports it yet. Check whether the deploy job ran.')
+        elif item['type'] == 'commit':
+            text = '{deployment} ({environment}) runs {version} built from commit {commit}, but it was released from {released}.'
+        elif item['type'] == 'behind':
+            text = '{deployment} ({environment}) still runs {from}, but {to} is already released.'
+        elif item.get('withdrawn'):
+            text = '{deployment} ({environment}) runs {version}, which was withdrawn.'
+        else:
+            text = '{deployment} ({environment}) runs {version}, which was never released. The latest release is {latest}.'
+        return mail_text(language, text, **values)
 
     def build(config):
         messages = []
-        for address, language in recipients.values():
+        for address, language in recipients:
+            url = public_url(f'application/{app_obj.id}') if get_system_setting(SETTING_BASE_URL) else ''
+            messages.append(mailer.build_message(
+                config, address, mail_text(language, '{app} needs attention', app=app_obj.name),
+                [sentence(item, language) for item in items],
+                link=(mail_text(language, 'Open in Vermicelli'), url) if url else None,
+                footer=mail_text(language, 'You get this message as the owner or the on-call contact of {app}.', app=app_obj.name)))
+        return messages
+
+    return send_mail(build)
+
+
+def mail_backup_failure(error):
+    """Tell every admin that the scheduled backup was not made."""
+    if not mail_enabled():
+        return False
+    fallback = default_language() or DEFAULT_LANGUAGE
+    admins = {user.email.lower(): (user.email, user.language or fallback)
+              for user in User.query.filter_by(platform_role=PLATFORM_ADMIN).order_by(User.id)
+              if user_state(user) == 'active' and mailer.is_address(user.email)}
+
+    def build(config):
+        return [mailer.build_message(
+            config, address, mail_text(language, 'Vermicelli could not make a backup'),
+            [mail_text(language, 'The scheduled backup failed. Vermicelli tries again every hour.'), mail_text(language, error)],
+            link=(mail_text(language, 'Open in Vermicelli'), public_url()) if get_system_setting(SETTING_BASE_URL) else None,
+            footer=mail_text(language, 'You get this message as an admin of Vermicelli.')) for address, language in admins.values()]
+
+    return send_mail(build)
+
+
+def mail_deployment_health(deployment, recovered):
+    """Tell the application's owner, and the on-call contact when it is an address, that a deployment went
+    down or came back."""
+    if not mail_enabled() or not mail_outages_enabled():
+        return False
+    app_obj = deployment.application
+    recipients = application_mail_recipients(app_obj)
+
+    def build(config):
+        messages = []
+        for address, language in recipients:
             values = {'app': app_obj.name, 'deployment': deployment.name,
                       'environment': mail_text(language, deployment_type_label(deployment.deployment_type))}
             if recovered:
@@ -3538,9 +3751,11 @@ def start_check_scheduler():
             # minute; run_scheduled_checks does nothing until something is due.
             time.sleep(20)
 
-    # Two threads, so a slow Git server never delays the deployment checks.
+    # Separate threads, so a slow Git server, webhook or backup never delays the deployment checks.
     threading.Thread(target=loop, args=(run_scheduled_checks,), name='vermicelli-checks', daemon=True).start()
     threading.Thread(target=loop, args=(run_scheduled_repository_sync,), name='vermicelli-repositories', daemon=True).start()
+    threading.Thread(target=loop, args=(run_scheduled_alerts,), name='vermicelli-alerts', daemon=True).start()
+    threading.Thread(target=loop, args=(run_scheduled_backup,), name='vermicelli-backups', daemon=True).start()
     return True
 
 
@@ -4094,6 +4309,7 @@ def serialize_backup_payload():
                     'start_date': backup_datetime(project.start_date),
                     'webhook_url': project.webhook_url or '',
                     'webhook_events': project.webhook_events or '',
+                    'webhook_secret': webhook_secret(project),  # readable: the backup itself is encrypted
                 }
                 for project in Project.query.order_by(Project.id).all()
             ],
@@ -4244,10 +4460,185 @@ def serialize_backup_payload():
             'system_settings': [
                 {'key': setting.key, 'value': setting.value or ''}
                 for setting in SystemSetting.query.order_by(SystemSetting.key).all()
-                if setting.key != SETTING_MAIL_PASSWORD  # readable only with this installation's SECRET_KEY
+                if setting.key not in (SETTING_MAIL_PASSWORD, SETTING_BACKUP_PASSWORD)  # readable only with this installation's SECRET_KEY
             ],
         }
     }
+
+
+# --- Scheduled backups --------------------------------------------------------------------------
+SETTING_BACKUP_SCHEDULE = 'backup_schedule'
+SETTING_BACKUP_KEEP = 'backup_keep'
+SETTING_BACKUP_PASSWORD = 'backup_password'        # encrypted with SECRET_KEY, never sent to the browser
+SETTING_BACKUP_SINCE = 'backup_since'              # when the schedule was turned on
+SETTING_BACKUP_LAST_TRY = 'backup_last_try'
+SETTING_BACKUP_LAST_OK = 'backup_last_ok'
+SETTING_BACKUP_LAST_ERROR = 'backup_last_error'
+BACKUP_SCHEDULES = ('off', 'daily', 'weekly')
+BACKUP_KEEP_CHOICES = (3, 7, 14, 30, 60)
+DEFAULT_BACKUP_KEEP = 7
+BACKUP_HOUR = 2                                    # UTC; weekly backups are made on Sunday
+BACKUP_MIN_PASSWORD = 8
+BACKUP_LATE_HOURS = 6                              # a backup this late is reported
+BACKUP_FILE_PATTERN = re.compile(r'^vermicelli-auto-\d{8}-\d{6}\.vmbak$')
+
+
+class BackupError(Exception):
+    """The backup was not made; the text is meant for people."""
+
+
+def backup_folder():
+    """VERMICELLI_BACKUP_DIR, else a backups folder next to the SQLite file (in Docker: inside the data volume),
+    else inside the instance folder."""
+    configured = os.environ.get('VERMICELLI_BACKUP_DIR', '').strip()
+    if configured:
+        return Path(configured) if Path(configured).is_absolute() else BASE_DIR / configured
+    if db.engine.dialect.name == 'sqlite' and db.engine.url.database not in (None, '', ':memory:'):
+        return Path(db.engine.url.database).resolve().parent / 'backups'
+    return Path(app.instance_path) / 'backups'
+
+
+def backup_schedule():
+    value = get_system_setting(SETTING_BACKUP_SCHEDULE, 'off')
+    return value if value in BACKUP_SCHEDULES else 'off'
+
+
+def backup_keep():
+    value = get_system_setting(SETTING_BACKUP_KEEP, '')
+    return int(value) if value.isdigit() and int(value) in BACKUP_KEEP_CHOICES else DEFAULT_BACKUP_KEEP
+
+
+def scheduled_backup_password():
+    """The saved password; '' when there is none, None when SECRET_KEY has changed since it was saved."""
+    stored = get_system_setting(SETTING_BACKUP_PASSWORD)
+    return unprotect_secret(stored, 'backup-password') if stored else ''
+
+
+def _backup_time(key):
+    try:
+        return datetime.fromisoformat(get_system_setting(key) or '')
+    except ValueError:
+        return None
+
+
+def backup_slot(now, schedule):
+    """The latest moment a backup was planned for."""
+    slot = now.replace(hour=BACKUP_HOUR, minute=0, second=0, microsecond=0)
+    if schedule == 'weekly':
+        slot -= timedelta(days=(slot.weekday() + 1) % 7)
+    if slot > now:
+        slot -= timedelta(days=7 if schedule == 'weekly' else 1)
+    return slot
+
+
+def scheduled_backup_files():
+    """[(name, size, time)], newest first."""
+    files = []
+    try:
+        for path in backup_folder().iterdir():
+            if BACKUP_FILE_PATTERN.match(path.name) and path.is_file():
+                made = datetime.strptime(path.name[len('vermicelli-auto-'):-len('.vmbak')], '%Y%m%d-%H%M%S')
+                files.append((path.name, path.stat().st_size, made))
+    except OSError:
+        return []
+    return sorted(files, reverse=True)
+
+
+def write_backup_file(now):
+    """Write one encrypted backup, read it back to prove that it can be restored, and delete the oldest ones."""
+    password = scheduled_backup_password()
+    if password is None:
+        raise BackupError('The saved backup password cannot be read because SECRET_KEY has changed. Enter it again.')
+    if not password:
+        raise BackupError('Enter a password for the backups.')
+    payload = serialize_backup_payload()
+    encrypted, error = encrypt_backup_payload(payload, password)
+    if error:
+        raise BackupError(error)
+    folder = backup_folder()
+    target = folder / f'vermicelli-auto-{now.strftime("%Y%m%d-%H%M%S")}.vmbak'
+    partial = target.with_suffix('.partial')
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with open(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as handle:
+            json.dump(encrypted, handle, indent=2, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        restored, error = decrypt_backup_payload(json.loads(partial.read_text(encoding='utf-8')), password)
+        if not error:
+            error = validate_backup_payload(restored)[1]
+        if error or canonical_backup_bytes(restored) != canonical_backup_bytes(payload):
+            raise BackupError('The backup was written, but could not be read back. Check the disk.')
+        os.replace(partial, target)
+    except (OSError, ValueError) as failure:
+        reason = getattr(failure, 'strerror', None) or 'the file is damaged'
+        raise BackupError(f'The backup could not be written to {folder}: {reason}.') from failure
+    finally:
+        try:
+            partial.unlink(missing_ok=True)
+        except OSError:
+            pass
+    for name, _size, _made in scheduled_backup_files()[backup_keep():]:
+        try:
+            (folder / name).unlink()
+        except OSError:
+            logging.getLogger(__name__).warning('The old backup %s could not be deleted', name)
+    return target.name
+
+
+def run_scheduled_backup(now=None, force=False):
+    """Make a backup when one is due; a failed one is tried again every hour. force: now, whatever the schedule.
+    Returns the file name, or None when nothing was made."""
+    now = now or utc_now()
+    schedule = backup_schedule()
+    if not force:
+        if schedule == 'off':
+            return None
+        done, tried = _backup_time(SETTING_BACKUP_LAST_OK), _backup_time(SETTING_BACKUP_LAST_TRY)
+        if done and done >= backup_slot(now, schedule):
+            return None
+        if tried and timedelta(0) <= now - tried < timedelta(hours=1) and not (done and done >= tried):
+            return None
+    with interprocess_lock('backup', blocking=False) as held:
+        if not held:
+            return None
+        set_system_setting(SETTING_BACKUP_LAST_TRY, now.isoformat())
+        db.session.commit()
+        try:
+            name = write_backup_file(now)
+        except Exception as failure:
+            db.session.rollback()
+            error = str(failure) if isinstance(failure, BackupError) else 'The backup failed. See the server log.'
+            logging.getLogger(__name__).error('Backup failed: %s', failure, exc_info=not isinstance(failure, BackupError))
+            already_known = bool(get_system_setting(SETTING_BACKUP_LAST_ERROR))
+            set_system_setting(SETTING_BACKUP_LAST_ERROR, json.dumps({'at': now.isoformat(), 'text': error}))
+            if not already_known:
+                db.session.add(ChangeLog(action='failed', entity_type='backup', entity_name='Scheduled backup', details=error, actor_username='system'))
+            db.session.commit()
+            if not already_known and not force:
+                mail_backup_failure(error)
+            return None
+        set_system_setting(SETTING_BACKUP_LAST_OK, now.isoformat())
+        set_system_setting(SETTING_BACKUP_LAST_ERROR, '')
+        db.session.commit()
+        return name
+
+
+def backup_problem(now=None):
+    """Why the scheduled backups cannot be relied on right now, in words, or None. Also notices that nothing runs
+    the schedule at all, which no failed attempt would tell."""
+    now = now or utc_now()
+    schedule = backup_schedule()
+    if schedule == 'off':
+        return None
+    failed = json.loads(get_system_setting(SETTING_BACKUP_LAST_ERROR) or 'null')
+    if failed:
+        return failed['text']
+    due = backup_slot(now - timedelta(hours=BACKUP_LATE_HOURS), schedule)  # the newest one that had time to be made
+    known = [moment for moment in (_backup_time(SETTING_BACKUP_LAST_OK), _backup_time(SETTING_BACKUP_SINCE)) if moment]
+    if known and max(known) < due:
+        return 'The last scheduled backup was not made. Check that Vermicelli runs its scheduled jobs.'
+    return None
 
 
 def backup_payload_from_request():
@@ -4396,6 +4787,9 @@ def validate_backup_data(data):
 
 
 def clear_application_data():
+    for model in (WebhookDelivery, AttentionAlert, SignInFailure):
+        model.query.delete(synchronize_session=False)
+    set_system_setting(SETTING_ALERTS_STARTED, '')  # problems that come with the backup are not news
     ChangeLog.query.delete(synchronize_session=False)
     db.session.execute(project_applications.delete())
     ApplicationMembership.query.delete(synchronize_session=False)
@@ -4468,6 +4862,7 @@ def import_backup_payload(payload):
                 start_date=parse_backup_datetime(row.get('start_date')) or utc_now(),
                 webhook_url=row.get('webhook_url') or None,
                 webhook_events=row.get('webhook_events') or None,
+                webhook_secret=protect_secret(str(row['webhook_secret']), 'webhook-secret') if row.get('webhook_secret') else None,
             ))
 
         for row in data['applications']:
@@ -5930,10 +6325,14 @@ def overview_attention(user, applications, writable, now, versions_by_app):
             'remaining': release_age_label(max(0.0, (naive_utc(ack.until) - now).total_seconds()) / 3600) if ack.until else None,
             'until_change': ack.until is None,
         }))
-    order = {'health': 0, 'unverified': 1, 'unreleased': 2, 'commit': 3, 'behind': 4, 'owner': 5, 'key': 6}
+    problem = backup_problem(now) if user is not None and has_platform_role(user, PLATFORM_ADMIN) else None
+    if problem:
+        shown.append({'type': 'backup', 'severity': 'danger', 'application_id': None, 'application_name': '',
+                      'title': 'Scheduled backups are failing', 'detail': problem, 'resolution': 'backup'})
+    order = {'backup': -1, 'health': 0, 'unverified': 1, 'unreleased': 2, 'commit': 3, 'behind': 4, 'owner': 5, 'key': 6}
     shown.sort(key=lambda item: (order[item['type']], item['application_name'].lower()))
     hidden.sort(key=lambda item: (order[item['type']], item['application_name'].lower()))
-    counts = {kind: sum(1 for item in shown if item['type'] == kind) for kind in order}
+    counts = {kind: sum(1 for item in shown if item['type'] == kind) for kind in order if kind != 'backup' or problem}
     return {'items': shown, 'hidden': hidden, 'counts': counts, 'writable_count': len(writable)}
 
 
@@ -6219,58 +6618,236 @@ def set_application_ownership(app_obj, owner_user_id, oncall_contact):
 
 
 ### Release features: notifications, timeline, activity, badges
-WEBHOOK_EVENTS = ('release', 'health')
+WEBHOOK_EVENTS = ('release', 'health', 'attention')
+WEBHOOK_RETRY_MINUTES = (1, 5, 30, 120, 360)   # waits after the first, second, … failed attempt; then it is given up
+WEBHOOK_CLAIM_SECONDS = 120                    # an attempt that never reported back is repeated after this
+WEBHOOK_LOG_DAYS = 30
+WEBHOOK_LOG_SHOWN = 10
 
 
 def project_webhook_events(project):
     return [event for event in (project.webhook_events or '').split(',') if event in WEBHOOK_EVENTS]
 
 
-def post_webhook(url, payload):
-    body = json.dumps(payload).encode('utf-8')
-    request_obj = Request(url, data=body, headers={'Content-Type': 'application/json', 'User-Agent': 'Vermicelli webhook'}, method='POST')
+def webhook_secret(project):
+    """The signing secret; '' when webhooks are not signed or SECRET_KEY has changed."""
+    return (unprotect_secret(project.webhook_secret, 'webhook-secret') or '') if project.webhook_secret else ''
+
+
+def webhook_signature(secret, timestamp, body):
+    """HMAC-SHA256 of "<timestamp>.<body>": the receiver can check the sender, and refuse old messages sent again."""
+    return 'sha256=' + hmac.new(secret.encode('utf-8'), str(timestamp).encode('ascii') + b'.' + body, hashlib.sha256).hexdigest()
+
+
+def post_webhook(url, body, headers=None):
+    """Send one webhook. Returns (HTTP status or None, error or None)."""
+    request_obj = Request(url, data=body, headers={'Content-Type': 'application/json', 'User-Agent': 'Vermicelli webhook', **(headers or {})}, method='POST')
     try:
         with urlopen(request_obj, timeout=6) as response:
             return response.getcode(), None
     except HTTPError as error:
         return error.code, str(error)
     except Exception as error:  # network errors must never break a release
-        return None, str(error)
+        return None, str(error) or type(error).__name__
+
+
+def attempt_webhook(delivery, now=None):
+    """Send a delivery that this process has claimed, and store the result."""
+    now = now or utc_now()
+    project = delivery.project
+    delivery_id, url, event = delivery.id, project.webhook_url, delivery.event
+    body = delivery.payload.encode('utf-8')
+    timestamp = int(now.replace(tzinfo=timezone.utc).timestamp())
+    headers = {'X-Vermicelli-Event': event, 'X-Vermicelli-Delivery': str(delivery_id), 'X-Vermicelli-Timestamp': str(timestamp)}
+    secret = webhook_secret(project)
+    unreadable = bool(project.webhook_secret) and not secret
+    if secret:
+        headers['X-Vermicelli-Signature'] = webhook_signature(secret, timestamp, body)
+    db.session.commit()         # no open transaction during the request
+    if not url:
+        status, error = None, 'The project has no webhook URL any more.'
+    elif unreadable:
+        status, error = None, 'The signing secret cannot be read because SECRET_KEY has changed. Create a new one.'
+    else:
+        status, error = post_webhook(url, body, headers)
+    delivery = db.session.get(WebhookDelivery, delivery_id)
+    if delivery is None:        # the project was deleted meanwhile
+        return None
+    delivery.last_attempt_at, delivery.response_status = now, status
+    delivery.error = (error or '')[:300] or None
+    # An answer such as 404 or 403 will not change by itself; no answer, 408, 429 and 5xx may.
+    temporary = url and not unreadable and (status is None or status in (408, 429) or status >= 500)
+    if not error:
+        delivery.status, delivery.next_attempt_at = 'sent', None
+    elif temporary and event != 'test' and delivery.attempts <= len(WEBHOOK_RETRY_MINUTES):
+        delivery.next_attempt_at = now + timedelta(minutes=WEBHOOK_RETRY_MINUTES[delivery.attempts - 1])
+    else:
+        delivery.status, delivery.next_attempt_at = 'failed', None
+        logging.getLogger(__name__).warning('Webhook %s of project %s was given up: %s', delivery_id, delivery.project_id, error)
+    db.session.commit()
+    return delivery
+
+
+def deliver_due_webhooks(now=None):
+    """Send what is waiting. Safe to run in several processes: each delivery is claimed first. Returns how many were tried."""
+    tried = 0
+    due = [row[0] for row in db.session.query(WebhookDelivery.id).filter(
+        WebhookDelivery.status == 'pending', WebhookDelivery.next_attempt_at <= (now or utc_now())).order_by(WebhookDelivery.id).limit(200)]
+    for delivery_id in due:
+        moment = now or utc_now()
+        claimed = WebhookDelivery.query.filter(
+            WebhookDelivery.id == delivery_id, WebhookDelivery.status == 'pending', WebhookDelivery.next_attempt_at <= moment,
+        ).update({'attempts': WebhookDelivery.attempts + 1, 'next_attempt_at': moment + timedelta(seconds=WEBHOOK_CLAIM_SECONDS)},
+                 synchronize_session=False)
+        db.session.commit()
+        if claimed:
+            db.session.expire_all()
+            attempt_webhook(db.session.get(WebhookDelivery, delivery_id), moment)
+            tried += 1
+    return tried
+
+
+def queue_webhook(project, event, payload):
+    """Store a webhook; it is sent as soon as the caller commits, and again later if that fails."""
+    db.session.add(WebhookDelivery(project_id=project.id, event=event, payload=json.dumps({**payload, 'project': project.name}),
+                                   status='pending', attempts=0, next_attempt_at=utc_now()))
+    db.session().info['webhooks_queued'] = True
+
+
+@sqlalchemy_event.listens_for(db.session, 'after_commit')
+def send_queued_webhooks(orm_session):
+    if not orm_session.info.pop('webhooks_queued', False) or app.config.get('TESTING'):
+        return
+
+    def run():
+        with app.app_context():
+            try:
+                deliver_due_webhooks()
+            except Exception:  # the scheduled job tries again
+                db.session.rollback()
+                logging.getLogger(__name__).exception('Webhooks could not be sent')
+
+    threading.Thread(target=run, name='vermicelli-webhooks', daemon=True).start()
+
+
+@sqlalchemy_event.listens_for(db.session, 'after_rollback')
+def forget_queued_webhooks(orm_session):
+    orm_session.info.pop('webhooks_queued', None)
 
 
 def dispatch_webhooks(app_obj, event, text_message, data):
-    targets = [
-        (project.webhook_url, project.name)
-        for project in app_obj.projects
-        if project.webhook_url and event in project_webhook_events(project)
-    ]
-    if not targets or app.config.get('TESTING'):
-        return len(targets)
-    payload_base = {
-        'text': text_message, 'event': event, 'application': app_obj.name, 'application_id': app_obj.id,
+    """Queue the event for every project of the application that wants it. The caller commits."""
+    targets = [project for project in app_obj.projects if project.webhook_url and event in project_webhook_events(project)]
+    payload = {
+        'text': text_message, 'event': event, 'occurred_at': utc_now().isoformat() + 'Z', 'application': app_obj.name, 'application_id': app_obj.id,
         'url': public_url(f'application/{app_obj.id}'), **data,
     }
-
-    def send():
-        for url, project_name in targets:
-            status, error = post_webhook(url, {**payload_base, 'project': project_name})
-            if error:
-                logging.warning('Webhook for project %s failed: %s', project_name, error)
-
-    threading.Thread(target=send, daemon=True).start()
+    for project in targets:
+        queue_webhook(project, event, payload)
     return len(targets)
 
 
+def serialize_webhook_delivery(delivery, display_user=None):
+    return {
+        'id': delivery.id, 'event': delivery.event, 'status': delivery.status, 'attempts': delivery.attempts,
+        'response_status': delivery.response_status, 'error': delivery.error or '',
+        'created_at_display': format_datetime_for_user(delivery.created_at, display_user),
+        'next_attempt_display': format_datetime_for_user(delivery.next_attempt_at, display_user)
+        if delivery.status == 'pending' and delivery.attempts and delivery.next_attempt_at else None,
+    }
+
+
+# --- Alerts about Needs attention items -----------------------------------------------------------
+SETTING_ALERTS_STARTED = 'attention_alerts_started'
+ALERT_DELAY_MINUTES = 5            # an item must last this long: during a deploy versions differ for a moment
+ALERT_FORGET_MINUTES = 60          # an item that was gone for longer is news again when it returns
+_alerts_checked_at = None
+
+
+def run_attention_alerts(now=None):
+    """Send new Needs attention items about releases by email and webhooks, each one once. Items someone has hidden are
+    not sent; they are news again if they return. Returns how many were sent."""
+    now = now or utc_now()
+    started = bool(get_system_setting(SETTING_ALERTS_STARTED))
+    applications = Application.query.options(
+        selectinload(Application.projects), selectinload(Application.deployments), selectinload(Application.version_increments)).all()
+    app_ids = {app_obj.id for app_obj in applications}
+    versions_by_app = {app_id: [] for app_id in app_ids}
+    for version in Version.query.order_by(Version.change_date.desc(), Version.id.desc()):
+        if version.application_id in versions_by_app:
+            versions_by_app[version.application_id].append(version)
+    attention = overview_attention(None, applications, app_ids, now, versions_by_app)
+    found = {acknowledgement_key(item): item for item in attention['items'] if acknowledgement_key(item)}
+    hidden = {acknowledgement_key(item) for item in attention['hidden']}
+
+    waiting = {}
+    for alert in AttentionAlert.query.all():
+        key = (alert.application_id, alert.kind, alert.deployment_id, alert.version)
+        if key in found and key not in waiting:
+            alert.last_seen_at = now
+            waiting[key] = alert
+        elif key in found or key in hidden or key[0] not in app_ids or alert.last_seen_at < now - timedelta(minutes=ALERT_FORGET_MINUTES):
+            db.session.delete(alert)
+        else:
+            waiting[key] = alert
+    for key in found:
+        if key not in waiting:
+            waiting[key] = AttentionAlert(application_id=key[0], kind=key[1], deployment_id=key[2], version=key[3],
+                                          first_seen_at=now, last_seen_at=now, notified_at=None if started else now)
+            db.session.add(waiting[key])
+    if not started:  # what was there before this feature, or came with a backup, is not news
+        set_system_setting(SETTING_ALERTS_STARTED, now.isoformat())
+
+    news = {}
+    for key, item in found.items():
+        alert = waiting[key]
+        if alert.notified_at is None and alert.first_seen_at <= now - timedelta(minutes=ALERT_DELAY_MINUTES):
+            alert.notified_at = now
+            news.setdefault(key[0], []).append(item)
+    for app_obj in applications:
+        items = news.get(app_obj.id)
+        if items:
+            dispatch_webhooks(app_obj, 'attention', '\n'.join(f'{app_obj.name}: {item["title"]}' for item in items), {'items': [{
+                'type': item['type'], 'title': item['title'], 'detail': item['detail'], 'version': item['version'],
+                'deployment': item.get('deployment'), 'environment': item.get('environment_type'),
+            } for item in items]})
+    db.session.commit()
+    for app_obj in applications:
+        if app_obj.id in news:
+            mail_attention_items(app_obj, news[app_obj.id])
+    return sum(len(items) for items in news.values())
+
+
+def run_scheduled_alerts():
+    """Webhooks that wait for another attempt, and once a minute new Needs attention items."""
+    global _alerts_checked_at
+    deliver_due_webhooks()
+    if _alerts_checked_at is None or time.monotonic() - _alerts_checked_at >= 60:
+        _alerts_checked_at = time.monotonic()
+        WebhookDelivery.query.filter(WebhookDelivery.status != 'pending',
+                                     WebhookDelivery.created_at < utc_now() - timedelta(days=WEBHOOK_LOG_DAYS)).delete(synchronize_session=False)
+        db.session.commit()
+        run_attention_alerts()
+
+
 def notify_release(app_obj, previous, new_version, notes, actor_username, source):
+    """Call it after the release is committed: a problem here must not undo the release."""
     first_note = (notes or '').strip().splitlines()[0] if notes and notes != DEFAULT_RELEASE_NOTES else ''
     message = f'{app_obj.name} {previous} → {new_version} released by {actor_username}' + (f': {first_note}' if first_note else '')
-    return dispatch_webhooks(app_obj, 'release', message, {
-        'previous_version': previous,
-        'version': new_version,
-        'notes': notes or '',
-        'actor': actor_username,
-        'source': source,
-    })
+    try:
+        count = dispatch_webhooks(app_obj, 'release', message, {
+            'previous_version': previous,
+            'version': new_version,
+            'notes': notes or '',
+            'actor': actor_username,
+            'source': source,
+        })
+        db.session.commit()
+        return count
+    except SQLAlchemyError:
+        db.session.rollback()
+        logging.getLogger(__name__).exception('The webhooks of a release could not be queued')
+        return 0
 
 
 def notify_health_failure(deployment):

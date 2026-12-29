@@ -1,9 +1,10 @@
 """Projects routes."""
+import json
 import logging
 import math
 import re
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from flask import Blueprint, jsonify, make_response, render_template, request
 from sqlalchemy import func
 from sqlalchemy.orm import selectinload
@@ -52,7 +53,12 @@ from core import (
     json_error,
     log_change,
     login_required,
-    post_webhook,
+    WEBHOOK_CLAIM_SECONDS,
+    WEBHOOK_LOG_SHOWN,
+    WebhookDelivery,
+    attempt_webhook,
+    protect_secret,
+    serialize_webhook_delivery,
     project_access_level_for_user,
     project_role_display_code,
     project_role_display_label,
@@ -88,6 +94,15 @@ def project_release_settings(project_id):
         project.webhook_url = url or None
         project.webhook_events = ','.join(events) or None
         log_change('updated', 'project', project.id, project.name, 'Updated release notifications.', current)
+    signing, new_secret = payload.get('webhook_signing'), None
+    if signing == 'enable':
+        new_secret = secrets.token_urlsafe(32)
+        log_change('updated', 'project', project.id, project.name,
+                   'Replaced the webhook signing secret.' if project.webhook_secret else 'Turned on webhook signing.', current)
+        project.webhook_secret = protect_secret(new_secret, 'webhook-secret')
+    elif signing == 'disable':
+        project.webhook_secret = None
+        log_change('updated', 'project', project.id, project.name, 'Turned off webhook signing.', current)
     status_page = payload.get('status_page')
     if status_page in ('enable', 'regenerate'):
         if status_page == 'regenerate' or not project.status_token:
@@ -98,14 +113,22 @@ def project_release_settings(project_id):
         project.status_token = None
         log_change('updated', 'project', project.id, project.name, 'Turned off the public status page.', current)
     db.session.commit()
-    return jsonify(release_settings_payload(project, True))
+    answer = release_settings_payload(project, True)
+    if new_secret:
+        answer['webhook_secret'] = new_secret  # shown once
+    return jsonify(answer)
 
 
 def release_settings_payload(project, can_manage):
+    deliveries = []
+    if can_manage:
+        deliveries = WebhookDelivery.query.filter_by(project_id=project.id).order_by(WebhookDelivery.id.desc()).limit(WEBHOOK_LOG_SHOWN).all()
     return {
         'can_manage': can_manage,
         'webhook_url': (project.webhook_url or '') if can_manage else '',
         'webhook_events': project_webhook_events(project),
+        'webhook_signed': bool(project.webhook_secret),
+        'webhook_deliveries': [serialize_webhook_delivery(delivery, get_current_user()) for delivery in deliveries],
         'status_page_url': public_url(f'/status/{project.status_token}') if can_manage and project.status_token else '',
         'status_page_enabled': bool(project.status_token),
     }
@@ -154,14 +177,37 @@ def project_webhook_test(project_id):
         return json_error('Only project admins can test notifications.', 403)
     if not project.webhook_url:
         return json_error('Save a webhook URL first.', 400)
-    status, error = post_webhook(project.webhook_url, {
+    delivery = WebhookDelivery(project_id=project.id, event='test', status='pending', attempts=1, next_attempt_at=None, payload=json.dumps({
         'text': f'Vermicelli test notification for project "{project.name}"',
         'event': 'test',
         'project': project.name,
-    })
-    if error or not status or status >= 400:
-        return json_error(f'The webhook did not accept the test: {error or status}', 502)
-    return jsonify({'message': f'Webhook answered {status}.'})
+    }))
+    db.session.add(delivery)
+    db.session.flush()
+    delivery = attempt_webhook(delivery)
+    if delivery is None or delivery.status != 'sent':
+        reason = (delivery.error or delivery.response_status) if delivery else 'the project was deleted'
+        return json_error(f'The webhook did not accept the test: {reason}', 502)
+    return jsonify({'message': f'Webhook answered {delivery.response_status}.'})
+
+
+@bp.route('/api/projects/<int:project_id>/webhook-deliveries/<int:delivery_id>/retry', methods=['POST'])
+@login_required
+def retry_webhook_delivery(project_id, delivery_id):
+    """Send a delivery again now, whether it was given up, waits for its next attempt or arrived."""
+    project = db.get_or_404(Project, project_id)
+    if not can_manage_project_resource(get_current_user(), project_id):
+        return json_error('Only project admins can send notifications again.', 403)
+    delivery = WebhookDelivery.query.filter_by(id=delivery_id, project_id=project_id).first_or_404()
+    if not project.webhook_url:
+        return json_error('Save a webhook URL first.', 400)
+    now = utc_now()
+    if delivery.status == 'pending' and delivery.next_attempt_at and delivery.last_attempt_at is None and delivery.attempts:
+        return json_error('This message is being sent right now.', 409)
+    delivery.status, delivery.attempts = 'pending', 1
+    delivery.next_attempt_at = now + timedelta(seconds=WEBHOOK_CLAIM_SECONDS)  # claimed: the scheduled job leaves it alone
+    attempt_webhook(delivery, now)
+    return jsonify(release_settings_payload(project, True))
 
 
 @bp.route('/content/projects')

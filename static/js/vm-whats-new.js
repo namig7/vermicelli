@@ -11,6 +11,15 @@
 
     const SECTIONS = [
         {
+            icon: 'shield-check', title: 'Reliability and protection',
+            items: [
+                'The sign-in waits 15 minutes after several wrong passwords.',
+                'Encrypted backups on a schedule, checked after they are made, with a warning when one fails.',
+                'Webhooks are sent again when they do not arrive, can be signed, and have a log in the project.',
+                'Release problems from Needs attention arrive by email and webhooks.'
+            ]
+        },
+        {
             icon: 'message-square-text', title: 'Email',
             items: [
                 'A mail server in initial setup or System settings → Email, with a test message.',

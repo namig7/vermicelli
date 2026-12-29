@@ -5,7 +5,7 @@ import json
 import logging
 import math
 from datetime import datetime
-from flask import Blueprint, Response, jsonify, render_template, request, session
+from flask import Blueprint, Response, jsonify, render_template, request, send_file, session
 from sqlalchemy import func, or_
 
 import mailer
@@ -38,7 +38,25 @@ from core import (
     public_base_url,
     shared_email_count,
     set_system_setting,
+    BACKUP_FILE_PATTERN,
+    BACKUP_KEEP_CHOICES,
+    BACKUP_MIN_PASSWORD,
+    BACKUP_SCHEDULES,
     BACKUP_VERSION,
+    SETTING_BACKUP_KEEP,
+    SETTING_BACKUP_LAST_ERROR,
+    SETTING_BACKUP_LAST_OK,
+    SETTING_BACKUP_PASSWORD,
+    SETTING_BACKUP_SCHEDULE,
+    SETTING_BACKUP_SINCE,
+    backup_folder,
+    backup_keep,
+    backup_problem,
+    backup_schedule,
+    protect_secret,
+    run_scheduled_backup,
+    scheduled_backup_files,
+    scheduled_backup_password,
     ChangeLog,
     DB_NAME,
     ENCRYPTED_BACKUP_FORMAT,
@@ -61,10 +79,12 @@ from core import (
     mail_config,
     mail_config_from_request,
     mail_enabled,
+    mail_attention_enabled,
     mail_outages_enabled,
     mail_test_message,
     password_reset_available,
     save_mail_config,
+    SETTING_MAIL_ATTENTION,
     SETTING_MAIL_ENABLED,
     SETTING_MAIL_LAST_ERROR,
     SETTING_MAIL_LAST_SENT,
@@ -231,6 +251,85 @@ def import_system_backup():
     db.session.commit()
     session.clear()
     return jsonify({'message': 'Backup imported successfully. Please sign in again.'})
+
+
+def backup_schedule_payload(current):
+    done = get_system_setting(SETTING_BACKUP_LAST_OK)
+    password = scheduled_backup_password()
+    return {
+        'schedule': backup_schedule(),
+        'keep': backup_keep(),
+        'keep_choices': list(BACKUP_KEEP_CHOICES),
+        'has_password': bool(password),
+        'folder': str(backup_folder()),
+        'last_ok': format_datetime_for_user(datetime.fromisoformat(done), current) if done else None,
+        'problem': backup_problem(),
+        'files': [{'name': name, 'size': size, 'made': format_datetime_for_user(made, current)} for name, size, made in scheduled_backup_files()],
+    }
+
+
+@bp.route('/api/system/backup-schedule', methods=['GET', 'PUT'])
+@login_required
+def system_backup_schedule():
+    """When Vermicelli makes a backup by itself, and the backups it has made. Admins only."""
+    current = get_current_user()
+    if not has_platform_role(current, PLATFORM_ADMIN):
+        return json_error('Only admins can change backups.', 403)
+    if request.method == 'PUT':
+        payload = request.get_json(silent=True) or {}
+        schedule, keep, password = payload.get('schedule'), payload.get('keep', backup_keep()), str(payload.get('password') or '')
+        if schedule not in BACKUP_SCHEDULES:
+            return json_error('Pick one of the backup schedules.', 400)
+        if isinstance(keep, bool) or keep not in BACKUP_KEEP_CHOICES:
+            return json_error('Pick how many backups to keep.', 400)
+        if password and len(password) < BACKUP_MIN_PASSWORD:
+            return json_error(f'Use at least {BACKUP_MIN_PASSWORD} characters for the password.', 400)
+        if schedule != 'off' and not password and not scheduled_backup_password():
+            return json_error('Enter a password for the backups.', 400)
+        if password:
+            set_system_setting(SETTING_BACKUP_PASSWORD, protect_secret(password, 'backup-password'))
+        first_run = schedule != 'off' and (password or backup_schedule() == 'off')
+        if first_run:
+            set_system_setting(SETTING_BACKUP_SINCE, utc_now().isoformat())
+            set_system_setting(SETTING_BACKUP_LAST_ERROR, '')
+        set_system_setting(SETTING_BACKUP_SCHEDULE, schedule)
+        set_system_setting(SETTING_BACKUP_KEEP, str(keep))
+        log_change('updated', 'system_settings', None, 'Backups',
+                   'Scheduled backups turned off.' if schedule == 'off' else f'Scheduled backups: {schedule}, the last {keep} are kept.', current)
+        db.session.commit()
+        if first_run:  # now instead of tonight, so a folder that cannot be written shows up at once
+            run_scheduled_backup(force=True)
+    return jsonify(backup_schedule_payload(current))
+
+
+@bp.route('/api/system/backups', methods=['POST'])
+@login_required
+def make_system_backup():
+    """Make one of the scheduled backups now."""
+    current = get_current_user()
+    if not has_platform_role(current, PLATFORM_ADMIN):
+        return json_error('Only admins can change backups.', 403)
+    name = run_scheduled_backup(force=True)
+    if not name:
+        failed = json.loads(get_system_setting(SETTING_BACKUP_LAST_ERROR) or 'null')
+        return json_error(failed['text'] if failed else 'Another backup is being made. Try again in a minute.', 409)
+    log_change('created', 'backup', None, name, 'Made a backup on the server.', current)
+    db.session.commit()
+    return jsonify(backup_schedule_payload(current))
+
+
+@bp.route('/api/system/backups/<name>')
+@login_required
+def download_scheduled_backup(name):
+    current = get_current_user()
+    if not has_platform_role(current, PLATFORM_ADMIN):
+        return json_error('Only admins can export system backups.', 403)
+    path = backup_folder() / name
+    if not BACKUP_FILE_PATTERN.match(name) or not path.is_file():
+        return json_error('This backup is no longer on the server.', 404)
+    log_change('exported', 'backup', None, name, 'Downloaded a scheduled backup.', current)
+    db.session.commit()
+    return send_file(path, mimetype='application/json', as_attachment=True, download_name=name, max_age=0)
 
 
 @bp.route('/api/setup/test-database', methods=['POST'])
@@ -412,6 +511,10 @@ def system_mail_api():
             enabled = bool(payload.get('outages'))
             set_system_setting(SETTING_MAIL_OUTAGES, 'on' if enabled else 'off')
             log_change('updated', 'system_settings', None, 'Email', 'Outage messages turned on.' if enabled else 'Outage messages turned off.', current)
+        if 'attention' in payload:
+            enabled = bool(payload.get('attention'))
+            set_system_setting(SETTING_MAIL_ATTENTION, 'on' if enabled else 'off')
+            log_change('updated', 'system_settings', None, 'Email', 'Release problem messages turned on.' if enabled else 'Release problem messages turned off.', current)
         if payload.get('enabled') is False:
             set_system_setting(SETTING_MAIL_ENABLED, 'off')
             log_change('updated', 'system_settings', None, 'Email', 'Email turned off.', current)
@@ -434,6 +537,7 @@ def system_mail_api():
         'has_password': bool(config['password']),
         'password_unreadable': stored_password and not config['password'],
         'outages': mail_outages_enabled(),
+        'attention': mail_attention_enabled(),
         'password_reset': password_reset_available(),
         'base_url_set': bool(get_system_setting(SETTING_BASE_URL)),
         'shared_addresses': shared_email_count(),

@@ -695,13 +695,14 @@
         const events = data.webhook_events || [];
         const notifyCard = el('section', { class: 'vm-release-setting', 'aria-labelledby': uid + 'n' }, [
             el('div', { class: 'vm-feature-head' }, [el('h3', { class: 'vm-setting-title', id: uid + 'n', text: 'Notifications' }), el('span', { class: data.webhook_url ? 'vm-badge vm-badge-success' : 'vm-badge', text: data.webhook_url ? 'On' : 'Off' })]),
-            el('p', { class: 'vm-feature-sub', text: 'Post to a Slack, Teams or any JSON webhook when a version is released or a deployment turns unhealthy.' })
+            el('p', { class: 'vm-feature-sub', text: 'Post to a Slack, Teams or any JSON webhook when a version is released, a deployment turns unhealthy or a release needs attention. A message that does not arrive is sent again for about nine hours.' })
         ]);
         if (canManage) {
             const urlInput = el('input', { type: 'url', class: 'vm-input vm-input-sm', id: uid + 'url', placeholder: 'https://hooks.slack.com/services/…', autocomplete: 'off' });
             urlInput.value = data.webhook_url || '';
             const releaseBox = el('input', { type: 'checkbox', id: uid + 'er', checked: events.indexOf('release') >= 0 || !data.webhook_url });
             const healthBox = el('input', { type: 'checkbox', id: uid + 'eh', checked: events.indexOf('health') >= 0 || !data.webhook_url });
+            const attentionBox = el('input', { type: 'checkbox', id: uid + 'ea', checked: events.indexOf('attention') >= 0 || !data.webhook_url });
             const error = el('p', { class: 'vm-error', role: 'alert', hidden: true });
             const test = data.webhook_url ? el('button', { type: 'button', class: 'vm-btn vm-btn-ghost vm-btn-sm', text: 'Send test' }) : null;
             const form = el('form', { class: 'vm-setting-form', novalidate: true }, [
@@ -709,7 +710,8 @@
                 el('fieldset', { class: 'vm-field vm-field-wide vm-checks' }, [
                     el('legend', { class: 'vm-label', text: 'Send when' }),
                     el('label', { for: uid + 'er' }, [releaseBox, ' A version is released']),
-                    el('label', { for: uid + 'eh' }, [healthBox, ' A deployment turns unhealthy'])
+                    el('label', { for: uid + 'eh' }, [healthBox, ' A deployment turns unhealthy']),
+                    el('label', { for: uid + 'ea' }, [attentionBox, ' A release needs attention: it did not reach a deployment, or another version or commit runs there'])
                 ]),
                 error,
                 el('div', { class: 'vm-setting-actions' }, [test, el('button', { type: 'submit', class: 'vm-btn vm-btn-primary vm-btn-sm', text: 'Save notifications' })])
@@ -719,6 +721,7 @@
                 const chosen = [];
                 if (releaseBox.checked) chosen.push('release');
                 if (healthBox.checked) chosen.push('health');
+                if (attentionBox.checked) chosen.push('attention');
                 submit({ webhook_url: urlInput.value.trim(), webhook_events: chosen }, urlInput.value.trim() ? 'Notifications saved.' : 'Notifications turned off.', error);
             });
             if (test) {
@@ -728,10 +731,79 @@
                         test.disabled = false;
                         if (result.ok) toast({ type: 'success', text: result.data.message });
                         else toast({ type: 'error', title: 'Test failed', text: result.data.error });
+                        mountProjectReleaseSettings(container, projectId);
                     });
                 });
             }
             notifyCard.appendChild(form);
+            if (data.webhook_url) {
+                notifyCard.appendChild(signingBlock());
+                if ((data.webhook_deliveries || []).length) notifyCard.appendChild(deliveriesBlock(data.webhook_deliveries));
+            }
+        }
+
+        // The signing secret is in the answer only right after it was created.
+        function signingBlock() {
+            const error = el('p', { class: 'vm-error', role: 'alert', hidden: true });
+            const create = el('button', { type: 'button', class: 'vm-btn vm-btn-ghost vm-btn-sm', text: data.webhook_signed ? 'New secret' : 'Create secret' });
+            create.addEventListener('click', function () {
+                if (!data.webhook_signed) { submit({ webhook_signing: 'enable' }, 'Webhooks are signed now.', error); return; }
+                VM.dialog({ title: 'Create a new secret?', text: 'Receivers that check the signature refuse messages until they have the new secret.', confirmButtonText: 'Create new secret', showCancelButton: true }).then(function (result) {
+                    if (result && result.isConfirmed) submit({ webhook_signing: 'enable' }, 'New signing secret created.', error);
+                });
+            });
+            const off = data.webhook_signed ? el('button', { type: 'button', class: 'vm-btn vm-btn-ghost vm-btn-sm', text: 'Stop signing' }) : null;
+            if (off) off.addEventListener('click', function () { submit({ webhook_signing: 'disable' }, 'Webhooks are no longer signed.', error); });
+            let shown = null;
+            if (data.webhook_secret) {
+                const field = el('input', { type: 'text', class: 'vm-input vm-input-sm', readonly: true, 'aria-label': 'Signing secret', 'data-i18n-skip': true });
+                field.value = data.webhook_secret;
+                const copyBtn = el('button', { type: 'button', class: 'vm-btn vm-btn-ghost vm-btn-sm' }, [icon('copy'), 'Copy']);
+                copyBtn.addEventListener('click', function () { copy(data.webhook_secret, 'Secret'); });
+                shown = el('div', {}, [el('div', { class: 'vm-status-link' }, [field, copyBtn]), el('p', { class: 'vm-feature-sub', text: 'Copy it now: it is not shown again.' })]);
+            }
+            return el('div', { class: 'vm-hook-block' }, [
+                el('div', { class: 'vm-hook-head' }, [
+                    el('h4', { class: 'vm-hook-title', text: 'Signature' }),
+                    el('span', { class: data.webhook_signed ? 'vm-badge vm-badge-success' : 'vm-badge', text: data.webhook_signed ? 'On' : 'Off' }),
+                    el('span', { class: 'vm-hook-actions' }, [off, create])
+                ]),
+                el('p', { class: 'vm-feature-sub', text: 'Lets your own receiver check that a message came from Vermicelli. Slack and Teams do not need it.' }),
+                shown, error
+            ]);
+        }
+
+        function deliveriesBlock(rows) {
+            const EVENT = { release: 'Release', health: 'Health', attention: 'Needs attention', test: 'Test message' };
+            const STATUS = { sent: ['Delivered', 'vm-badge vm-badge-success'], pending: ['Waiting', 'vm-badge vm-badge-warning'], failed: ['Failed', 'vm-badge vm-badge-danger'] };
+            return el('div', { class: 'vm-hook-block' }, [
+                el('h4', { class: 'vm-hook-title', text: 'Recent messages' }),
+                el('ul', { class: 'vm-hook-log' }, rows.map(function (row) {
+                    const again = row.status === 'sent' ? null : el('button', { type: 'button', class: 'vm-btn vm-btn-ghost vm-btn-sm', text: 'Send again' });
+                    if (again) {
+                        again.addEventListener('click', function () {
+                            again.disabled = true;
+                            request('/api/projects/' + projectId + '/webhook-deliveries/' + row.id + '/retry', { method: 'POST' }).then(function (result) {
+                                if (!result.ok) {
+                                    again.disabled = false;
+                                    toast({ type: 'error', text: result.data.error || 'Could not send.' });
+                                    return;
+                                }
+                                renderProjectReleaseSettings(container, projectId, result.data);
+                            });
+                        });
+                    }
+                    return el('li', { class: 'vm-hook-row' }, [
+                        el('div', { class: 'vm-hook-main' }, [
+                            el('span', { class: 'vm-hook-what' }, [el('span', { class: STATUS[row.status][1], text: STATUS[row.status][0] }), el('b', { text: EVENT[row.event] || row.event }), el('span', { class: 'vm-hook-time', text: row.created_at_display, 'data-i18n-skip': true })]),
+                            row.error ? el('span', { class: 'vm-hook-error', text: row.error }) : null,
+                            row.attempts > 1 ? el('span', { class: 'vm-hook-note', text: row.attempts + ' attempts' }) : null,
+                            row.next_attempt_display ? el('span', { class: 'vm-hook-note', text: 'Next attempt: ' + row.next_attempt_display }) : null
+                        ]),
+                        again
+                    ]);
+                }))
+            ]);
         }
 
         function submit(body, message, errorNode) {

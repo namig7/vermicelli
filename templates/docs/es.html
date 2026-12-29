@@ -204,7 +204,17 @@ python3 mockaroni.py serve{% endcall %}
     <p>Pulsa un proyecto para abrirlo: estado, descripción, enlace, las aplicaciones vinculadas con sus entornos y quién tiene acceso.</p>
     {{ shot('project-modal', 'Un proyecto.') }}
     <h3>Notificaciones</h3>
-    <p>Los responsables pueden publicar en Slack, Microsoft Teams o cualquier webhook JSON cuando sale una versión o un despliegue deja de estar sano: pega la URL del webhook, elige los eventos, <strong>Guardar notificaciones</strong> y luego <strong>Enviar prueba</strong>.</p>
+    <p>Los responsables pueden publicar en Slack, Microsoft Teams o cualquier webhook JSON cuando sale una versión, un despliegue deja de estar sano o una versión requiere atención: pega la URL del webhook, elige los eventos, <strong>Guardar notificaciones</strong> y luego <strong>Enviar prueba</strong>.</p>
+    <p><strong>Una versión requiere atención</strong> abarca los avisos de versiones de <strong>Requiere atención</strong>: una versión que no llegó a tiempo a los despliegues, un despliegue que sigue en una anterior, una versión que nunca se publicó y una compilación de otro commit. Cada problema se envía una vez, cuando dura cinco minutos. Los avisos ocultos no se envían.</p>
+    <p>Si el receptor no responde, o responde <code>408</code>, <code>429</code> o <code>5xx</code>, el mensaje se reenvía tras 1, 5 y 30 minutos, 2 y 6 horas. <strong>Mensajes recientes</strong> muestra qué llegó, qué espera y por qué falló algo; <strong>Enviar de nuevo</strong> lo repite al momento. El registro se guarda 30 días.</p>
+    <p><strong>Firma → Crear secreto</strong> permite que tu receptor compruebe el remitente. El secreto se muestra una sola vez. Desde entonces cada mensaje lleva <code>X-Vermicelli-Timestamp</code> y <code>X-Vermicelli-Signature</code>; <code>X-Vermicelli-Delivery</code> no cambia al repetir un mensaje, así que puedes descartar duplicados.</p>
+    {% call code('Python', 'Copiar') %}import hashlib, hmac, time
+
+def is_from_vermicelli(secret, headers, body):          # body: the raw bytes
+    sent_at = headers['X-Vermicelli-Timestamp']
+    expected = hmac.new(secret.encode(), sent_at.encode() + b'.' + body, hashlib.sha256).hexdigest()
+    fresh = abs(time.time() - int(sent_at)) < 300        # refuse old messages sent again
+    return fresh and hmac.compare_digest('sha256=' + expected, headers['X-Vermicelli-Signature']){% endcall %}
     <h3>Página de estado pública</h3>
     <p><strong>Activar página de estado</strong> crea un enlace de solo lectura que muestra a cualquiera con el enlace los entornos, versiones y disponibilidad de 30 días de cada aplicación. Nunca se muestran direcciones de despliegue ni notas de versión. Crear un enlace nuevo invalida el anterior.</p>
     {{ shot('status-page', 'Una página de estado pública.') }}
@@ -220,6 +230,8 @@ python3 mockaroni.py serve{% endcall %}
     <p>Pulsa un usuario para abrir sus detalles: perfil, rol, estado, los proyectos y aplicaciones a los que llega, restablecimiento de contraseña y eliminación. La misma ventana se abre desde cualquier nombre de usuario de la plataforma.</p>
     {{ shot('user-details', 'Detalles del usuario.') }}
     {% call note() %}Un administrador no puede desactivar ni degradar su propia cuenta, así que siempre queda alguien que puede entrar y gestionar la plataforma.{% endcall %}
+    <h3>Protección del inicio de sesión</h3>
+    <p>Tras 5 contraseñas incorrectas para una cuenta desde una dirección, esa dirección debe esperar 15 minutos, aunque la siguiente sea correcta. Lo mismo ocurre tras 30 contraseñas incorrectas desde una dirección, o para una cuenta desde muchas. Las direcciones donde el dueño ya ha iniciado sesión siguen abiertas. Las pausas se anotan en <strong>Ajustes del sistema → Registros</strong>. Con un proxy inverso en otra máquina u otro contenedor, define <code>VERMICELLI_TRUSTED_PROXIES=1</code>; si no, todos los visitantes comparten una dirección.</p>
 </section>
 
 <section id="doc-system">
@@ -229,12 +241,19 @@ python3 mockaroni.py serve{% endcall %}
         <li><strong>General</strong> — la URL de Vermicelli, la programación de comprobaciones (o <strong>Comprobar todo ahora</strong>), los proveedores Git de tus equipos, el registro desde la página de inicio de sesión y el idioma predeterminado.</li>
         <li><strong>Proyectos</strong> — conjuntos de estados: los estados que puede tener un proyecto, sus colores y orden.</li>
         <li><strong>Correo</strong> — el servidor de correo y los mensajes que envía Vermicelli, ver más abajo.</li>
-        <li><strong>Copias</strong> — exportar una copia cifrada con todo, o restaurar una.</li>
+        <li><strong>Copias</strong> — exportar una copia cifrada, restaurar una o programar copias automáticas.</li>
         <li><strong>Registros</strong> — mensajes recientes del servidor y el registro de auditoría de cambios, con descarga.</li>
     </ul>
     {{ shot('system-general', 'Ajustes del sistema → General.') }}
     {{ shot('system-backups', 'Copias cifradas.') }}
     {% call note('is-warning') %}Restaurar lo reemplaza todo. Exporta una copia reciente antes de restaurar una antigua.{% endcall %}
+    <h3 id="doc-backups">Copias programadas</h3>
+    <p>Elige <strong>Cada día</strong> o <strong>Cada semana</strong>, cuántas copias conservar y una contraseña, y pulsa <strong>Guardar</strong>. La primera copia se hace al momento; las siguientes, a las 02:00 UTC. Cada una se vuelve a leer y se comprueba antes de borrar las antiguas. Descarga una de la lista para restaurarla como cualquier otra.</p>
+    <ul>
+        <li><strong>Contraseña.</strong> Se guarda cifrada y nadie puede volver a verla. Consérvala fuera del servidor: sin ella no se puede restaurar una copia.</li>
+        <li><strong>Carpeta.</strong> <code>backups</code> junto al archivo SQLite o, si no, dentro de <code>instance</code>. <code>VERMICELLI_BACKUP_DIR</code> indica otra, por ejemplo un disco montado. Con PostgreSQL en Docker, monta ahí un volumen. Copia la carpeta también a otra máquina.</li>
+        <li><strong>Fallos.</strong> Una copia fallida se reintenta cada hora. Los administradores reciben un correo y lo ven en <strong>Requiere atención</strong> hasta que una copia salga bien.</li>
+    </ul>
     {{ shot('system-logs', 'Registros.') }}
     <h3 id="doc-email">Correo</h3>
     <p>Indica el host, el cifrado y el puerto de tu servidor SMTP, el usuario y la contraseña si los pide, y la dirección del remitente. <strong>Enviar prueba</strong> usa lo que hay en el formulario, así que puedes comprobarlo antes de pulsar <strong>Guardar</strong>. Con el correo activado:</p>
@@ -243,6 +262,8 @@ python3 mockaroni.py serve{% endcall %}
         <li><strong>Invitaciones.</strong> Al crear un usuario, <strong>Enviar una invitación por correo</strong> le permite elegir su propia contraseña, ver <a href="#doc-users">Usuarios</a>. También necesita la URL de Vermicelli.</li>
         <li><strong>Confirmación del correo.</strong> Quienes se registran confirman su dirección con un enlace y luego eligen la contraseña. También necesita la URL de Vermicelli.</li>
         <li><strong>Avisos de caídas.</strong> Cuando un despliegue cae o se recupera, recibe un mensaje el responsable de la aplicación, y también el contacto de guardia si es una dirección de correo. Un interruptor desactiva estos mensajes.</li>
+        <li><strong>Avisos de problemas con versiones.</strong> Las mismas personas saben cuándo una versión no llega a tiempo a un despliegue, o cuándo este ejecuta otra versión u otro commit. Tienen su propio interruptor.</li>
+        <li><strong>Los fallos de las copias</strong> llegan a todos los administradores.</li>
     </ul>
     <p>Muchos servicios de correo piden una contraseña de aplicación en lugar de la habitual. La contraseña se guarda cifrada con <code>SECRET_KEY</code> y no se vuelve a mostrar; si la clave cambia, escríbela de nuevo. Las copias no restauran los ajustes de correo.</p>
     {{ shot('system-email', 'Ajustes del sistema → Correo.') }}
@@ -352,7 +373,8 @@ ENV GIT_SHA=$GIT_SHA
             <tr><td><code>404</code> No versions found</td><td>La aplicación aún no tiene primera versión. Créala primero en el navegador.</td></tr>
             <tr><td>Un despliegue sigue gris</td><td>Nunca se comprobó: pulsa el icono de recarga de su fila o revisa la programación en Ajustes del sistema.</td></tr>
             <tr><td>Un despliegue está en rojo</td><td>Su respuesta de <code>/health</code> no es 2xx o informa otro estado. Abre el resultado en bruto desde su fila.</td></tr>
-            <tr><td>Un webhook no llega</td><td>Usa <strong>Enviar prueba</strong> en el proyecto, lee el error y mira Ajustes del sistema → Registros.</td></tr>
+            <tr><td>Un webhook no llega</td><td>Abre el proyecto: <strong>Mensajes recientes</strong> muestra el error de cada mensaje. Corrígelo y pulsa <strong>Enviar de nuevo</strong>.</td></tr>
+            <tr><td>Demasiados intentos fallidos</td><td>Tras 5 contraseñas incorrectas el inicio de sesión espera 15 minutos. Una contraseña nueva, con el enlace del correo o puesta por un administrador, acaba con la espera.</td></tr>
             <tr><td>No llega ningún correo</td><td>Abre Ajustes del sistema → Correo: el último error aparece arriba. Después pulsa <strong>Enviar prueba</strong> y revisa el spam.</td></tr>
             <tr><td>Los datos del repositorio no se actualizan</td><td>Revisa el enlace. Un repositorio privado necesita un token como <code>GITLAB_TOKEN</code>; para un servidor propio indica también su dirección, por ejemplo <code>GITLAB_URL</code>. Un token solo se envía a su propio servidor.</td></tr>
         </tbody>

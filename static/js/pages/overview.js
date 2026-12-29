@@ -767,6 +767,7 @@
     }
 
     var ATTENTION_GROUPS = [
+        { key: 'backup', title: 'Backups', types: ['backup'], tone: 'is-danger', help: null },
         { key: 'down', title: 'Down', types: ['health'], tone: 'is-danger',
           help: 'Deployments whose last health check failed.' },
         { key: 'releases', title: 'Releases', types: ['unverified', 'unreleased', 'commit', 'behind'], tone: '',
@@ -784,6 +785,7 @@
     };
 
     function attentionText(item) {
+        if (item.type === 'backup') return [];
         if (item.type === 'health') {
             var people = [];
             if (item.oncall) people.push(el('span', { class: 'vm-attn-person', title: 'On call' }, ['On call ', el('b', { text: item.oncall, 'data-i18n-skip': true })]));
@@ -831,6 +833,11 @@
     }
 
     function attentionAction(item) {
+        if (item.type === 'backup') {
+            var settings = el('button', { type: 'button', class: 'vm-btn vm-btn-ghost vm-btn-sm vm-attn-act', text: 'Open' });
+            settings.addEventListener('click', function () { window.location.href = '/system-settings#backups'; });
+            return settings;
+        }
         if (item.options && item.options.length && window.VM && VM.resolveAttention) {
             var resolve = el('button', { type: 'button', class: 'vm-btn vm-btn-secondary vm-btn-sm vm-attn-act', text: 'Options',
                 title: 'Check it now, change the release history or hide it' });
@@ -883,7 +890,7 @@
                 el('ul', { class: 'vm-attn-list' }, rows.map(function (item) {
                     return el('li', { class: 'vm-attn-row', 'data-ov-row': '1' }, [
                         el('div', { class: 'vm-attn-main' }, [
-                            appButton('vm-release-app', item.application_id, item.application_name),
+                            item.application_id ? appButton('vm-release-app', item.application_id, item.application_name) : el('b', { text: item.title }),
                             el('span', { class: 'vm-attn-text' }, attentionText(item)),
                             item.resolution && item.detail ? el('span', { class: 'vm-attn-fix', text: item.detail }) : null,
                             item.acknowledgement ? ackLine(item) : null
@@ -900,7 +907,7 @@
         var container = document.getElementById('overviewAttention');
         container.textContent = '';
         setViewAll('attention', data.items.length, function () { return el('div', null, [attentionGroups(data.items), hiddenBlock(data.hidden)]); });
-        if (!data.writable_count) {
+        if (!data.writable_count && !data.items.length) {
             container.appendChild(empty('Nothing you can change', 'Problems are listed for applications where you have write access.', 'bowl'));
             return;
         }

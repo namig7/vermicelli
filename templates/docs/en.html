@@ -204,7 +204,17 @@ python3 mockaroni.py serve{% endcall %}
     <p>Click a project to open it: status, description, link, the linked applications with their environments, and who has access.</p>
     {{ shot('project-modal', 'A project.') }}
     <h3>Notifications</h3>
-    <p>Managers can post to Slack, Microsoft Teams or any JSON webhook when a version is released or a deployment turns unhealthy: paste the webhook URL, choose the events, <strong>Save notifications</strong>, then <strong>Send test</strong>.</p>
+    <p>Managers can post to Slack, Microsoft Teams or any JSON webhook when a version is released, a deployment turns unhealthy or a release needs attention: paste the webhook URL, choose the events, <strong>Save notifications</strong>, then <strong>Send test</strong>.</p>
+    <p><strong>A release needs attention</strong> covers the release items of <strong>Needs attention</strong>: a release that did not reach the deployments in time, a deployment still on an older one, a version that was never released, and a build from another commit. A problem is sent once, after it has lasted five minutes. Items someone has hidden are not sent.</p>
+    <p>If the receiver does not answer, or answers <code>408</code>, <code>429</code> or <code>5xx</code>, the message is sent again after 1, 5 and 30 minutes, 2 and 6 hours. <strong>Recent messages</strong> shows what arrived, what waits and why something failed; <strong>Send again</strong> repeats a message at once. The log is kept for 30 days.</p>
+    <p><strong>Signature → Create secret</strong> lets your own receiver check the sender. The secret is shown once. Each message then has <code>X-Vermicelli-Timestamp</code> and <code>X-Vermicelli-Signature</code>; <code>X-Vermicelli-Delivery</code> stays the same when a message is repeated, so you can skip duplicates.</p>
+    {% call code('Python') %}import hashlib, hmac, time
+
+def is_from_vermicelli(secret, headers, body):          # body: the raw bytes
+    sent_at = headers['X-Vermicelli-Timestamp']
+    expected = hmac.new(secret.encode(), sent_at.encode() + b'.' + body, hashlib.sha256).hexdigest()
+    fresh = abs(time.time() - int(sent_at)) < 300        # refuse old messages sent again
+    return fresh and hmac.compare_digest('sha256=' + expected, headers['X-Vermicelli-Signature']){% endcall %}
     <h3>Public status page</h3>
     <p><strong>Turn on status page</strong> creates a read-only link that shows each application's environments, versions and 30-day uptime to anyone with the link. Deployment addresses and release notes are never shown. Creating a new link makes the old one stop working.</p>
     {{ shot('status-page', 'A public status page.') }}
@@ -220,6 +230,8 @@ python3 mockaroni.py serve{% endcall %}
     <p>Click a user to open their details: profile, role, status, the projects and applications they can reach, password reset and deletion. The same window opens from any username on the platform.</p>
     {{ shot('user-details', 'User details.') }}
     {% call note() %}Admins cannot disable or demote their own account, so there is always someone who can sign in and manage the platform.{% endcall %}
+    <h3>Sign-in protection</h3>
+    <p>After 5 wrong passwords for an account from one address, that address has to wait 15 minutes, even with the right password. The same happens after 30 wrong passwords from one address, or for one account from many. Addresses where the owner is already signed in stay open. Pauses are written to <strong>System settings → Logs</strong>. Behind a reverse proxy on another machine or in another container, set <code>VERMICELLI_TRUSTED_PROXIES=1</code>, otherwise all visitors share one address.</p>
 </section>
 
 <section id="doc-system">
@@ -229,12 +241,19 @@ python3 mockaroni.py serve{% endcall %}
         <li><strong>General</strong> — the Vermicelli URL, the deployment check schedule (or <strong>Check all now</strong>), the Git providers your teams use, sign-up from the sign-in page and the default language.</li>
         <li><strong>Projects</strong> — status sets: the statuses a project can have, their colours and order.</li>
         <li><strong>Email</strong> — the mail server and the messages Vermicelli sends, see below.</li>
-        <li><strong>Backups</strong> — export an encrypted backup with everything in it, or restore one.</li>
+        <li><strong>Backups</strong> — export an encrypted backup, restore one, or have Vermicelli make them on a schedule.</li>
         <li><strong>Logs</strong> — recent server messages and the audit log of changes, with download.</li>
     </ul>
     {{ shot('system-general', 'System settings → General.') }}
     {{ shot('system-backups', 'Encrypted backups.') }}
     {% call note('is-warning') %}Restoring replaces everything. Export a fresh backup before you restore an older one.{% endcall %}
+    <h3 id="doc-backups">Scheduled backups</h3>
+    <p>Choose <strong>Every day</strong> or <strong>Every week</strong>, how many backups to keep and a password, then press <strong>Save</strong>. The first backup is made at once, the next ones at 02:00 UTC. Each is read back and checked before older ones are deleted. Download one from the list to restore it like any other backup.</p>
+    <ul>
+        <li><strong>Password.</strong> It is stored encrypted, and nobody can read it back. Keep it outside the server: without it a backup cannot be restored.</li>
+        <li><strong>Folder.</strong> <code>backups</code> next to the SQLite file, otherwise inside <code>instance</code>. <code>VERMICELLI_BACKUP_DIR</code> sets another one, for example a mounted disk. With PostgreSQL in Docker, mount a volume there. Copy the folder to another machine too.</li>
+        <li><strong>Failures.</strong> A failed backup is tried again every hour. Admins get one email and see it in <strong>Needs attention</strong> until a backup succeeds.</li>
+    </ul>
     {{ shot('system-logs', 'Logs.') }}
     <h3 id="doc-email">Email</h3>
     <p>Enter the host, encryption and port of your SMTP server, the username and password if it asks for them, and the address messages come from. <strong>Send test</strong> uses what is in the form, so you can check it before you press <strong>Save</strong>. With email on:</p>
@@ -243,6 +262,8 @@ python3 mockaroni.py serve{% endcall %}
         <li><strong>Invitations.</strong> When you create a user, <strong>Send an invitation by email</strong> lets them choose their own password, see <a href="#doc-users">Users</a>. It needs the Vermicelli URL too.</li>
         <li><strong>Email confirmation.</strong> People who sign up confirm their address with a link and then choose a password. It needs the Vermicelli URL too.</li>
         <li><strong>Outage messages.</strong> When a deployment goes down or comes back, the owner of the application gets a message, and so does the on-call contact if it is an email address. One switch turns these messages off.</li>
+        <li><strong>Release problem messages.</strong> The same people learn when a release does not reach a deployment in time, or when a deployment runs another version or commit. They have their own switch.</li>
+        <li><strong>Backup failures</strong> go to every admin.</li>
     </ul>
     <p>Many mail services want an app password instead of your usual one. The password is stored encrypted with <code>SECRET_KEY</code> and never shown again; if the key changes, enter it again. Backups do not restore the mail settings.</p>
     {{ shot('system-email', 'System settings → Email.') }}
@@ -352,7 +373,8 @@ ENV GIT_SHA=$GIT_SHA
             <tr><td><code>404</code> No versions found</td><td>The application has no first version yet. Create it in the browser first.</td></tr>
             <tr><td>A deployment stays grey</td><td>It has never been checked: click the refresh icon on its row, or look at the schedule in System settings.</td></tr>
             <tr><td>A deployment is red</td><td>Its <code>/health</code> answer is not 2xx or reports another status. Open the raw result from its row.</td></tr>
-            <tr><td>A webhook never arrives</td><td>Use <strong>Send test</strong> in the project and read the error, then look at System settings → Logs.</td></tr>
+            <tr><td>A webhook never arrives</td><td>Open the project: <strong>Recent messages</strong> shows the error of each message. Fix it and press <strong>Send again</strong>.</td></tr>
+            <tr><td>Too many failed attempts</td><td>After 5 wrong passwords the sign-in waits 15 minutes. A new password, from the reset link or from an admin, ends the wait at once.</td></tr>
             <tr><td>No email arrives</td><td>Open System settings → Email: the last error is shown at the top. Then press <strong>Send test</strong> and check the spam folder.</td></tr>
             <tr><td>Repository data cannot be refreshed</td><td>Check the link. A private repository needs a token such as <code>GITLAB_TOKEN</code>; for your own server also set its address, for example <code>GITLAB_URL</code>. A token is sent only to its own server.</td></tr>
         </tbody>

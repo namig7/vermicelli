@@ -3,6 +3,17 @@
 All notable changes to Vermicelli. Versions follow [Semantic Versioning](https://semver.org/).
 The version shown in the app comes from `APP_VERSION` in `core.py`; keep the two in step.
 
+## 3.3.0
+
+- **Sign-in limit.** After 5 wrong passwords for an account from one address, the sign-in waits 15 minutes. One address trying many accounts, and one account tried from many addresses, are stopped after 30. Pauses are written to the change log; a new password ends them.
+- **Scheduled backups.** An encrypted backup every day or week, read back and checked, with the last 3 to 60 kept and ready to download. Admins get an email and an item in *Needs attention* when one fails or was not made. `VERMICELLI_BACKUP_DIR` sets the folder.
+- **Reliable webhooks.** A message that does not arrive is sent again five times over about nine hours, also after a restart. Each project shows its recent messages with the error and *Send again*.
+- **Signed webhooks.** With a signing secret, every message carries an HMAC-SHA256 signature, a timestamp and a delivery number.
+- **Alerts about releases.** Release items from *Needs attention* are sent by email to the owner and the on-call contact, and by webhook to projects that turn the new event on. Each problem is sent once; problems that exist at the time of the update are not sent.
+- Scheduled checks, alerts and backups start with the server. Before, they waited for the first visitor after a restart.
+- The visitor's address in *Active sessions* and the logs is the real one behind nginx on the same machine, instead of `127.0.0.1`.
+- **Action needed** when a reverse proxy runs on another machine or in another container: set `VERMICELLI_TRUSTED_PROXIES=1` (the number of proxies). With PostgreSQL in Docker, mount a volume for the scheduled backups, as in the updated Compose files.
+
 ## 3.2.1
 
 - The users list refreshes when you come back to its tab or window.

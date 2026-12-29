@@ -28,6 +28,9 @@
             </div>
             {% endif %}
             {% endwith %}
+            {% if error %}
+            <div class="vm-banner vm-banner-danger mb-4" role="alert"><span>{{ error }}</span></div>
+            {% endif %}
             {% if session_ended %}
             <div class="vm-banner vm-banner-info mb-4" role="status"><span>Your session has ended. Sign in again.</span></div>
             {% endif %}

@@ -49,13 +49,14 @@ A new design, a new overview and much more than version numbers: deployments and
 **Work together**
 - Projects with managers and operators, read-only or read-write access per application, project statuses and pins.
 - An overview for each person: starred applications, an activity feed, *Needs attention* with one-click checks, and charts.
-- Notifications in the header and Slack, Teams or JSON webhooks per project.
+- Notifications in the header, email, and Slack, Teams or JSON webhooks per project: signed, repeated until they arrive, with a log.
 - Email through your SMTP server (optional): password reset from the sign-in page, invitations for new users, address confirmation at sign-up and outage messages to the application owner and the on-call contact.
 - An activity log of every change: who, what and when.
 
 **Run it your way**
 - SQLite or PostgreSQL; Docker, Compose, Kubernetes or systemd.
-- Encrypted backups, server logs and system settings for administrators.
+- Encrypted backups by hand or on a schedule, server logs and system settings for administrators.
+- Sign-in protection against password guessing.
 - English, Spanish and Russian; light and dark themes; personal preferences (time zone, date format, start page, table density).
 - A command palette (`Ctrl` + `K`) and keyboard shortcuts (`?`) for everything.
 - *Send feedback* files a GitHub issue from inside the app.
@@ -188,7 +189,9 @@ python3 scripts/purge_tailwind.py path/to/tailwind.min.css
 | --- | --- | --- |
 | `SECRET_KEY` | — | Signs sessions. Long, random and the same for every worker. |
 | `DB_ENGINE`, `DB` | `sqlite`, `verdb` | Database; for PostgreSQL also `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE`. |
-| `VERMICELLI_SCHEDULER` | `1` | `0` turns off the built-in deployment checks and repository sync, for example when cron runs `scripts/check_deployments.py`. |
+| `VERMICELLI_BACKUP_DIR` | `backups` next to the SQLite file, else in `instance/` | Folder of the scheduled backups. |
+| `VERMICELLI_TRUSTED_PROXIES` | — | How many reverse proxies stand in front of Vermicelli, so the sign-in limit sees the visitor's address. Not needed for one proxy on the same machine. |
+| `VERMICELLI_SCHEDULER` | `1` | `0` turns off the built-in deployment checks, repository sync, alerts, webhook retries and backups, for example when cron runs `scripts/check_deployments.py`. |
 | `GITHUB_TOKEN`, `GITLAB_TOKEN`, `BITBUCKET_TOKEN`, `GITEA_TOKEN` | — | Optional read-only tokens for private repositories and higher API limits when reading branches and builds. Each token is sent only to its own server: github.com, gitlab.com, bitbucket.org or the address below. |
 | `GITHUB_URL`, `GITLAB_URL`, `GITEA_URL` | github.com, gitlab.com, — | Address of your own GitHub Enterprise, GitLab or Gitea/Forgejo server, for example `https://git.example.com`. `GITEA_TOKEN` is used only when `GITEA_URL` is set. |
 | `VERMICELLI_REPOSITORY_SYNC` | `60` | Minutes between automatic reads of linked repositories; `0` leaves only the refresh button. |

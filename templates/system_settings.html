@@ -170,7 +170,7 @@
             <div class="vm-setting-switch">
                 <div>
                     <label for="mailToggle" class="block text-sm font-semibold text-gray-800">Send email</label>
-                    <p class="mt-1 text-sm text-gray-500">While this is off, nobody can reset a forgotten password from the sign-in page, and no invitations or outage messages are sent. An admin can still set passwords under Users.</p>
+                    <p class="mt-1 text-sm text-gray-500">While this is off, nobody can reset a forgotten password from the sign-in page, and no invitations, outage or release problem messages are sent. An admin can still set passwords under Users.</p>
                 </div>
                 <label class="vm-switch">
                     <input id="mailToggle" type="checkbox" aria-describedby="mailMessage">
@@ -236,6 +236,20 @@
             </div>
             <p id="mailOutagesMessage" class="mt-2 text-sm" role="status"></p>
         </form>
+        <form id="mailAttentionForm" class="vm-base-url-form hidden" novalidate>
+            <div class="vm-setting-switch">
+                <div>
+                    <label for="mailAttentionToggle" class="block text-sm font-semibold text-gray-800">Release problem messages</label>
+                    <p class="mt-1 text-sm text-gray-500">When a release does not reach a deployment in time, or a deployment runs another version or commit than was released, write to the same people. Each problem is sent once.</p>
+                </div>
+                <label class="vm-switch">
+                    <input id="mailAttentionToggle" type="checkbox" aria-describedby="mailAttentionMessage">
+                    <span class="vm-switch-track" aria-hidden="true"></span>
+                    <span class="sr-only">Release problem messages</span>
+                </label>
+            </div>
+            <p id="mailAttentionMessage" class="mt-2 text-sm" role="status"></p>
+        </form>
     </section>
 
     <section id="backupTab" class="system-tab-panel hidden bg-white border border-gray-200 rounded-lg shadow-md p-6">
@@ -275,6 +289,38 @@
                 </div>
             </div>
         </div>
+
+        <form id="backupScheduleForm" class="vm-settings-section" novalidate>
+            <h3 class="vm-settings-section-title">Scheduled backups</h3>
+            <p class="vm-settings-section-text">Vermicelli makes an encrypted backup on the server by itself, reads it back to check it and deletes the oldest ones. If a backup fails, admins get an email and see it on the Overview.</p>
+            <div id="backupNotices" class="vm-mail-notices"></div>
+            <div class="vm-backup-grid">
+                <label class="vm-mail-field">Schedule
+                    <select class="vm-input" name="schedule">
+                        <option value="off">Off</option>
+                        <option value="daily">Every day</option>
+                        <option value="weekly">Every week</option>
+                    </select>
+                    <span class="vm-mail-hint">At 02:00 UTC, weekly on Sunday.</span>
+                </label>
+                <label class="vm-mail-field">Keep the last
+                    <select class="vm-input" name="keep" data-i18n-skip></select>
+                </label>
+                <label class="vm-mail-field">Backup password
+                    <input class="vm-input" name="password" type="password" autocomplete="new-password">
+                    <span class="vm-mail-hint" id="backupPasswordHint">At least 8 characters. You need it to restore, so keep it outside this server.</span>
+                </label>
+            </div>
+            <div class="vm-statuses-actions">
+                <button type="submit" id="saveBackupScheduleButton" class="vm-btn vm-btn-primary">Save</button>
+                <button type="button" id="makeBackupButton" class="vm-btn vm-btn-secondary hidden">Back up now</button>
+                <p id="backupScheduleMessage" class="text-sm" role="status"></p>
+            </div>
+            <p class="mt-2 vm-mail-hint">Last backup: <span id="backupLastOk">never</span></p>
+            <p class="mt-1 vm-mail-hint">Folder: <code id="backupFolder" class="vm-mono"></code></p>
+            <p class="mt-1 vm-mail-hint">Copy this folder to another machine too: a backup on the same disk does not survive losing the disk.</p>
+            <ul id="backupFiles" class="vm-backup-files"></ul>
+        </form>
     </section>
 
     <div id="logsTab" class="system-tab-panel hidden">
